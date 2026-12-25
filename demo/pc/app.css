@@ -1,0 +1,26 @@
+/* Raqamli ombor — kompyuter ilovasining qobigʻi */
+html{background:#F4F5F7}
+html{color-scheme:light}
+html.qo-night{background:#1B1F24;color-scheme:dark}
+body{margin:0;min-height:100vh;font-family:Inter,system-ui,sans-serif}
+html.qo-ovon,html.qo-ovon body{overflow:hidden}
+/* surgichlar: Windowsning keng kulrang yoʻlagi oʻrniga ingichka; yon menyuda koʻrinmaydi, gʻildirak bilan suriladi.
+   Faqat sichqonchasi bor qurilmada: planshetda surgich baribir ustma-ust chiqadi, joy olmaydi */
+@media (any-pointer: fine){
+::-webkit-scrollbar{width:12px;height:12px}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{background-color:#B4BCC8;background-clip:padding-box;border:3px solid transparent;border-radius:8px;min-height:40px;min-width:40px}
+::-webkit-scrollbar-thumb:hover{background-color:#8791A1}
+html.qo-night ::-webkit-scrollbar-thumb{background-color:#535D6A}
+html.qo-night ::-webkit-scrollbar-thumb:hover{background-color:#78838F}
+html.qo-night::-webkit-scrollbar-thumb{background-color:#535D6A}
+.qo-side::-webkit-scrollbar{width:0;height:0}
+}
+#qo-base{min-height:100vh}
+#qo-ov{position:fixed;inset:0;z-index:900;overflow:auto;display:none}
+#qo-ov.on{display:block}
+#qo-ov>.qo-page>div:first-child{width:auto!important;height:auto!important;min-height:100vh;background:rgba(9,14,26,.5)!important}
+html.qo-night #qo-ov>.qo-page>div:first-child{background:rgba(0,0,0,.62)!important}
+.qo-tip{position:fixed;left:50%;bottom:28px;transform:translate(-50%,12px);z-index:1900;max-width:min(560px,calc(100vw - 32px));padding:12px 18px;border-radius:13px;background:#18202C;color:#FFFFFF;font:600 14px/20px Inter,system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:opacity .18s,transform .18s}
+.qo-tip.on{opacity:1;transform:translate(-50%,0)}
+.qo-err{position:fixed;left:16px;right:16px;bottom:16px;z-index:2000;display:none;padding:12px 14px;border-radius:12px;background:#B42318;color:#FFFFFF;font:600 13px/18px Inter,system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.3);cursor:pointer}

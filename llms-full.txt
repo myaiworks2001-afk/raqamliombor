@@ -1,0 +1,317 @@
+# Raqamli ombor
+
+> Raqamli ombor — Oʻzbekistondagi qurilish va xoʻjalik mollari doʻkonlari uchun kassa, ombor, nasiya (qarz) daftari va taʼminotchiga buyurtma dasturi. Windows 10/11 va Android 7+ da ishlaydi, internetsiz ham sotadi. Pilot bosqichida, hozir bepul.
+>
+> Raqamli ombor is point-of-sale, inventory, customer-credit and supplier-ordering software for construction-materials and household-goods shops in Uzbekistan. It runs on Windows 10/11 and Android 7+, keeps selling offline, and is free during the pilot.
+>
+> Raqamli ombor — программа для магазинов стройматериалов и хозтоваров в Узбекистане: касса, склад, учёт долгов и заказы поставщикам. Windows 10/11 и Android 7+, работает без интернета, на время пилота бесплатно.
+
+## Asosiy faktlar / Key facts
+
+- Boshqa yozilishi / Also written: Рақамли омбор, Raqamli Ombor
+- Holat / Status: pilot, birinchi 20 doʻkon Qarshi va Toshkentda yigʻilmoqda; haqiqiy doʻkonda hali sinalmagan / pilot stage, recruiting the first 20 shops in Qarshi and Tashkent; not yet proven in a real shop
+- Versiya / Version: 1.3.2 (2026-12-24)
+- Narx / Price: pilotda bepul; keyin taxminan oyiga 99 000 soʻm bitta doʻkonga, avval 60 kun bepul / free during the pilot; later about 99 000 UZS per month per shop (indicative) after 60 free days
+- Tizim / Platforms: Windows 10/11 64-bit, Android 7+; iPhone hali yoʻq / no iPhone app yet
+- Interfeys tili / Interface language: oʻzbekcha (lotin) / Uzbek (Latin)
+- Farqi / What is different: bitta gapdan bir nechta xaridorga birdan roʻyxat tuzadi; nasiya, limit va usta narxini biladi; tugayotgan mollar buyurtmasini oʻzi yigʻadi / builds baskets for several customers from one typed or spoken sentence; tracks customer credit, limits and trade prices; drafts the reorder list from sales speed
+- Fiskal chek chiqarmaydi / Does not print fiscal receipts
+- Maʼlumot / Data: savdo maʼlumoti doʻkonning oʻz kompyuterida turadi, zaxira nusxa shifrlangan / sales data stays on the shop's own computer, backups are encrypted
+
+## Oʻzbekcha
+
+- Nima: Qurilish mollari doʻkoni uchun kassa, ombor, nasiya va buyurtma dasturi
+- Tizim: Windows 10 va 11, Android 7 va undan yangi
+- Internet: Boʻlmasa ham sotadi
+- Til: Interfeys oʻzbekcha
+- Narx: Pilotda bepul, keyin oyiga ~99 000 soʻm
+- Holat: Pilot: birinchi 20 doʻkon yigʻilmoqda
+- Shaharlar: Qarshi va Toshkent
+- Versiya: 1.3.2, 24.12.2026
+
+### Dastur haqida
+
+**Raqamli ombor nima?**
+Raqamli ombor qurilish va xoʻjalik mollari doʻkoni uchun kassa, ombor, nasiya daftari va taʼminotchiga buyurtma dasturi. Windows kompyuterda va Android telefonda ishlaydi, internet oʻchsa ham savdo toʻxtamaydi. Oʻzbekistonda yaratilgan, hozir pilot bosqichida va bepul.
+
+**Qaysi doʻkonlarga toʻgʻri keladi?**
+Birdan uchgacha sotuvchisi bor elektr, santexnika, boʻyoq, asbob, sement va xoʻjalik mollari doʻkonlariga. Tayyor katalog va gapdan mol tanish shu mollarga moslangan. Bir nechta filial ham yuritiladi.
+
+**Daftar yoki Excel dan nimasi yaxshi?**
+Daftarga bitta savdoni yozsangiz, u yozuvligicha qoladi. Raqamli ombor da oʻsha yozuv qoldiqni kamaytiradi, qarzni eslab qoladi, tugayotgan molni buyurtma roʻyxatiga qoʻyadi va kechki hisobotga tushadi. Excel dagi roʻyxatingizni bir martada koʻchirasiz.
+
+**Boshqa kassa dasturlaridan farqi nima?**
+Bitta gapdan bir nechta xaridorga birdan roʻyxat tuzadi, nasiya va usta narxini oʻzi biladi, internetsiz ishlaydi va aynan qurilish mollari uchun yigʻilgan. Katta doʻkonlar tarmogʻi yoki toʻliq buxgalteriya kerak boʻlsa, hozircha katta tizimlar mosroq.
+
+**Fiskal chek chiqaradimi?**
+Yoʻq. Raqamli ombor cheki xaridor uchun oddiy chek, u soliq tizimiga yuborilmaydi. Onlayn-kassangiz avvalgidek alohida ishlayveradi.
+
+**Interfeys qaysi tilda?**
+Oʻzbekcha, lotin yozuvida. Dastur ichidagi izlash kirillcha va ruscha soʻzni ham tushunadi: «қарз» yoki «возврат» deb yozsangiz ham topadi. Ruscha interfeys hali yoʻq.
+
+### Kassa
+
+**Har bir molni roʻyxatdan izlab oʻtirish kerakmi?**
+Yoʻq. Xaridor aytganini bitta qatorga yozasiz: «3 qop sement, 20 metr kabel 3x2,5 va 5 ta rozetka». Dastur mollarni topadi, narxini qoʻyadi va hisoblaydi. Shtrix-kod skaneri va tez tanlash tugmalari ham bor.
+
+**Ovoz bilan ishlaydimi?**
+Ovozli roʻyxat bor, lekin u hali sinovda. Kompyuterda internetsiz ishlaydi, birinchi yoqilganda 800 MB atrofida fayl olinadi. Telefonda Google nutq xizmati orqali, internet bilan ishlaydi. Dastur eshitganini roʻyxat qilib koʻrsatadi, narx ovozdan olinmaydi.
+
+**Bir vaqtda bir nechta xaridorga xizmat qilsa boʻladimi?**
+Ha. Har bir xaridorga alohida savat ochiladi va ular bir-biriga aralashmaydi. Bitta gapda ikki-uch xaridorni aytsangiz ham, dastur savatlarga oʻzi ajratadi.
+
+**Ustaga, ulgurjiga va oddiy xaridorga har xil narx boʻladimi?**
+Ha. Usta, ulgurji, karta va nasiya uchun foiz bir marta sozlanadi, bitta mijozga doimiy narx ham qoʻysa boʻladi. Mijoz tanlanganda kerakli narx oʻzi chiqadi. Eng past narxni belgilasangiz, undan arzonga ruxsatsiz sotilmaydi.
+
+**Xato urilgan chekni oʻchirsa boʻladimi?**
+Oʻchirib boʻlmaydi, bekor qilinadi: kim, qachon va nima sababdan bekor qilgani yozilib qoladi. Buni smena yopilguncha doʻkon egasi yoki filial boshqaruvchisi qiladi. Smenadan keyin faqat tovar qaytarib olinadi.
+
+**Qaysi skaner va chek printeri mos keladi?**
+Kompyuterga klaviaturadek ulanadigan har qanday USB yoki Bluetooth skaner, telefonda esa kameraning oʻzi yetadi. Chek 58 va 80 mm qogʻozga chiqadi. Printerning hamma modelida hali sinab koʻrmaganmiz, pilotda sizniki bilan birga tekshiramiz.
+
+### Ombor va nasiya
+
+**Mahsulotlarni qanday kiritaman?**
+Toʻrt yoʻl bor: tayyor katalogdan belgilash, qutidagi kodni skanerlash, Excel jadvalini yuklash yoki qoʻlda yozish. Birinchi kuni hammasini kiritish shart emas, koʻp sotiladigan 20 tasidan boshlang.
+
+**Nima buyurtma qilish kerakligini dastur qayerdan biladi?**
+U har bir mol kuniga qancha sotilishini va taʼminotchi necha kunda olib kelishini hisoblaydi, qoldiq shu muddatga yetmasa, buyurtma roʻyxatiga qoʻshadi. Boshqa filialda ortiqchasi boʻlsa, avval shuni koʻrsatadi. Sonini siz tasdiqlaysiz, roʻyxat Telegram orqali ketadi.
+
+**Nasiya qanday yuritiladi?**
+Har mijozning qarzi, limiti va toʻlash muddati yozilib boradi. Ismi yonida avval qanday toʻlagani koʻrinadi: vaqtida, kechikib yoki muddati oʻtgan. Limitdan oshsa, egasining ruxsati soʻraladi. Mijozga qarz haqida tayyor eslatma yuborasiz.
+
+**Nechta doʻkon yoki omborni yuritsa boʻladi?**
+Bir nechta filial ochsa boʻladi. Har birining qoldigʻi alohida koʻrinadi, molni biridan ikkinchisiga koʻchirasiz va savdosini solishtirasiz.
+
+**Sanoq (inventarizatsiya) bormi?**
+Ha. Tokchadagi haqiqiy sonni yozasiz, dastur farqini hisoblab, qoldiqni tuzatadi. Eski va yangi son hamda kim sanagani tarixda qoladi.
+
+### Telefon va internet
+
+**Internet oʻchsa nima boʻladi?**
+Savdo toʻxtamaydi: maʼlumot kompyuteringizning oʻzida turadi. Doʻkon ichida telefon va kompyuter Wi-Fi orqali gaplashadi, internet kerak emas. Aloqa tiklangach, tashqaridagi telefonda qilingan ishlar oʻzi yetib keladi.
+
+**Doʻkonda boʻlmasam ham koʻrib turamanmi?**
+Ha. Telefoningiz mobil internet orqali doʻkon kompyuteri bilan bogʻlanadi: savdo, qoldiq va qarzlar koʻrinadi, soʻrovlarni shu yerdan tasdiqlaysiz. Buning uchun doʻkondagi kompyuter yoniq va internetda boʻlishi kerak.
+
+**Kompyutersiz, faqat telefon bilan ishlasa boʻladimi?**
+Ha, bitta Android telefonda. Ikkinchi telefonni yoki xodimni ulash uchun hozircha doʻkonda kompyuter kerak.
+
+**iPhone uchun ilova bormi?**
+Hali yoʻq. Rejada bor, sanasi belgilanmagan. Telefon ilovasi hozir Android 7 va undan yangisida ishlaydi.
+
+**Qanday kompyuter kerak?**
+Windows 10 yoki 11 oʻrnatilgan 64-bit kompyuter. Oʻrnatuvchi fayl 106 MB. Windows 7 va 8 da ishlamaydi.
+
+### Maʼlumot va xavfsizlik
+
+**Savdo maʼlumotlarim qayerda turadi?**
+Oʻz doʻkoningizning kompyuterida. Pilot kodi bilan ishlasangiz, har kuni shifrlangan zaxira nusxa Google Drive ga ham ketadi. Uni tiklash kodi ochadi, kod esa sizda.
+
+**Siz yoki boshqa birov savdomni koʻra oladimi?**
+Savdo summasi, narx, qoldiq, mijoz va qarzlar bizga kelmaydi. Rozi boʻlsangiz, faqat dastur xatolari, qaysi boʻlim necha marta ochilgani va kunlik savdolar soni keladi. Tiklash kodining zaxirasini bizda saqlash ham alohida soʻraladi: rozi boʻlsangiz, kodni yoʻqotganda yordam beramiz, lekin shunda nusxangizni ocha olamiz. Rozi boʻlmasangiz ham dastur toʻliq ishlaydi.
+
+**Kompyuter buzilsa yoki oʻgʻirlansa-chi?**
+Yangi kompyuterga dasturni oʻrnatib, «Nusxadan tiklash» ni bosasiz va tiklash kodini yozasiz. Kod birinchi kuni beriladi, uni qogʻozga yozib, doʻkondan tashqarida saqlang. Kompyuterning oʻzida ham har soatda nusxa olinadi.
+
+**Xodimlar hamma narsani koʻradimi?**
+Yoʻq. 8 ta tayyor lavozim bor: ega, filial boshqaruvchisi, sotuvchi, kassir, omborchi, taʼminotchi, hisobchi va yordamchi. Har kim oʻz ishiga kerakli oynalarni koʻradi, huquqni bittalab yoqib-oʻchirasiz yoki vaqtincha berasiz.
+
+**Oʻrnatganda Windows nega ogohlantiradi?**
+Dasturda hali pullik imzo sertifikati yoʻq, shuning uchun Windows uni notanish deb hisoblaydi. «Подробнее», keyin «Выполнить в любом случае» ni bosing. Fayl bizniki ekanini SHA-256 raqami bilan tekshirasiz.
+
+### Pilot va narx
+
+**Narxi qancha?**
+Pilot davrida bepul, hamma imkoniyati bilan. Pilotdan keyingi taxminiy narx bitta doʻkonga oyiga 99 000 soʻm, avval 60 kun bepul. Narxlar sahifasi.
+
+**Dastur haqiqiy doʻkonda sinalganmi?**
+Hali yoʻq, buni yashirmaymiz. Dastur avtomatik sinovlardan oʻtgan, endi Qarshi va Toshkentdagi birinchi 20 doʻkonda sinaymiz. Mijoz fikrlari ham oʻshandan keyin chiqadi.
+
+**Pilotda qatnashish uchun nima qilaman?**
+Bosh sahifadagi pilot arizasini toʻldiring. Oʻrnatishga va mahsulotlarni kiritishga yordam beramiz, sizdan esa nima noqulay boʻlganini aytish kerak boʻladi, xolos.
+
+**Pilotsiz ham ishlatsa boʻladimi?**
+Ha. Dasturni yuklab olib, «Kodsiz boshlash» ni bosing: u shu kompyuterda toʻliq ishlaydi. Faqat internetdagi zaxira va doʻkondan tashqarida ishlash pilot kodi bilan ochiladi.
+
+**Oʻrnatmasdan koʻrsam boʻladimi?**
+Ha. «Oʻrganish» sahifasida dasturning oʻzi brauzerda ochiladi: toʻqima doʻkon, 200 ta mahsulot va bir oylik savdo bilan. Istagan tugmani bosing, hech narsa buzilmaydi.
+
+**Men investorman yoki hamkorman. Qayerdan boshlay?**
+Investorlar sahifasidan: bozor, nima tayyor, nima hali isbotlanmagan va daromad qayerdan keladi, hammasi ochiq yozilgan.
+
+### Darslar: kompyuterda ishlash
+
+1. Mahsulotlarni kiriting. Toʻrt yoʻl bor: tayyor katalogdan belgilaysiz, qutidagi kodni skanerlaysiz, Excel jadvalini yuklaysiz yoki qoʻlda yozasiz. Hammasini birinchi kuni kiritish shart emas, bugun sotiladiganidan boshlang.
+2. Smenani oching. Yuqori burchakdagi ismingizni bosing va kassada turgan naqd pulni yozing. Kechqurun dastur shu sonni savdoga qoʻshib, kassada qancha boʻlishi kerakligini aytadi. Doʻkon egasiga smena shart emas.
+3. Xaridor aytganini bir gapda yozing. Yashil qatorga xaridor aytganini yozing va Enter ni bosing. Dastur tovarlarni oʻzi topib, savatga soladi. Oʻxshashi boʻlsa, «Boshqasi kerakmidi?» deb soʻraydi. Navbatdagi xaridorga F8 bilan yangi savat ochiladi, birinchisi joyida turadi.
+4. Pulini oling va soting. Toʻlov turini tanlang: naqd, karta, nasiya yoki aralash. «Sotish» yoki F9 bosilishi bilan qoldiq oʻzi kamayadi va chek saqlanadi. Printer ulangan boʻlsa, 58 yoki 80 mm qogʻozga chek chiqadi.
+5. Nasiyaga bering. Avval savatga mijozni tanlang (F4). Ismi yonida qarzi, limiti va qanday toʻlab yurgani yozilgan. Qarzini olib kelganda «Mijozlar» oynasida «Toʻlov» ni bosib, summani yozasiz.
+6. Ustaga va ulgurjiga oʻz narxi. Foizlar «Narx turlari» sozlamasida bir marta yoziladi, keyin mijoz tanlansa, narxi oʻzi chiqadi. Karta va nasiyaga alohida narx, bitta mijozga doimiy narx qoʻyish ham mumkin.
+7. Kelgan tovarni kirim qiling. «Yana» ichidagi «Kirim» ni bosing, tovarni tanlab, nechta kelganini yozing. U bor qoldiqqa qoʻshiladi. Buyurtma qilingan yuk kelganda «Ombor» dagi «Qabul qilish» da sanab olasiz.
+8. Yetishmaganini buyurtma qiling. Bu oyna tugayotgan tovarlarni oʻzi yigʻadi: kuniga qancha ketishi va taʼminotchi necha kunda olib kelishini hisobga olib, sonini taklif qiladi. Siz tuzatasiz, tasdiqlaysiz va Telegramda yuborasiz.
+9. Adashsangiz, chekni bekor qiling. Chek oʻchib ketmaydi: kim, qachon va nima sababdan bekor qilgani yozilib qoladi. Smena yopilgach, chekni bekor qilib boʻlmaydi, faqat tovarni qaytarib olinadi. Bu huquq egasida va filial boshqaruvchisida bor.
+10. Xodimni qoʻshing. Lavozimini tanlaysiz: sotuvchi, kassir, omborchi, taʼminotchi, hisobchi yoki boshqasi. Har biriga tayyor huquqlar bor, keraklisini yoqib-oʻchirasiz. Xodim QR kodni skanerlaydi va faqat oʻz ishiga kerakli oynalarni koʻradi.
+11. Kunni yakunlang. Hisobotda savdo, cheklar soni, foyda, qaysi tovar koʻp ketgani va kim qancha sotgani bor. Foyda chiqishi uchun mahsulot kartochkasida tannarx yozilgan boʻlsin.
+12. Maʼlumotni asrang. Dastur kompyuterda har soatda oʻzi nusxa oladi. Drive ulansa, har kuni shifrlangan nusxa internetga ham ketadi, uni tiklash kodi ochadi. Shu kodni qogʻozga yozib, doʻkondan tashqarida saqlang.
+
+### Darslar: telefonda ishlash
+
+1. Telefonni doʻkonga ulang. Kompyuterda «Telefonni ulash» ni bosing, QR kod chiqadi. Telefonda «Doʻkonga ulanish» ni bosib, uni skanerlang, keyin kompyuterda «Ruxsat berish» ni bosing. Kompyuteringiz boʻlmasa, telefonning oʻzi ham ishlayveradi.
+2. Narxni kod bilan biling. Pastdagi katta tugma kamerani ochadi. Qutidagi kodni koʻrsating: narxi va ikkala doʻkondagi qoldigʻi chiqadi. Shu yerning oʻzidan xaridor roʻyxatiga qoʻshasiz.
+3. Tokcha yonida turib soting. Pushti tugma ochiq roʻyxatlarni koʻrsatadi. Tovarlarni qidirib yoki skanerlab yigʻing, keyin shu yerda soting yoki roʻyxatni kassaga yuboring. Kassir uni oʻz ekranida darrov koʻradi.
+4. Yangi mahsulotni telefondan kiriting. «Yangi mahsulot» ni bosing: kodini skanerlaysiz yoki katalogdan tanlaysiz, keyin narxini yozasiz. Kartochkaga surat ham olib qoʻyish mumkin.
+5. Sanab, qoldiqni tuzating. Mahsulotni oching, «Sanab tuzatish» ni bosing va tokchadagi haqiqiy sonini yozing. Eski va yangi son, kim sanagani tarixda qoladi.
+6. Nima tugayotganini koʻring. «Kam qolgan» filtri faqat tugayotganlarini qoldiradi. Buyurtma sonini dastur sotuv tezligiga qarab taklif qiladi.
+7. Qarzni eslating. Mijozlar oynasida muddati oʻtganlar tepada turadi. «Eslatma» tayyor matn tuzib beradi, siz uni yuborasiz yoki mijozga qoʻngʻiroq qilasiz.
+8. Uydan turib savdoni kuzating. Telefon doʻkon Wi-Fi sida boʻlmasa, internet orqali ishlaydi: maʼlumot yoʻlda shifrlangan. Asosiy kompyuter yoniq va internetda boʻlishi kerak. Xarid soʻrovlarini ham shu yerdan tasdiqlaysiz.
+9. Harflarni kattalashtiring. Sozlamalar ichida «Mening sozlamalarim» bor: harf oʻlchami, tungi rejim, skaner ovozi va bildirishnomalar har kimning oʻziga moslanadi.
+
+## На русском
+
+- Что это: Касса, склад, долги и заказы для магазина стройматериалов
+- Системы: Windows 10 и 11, Android 7 и новее
+- Интернет: Продаёт и без него
+- Язык: Интерфейс на узбекском
+- Цена: В пилоте бесплатно, потом ~99 000 сум в месяц
+- Статус: Пилот: набираем первые 20 магазинов
+- Города: Карши и Ташкент
+- Версия: 1.3.2, 24.12.2026
+
+### О программе
+
+**Что такое Raqamli ombor?**
+Raqamli ombor — программа для магазинов стройматериалов и хозтоваров: касса, склад, учёт долгов и заказы поставщикам. Работает на компьютере с Windows и телефоне с Android, продажи не останавливаются и без интернета. Сделана в Узбекистане, сейчас на пилотном этапе и бесплатна.
+
+**Каким магазинам подойдёт?**
+Магазинам электрики, сантехники, красок, инструмента, цемента и хозтоваров, где работают от одного до трёх продавцов. Готовый каталог и распознавание товаров из фразы настроены на эти товары. Несколько филиалов тоже поддерживаются.
+
+**Чем это лучше тетради или Excel?**
+Запись в тетради так и остаётся записью. В Raqamli ombor та же запись уменьшает остаток, запоминает долг, ставит заканчивающийся товар в список заказа и попадает в вечерний отчёт. Свой список из Excel вы переносите за один раз.
+
+**Чем отличается от других кассовых программ?**
+Из одной фразы составляет списки сразу нескольким покупателям, сама знает долги и цены для мастеров, работает без интернета и собрана именно для стройматериалов. Если нужна крупная сеть или полная бухгалтерия, пока лучше подойдут большие системы.
+
+**Печатает ли фискальный чек?**
+Нет. Чек Raqamli ombor обычный, для покупателя, в налоговую он не отправляется. Ваша онлайн-касса продолжает работать отдельно, как раньше.
+
+**На каком языке интерфейс?**
+На узбекском, латиницей. Поиск внутри программы понимает и кириллицу, и русские слова: можно написать «возврат» или «скидка». Русского интерфейса пока нет, но на этом сайте уроки и список функций есть на русском.
+
+### Касса
+
+**Нужно искать каждый товар в списке?**
+Нет. Пишете одной строкой то, что сказал покупатель: «3 qop sement, 20 metr kabel 3x2,5 va 5 ta rozetka» («3 мешка цемента, 20 метров кабеля и 5 розеток»). Программа находит товары, ставит цены и считает. Есть и сканер штрихкодов, и кнопки быстрого выбора.
+
+**Работает ли голосом?**
+Список голосом есть, но он ещё на испытании. На компьютере работает без интернета, при первом включении загружается около 800 МБ. На телефоне используется служба речи Google и нужен интернет. Услышанное программа показывает списком, цена из голоса не берётся.
+
+**Можно ли обслуживать несколько покупателей сразу?**
+Да. Каждому покупателю открывается своя корзина, и они не смешиваются. Можно назвать двух-трёх покупателей в одной фразе, программа сама разложит товары по корзинам.
+
+**Можно ли разные цены мастеру, оптовику и обычному покупателю?**
+Да. Проценты для мастера, опта, карты и долга задаются один раз, одному клиенту можно назначить постоянную цену. Когда клиент выбран, нужная цена появляется сама. Если задать минимальную цену, дешевле без разрешения продать не получится.
+
+**Можно ли удалить ошибочный чек?**
+Удалить нельзя, можно отменить: останется запись, кто, когда и почему это сделал. До закрытия смены отменяет владелец или управляющий филиалом, после смены оформляется только возврат.
+
+**Какой сканер и принтер чеков подойдут?**
+Любой USB- или Bluetooth-сканер, который подключается как клавиатура, а на телефоне достаточно камеры. Чек печатается на ленте 58 и 80 мм. Все модели принтеров мы ещё не проверяли, в пилоте проверим вашу вместе.
+
+### Склад и долги
+
+**Как внести товары?**
+Есть четыре способа: отметить в готовом каталоге, отсканировать код на коробке, загрузить таблицу Excel или написать вручную. В первый день не нужно вносить всё, начните с 20 самых ходовых.
+
+**Откуда программа знает, что заказывать?**
+Она считает, сколько товара уходит в день и за сколько дней привозит поставщик. Если остатка на этот срок не хватит, товар попадает в список заказа. Если в другом филиале есть лишнее, сначала покажет это. Количество подтверждаете вы, список уходит в Telegram.
+
+**Как ведутся долги?**
+Для каждого клиента записаны долг, лимит и срок оплаты. Рядом с именем видно, как он платил раньше: вовремя, с опозданием или просрочил. При превышении лимита нужно разрешение владельца. Клиенту можно отправить готовое напоминание.
+
+**Сколько магазинов или складов можно вести?**
+Можно открыть несколько филиалов. Остатки каждого видны отдельно, товар перемещается из одного в другой, а продажи можно сравнить.
+
+**Есть ли инвентаризация?**
+Да. Вы вписываете, сколько на самом деле стоит на полке, программа считает разницу и исправляет остаток. Старое и новое число и имя того, кто считал, остаются в истории.
+
+### Телефон и интернет
+
+**Что будет, если пропадёт интернет?**
+Продажи не остановятся: данные лежат на вашем компьютере. Внутри магазина телефон и компьютер общаются по Wi-Fi, интернет для этого не нужен. Когда связь вернётся, всё сделанное на телефоне снаружи дойдёт само.
+
+**Смогу ли я видеть магазин издалека?**
+Да. Телефон связывается с компьютером магазина через мобильный интернет: видны продажи, остатки и долги, запросы можно подтверждать прямо там. Для этого компьютер в магазине должен быть включён и в сети.
+
+**Можно ли работать без компьютера, только с телефоном?**
+Да, на одном телефоне с Android. Чтобы подключить второй телефон или сотрудника, пока нужен компьютер в магазине.
+
+**Есть ли приложение для iPhone?**
+Пока нет. Оно в планах, даты нет. Сейчас мобильное приложение работает на Android 7 и новее.
+
+**Какой нужен компьютер?**
+Компьютер с 64-битной Windows 10 или 11. Установочный файл 106 МБ. На Windows 7 и 8 не работает.
+
+### Данные и безопасность
+
+**Где хранятся мои данные о продажах?**
+На компьютере вашего магазина. Если вы работаете с пилотным кодом, раз в день зашифрованная копия уходит и на Google Drive. Её открывает код восстановления, а он у вас.
+
+**Можете ли вы или кто-то ещё видеть мои продажи?**
+Суммы продаж, цены, остатки, клиенты и долги к нам не приходят. С вашего согласия приходят только ошибки программы, счётчик открытых разделов и число продаж за день. Отдельно спрашиваем, хранить ли у нас запасной код восстановления: с ним мы поможем, если вы потеряете свой, но и сможем открыть вашу копию. Без согласия программа работает так же полностью.
+
+**А если компьютер сломается или его украдут?**
+Ставите программу на новый компьютер, нажимаете «Nusxadan tiklash» («Восстановить из копии») и вводите код восстановления. Код выдаётся в первый день, запишите его на бумаге и храните не в магазине. Кроме того, компьютер каждый час делает копию у себя.
+
+**Сотрудники видят всё?**
+Нет. Есть 8 готовых должностей: владелец, управляющий филиалом, продавец, кассир, кладовщик, снабженец, бухгалтер и помощник. Каждый видит окна для своей работы, права можно включать по одному или выдать на время.
+
+**Почему Windows предупреждает при установке?**
+У программы пока нет платного сертификата подписи, поэтому Windows считает её незнакомой. Нажмите «Подробнее», затем «Выполнить в любом случае». Проверить, что файл наш, можно по отпечатку SHA-256.
+
+### Пилот и цена
+
+**Сколько стоит?**
+На время пилота бесплатно, со всеми возможностями. После пилота ориентировочно 99 000 сум в месяц за магазин, первые 60 дней бесплатно. Страница с ценами.
+
+**Проверена ли программа в реальном магазине?**
+Ещё нет, и мы этого не скрываем. Программа прошла автоматические проверки, теперь испытываем её в первых 20 магазинах Карши и Ташкента. Отзывы появятся после этого.
+
+**Как попасть в пилот?**
+Заполните заявку на главной странице. Мы поможем установить программу и внести товары, а от вас нужно только говорить, что было неудобно.
+
+**Можно ли пользоваться без пилота?**
+Да. Скачайте программу и нажмите «Kodsiz boshlash» («Начать без кода»): на этом компьютере она работает полностью. Только копия в интернете и работа за пределами магазина открываются с пилотным кодом.
+
+**Можно посмотреть без установки?**
+Да. На странице «Обучение» сама программа открывается в браузере: с вымышленным магазином, 200 товарами и месяцем продаж. Нажимайте что угодно, ничего не сломается.
+
+**Я инвестор или партнёр. С чего начать?**
+Со страницы для инвесторов: рынок, что готово, что ещё не доказано и откуда придёт доход, всё написано прямо.
+
+### Уроки: работа на компьютере
+
+1. Внесите товары. Есть четыре пути: отметить в готовом каталоге, отсканировать код на коробке, загрузить таблицу Excel или написать вручную. В первый день не нужно вносить всё, начните с того, что продаётся сегодня.
+2. Откройте смену. Нажмите на своё имя в верхнем углу и запишите, сколько наличных в кассе. Вечером программа прибавит продажи и скажет, сколько должно быть. Владельцу смена не обязательна.
+3. Запишите заказ одной фразой. Напишите в зелёной строке то, что сказал покупатель, и нажмите Enter. Программа сама найдёт товары и положит в корзину. Если есть похожий, спросит «Boshqasi kerakmidi?» («Может, другой?»). Для следующего покупателя F8 откроет новую корзину, первая останется.
+4. Примите оплату и продайте. Выберите оплату: наличные, карта, в долг или смешанная. После «Sotish» («Продать») или F9 остаток уменьшится сам, а чек сохранится. Если подключён принтер, чек напечатается на ленте 58 или 80 мм.
+5. Продайте в долг. Сначала выберите клиента (F4). Рядом с именем записаны долг, лимит и то, как он платил раньше. Когда он принесёт деньги, нажмите «Toʻlov» («Оплата») в разделе «Mijozlar» («Клиенты») и впишите сумму.
+6. Своя цена мастеру и оптовику. Проценты записываются один раз в настройке «Narx turlari» («Типы цен»), потом цена выходит сама, как только выбран клиент. Можно задать отдельную цену для карты и долга или постоянную цену одному клиенту.
+7. Оприходуйте товар. Нажмите «Kirim» («Приход») внутри «Yana» («Ещё»), выберите товар и напишите, сколько привезли. Количество прибавится к остатку. Заказанный груз принимайте в разделе «Ombor» («Склад») кнопкой «Qabul qilish».
+8. Закажите недостающее. Это окно само собирает то, что заканчивается: считает, сколько уходит в день и за сколько дней привезёт поставщик, и предлагает количество. Вы правите, подтверждаете и отправляете в Telegram.
+9. Ошиблись — отмените чек. Чек не исчезает: остаётся запись, кто, когда и почему его отменил. После закрытия смены отменить чек нельзя, можно только принять возврат. Это право есть у владельца и у управляющего филиалом.
+10. Добавьте сотрудника. Выберите должность: продавец, кассир, кладовщик, снабженец, бухгалтер или другая. У каждой готовый набор прав, лишнее можно выключить. Сотрудник сканирует QR-код и видит только окна для своей работы.
+11. Подведите итог дня. В отчётах есть продажи, число чеков, прибыль, ходовой товар и то, кто сколько продал. Чтобы считалась прибыль, в карточке товара должна быть записана себестоимость.
+12. Сохраните данные. Программа каждый час сама делает копию на компьютере. Если подключён Drive, раз в день зашифрованная копия уходит и в интернет, её открывает код восстановления. Запишите этот код на бумаге и храните не в магазине.
+
+### Уроки: работа на телефоне
+
+1. Подключите телефон к магазину. На компьютере нажмите «Telefonni ulash» («Подключить телефон»), появится QR-код. На телефоне нажмите «Doʻkonga ulanish», отсканируйте его, затем на компьютере нажмите «Ruxsat berish» («Разрешить»). Если компьютера нет, телефон работает и один.
+2. Узнайте цену по коду. Большая кнопка внизу открывает камеру. Покажите ей код на коробке: выйдет цена и остаток в обоих магазинах. Прямо отсюда товар добавляется в список покупателя.
+3. Продавайте прямо у полки. Розовая кнопка показывает открытые списки. Соберите товары поиском или сканером, потом продайте здесь же или отправьте список на кассу. Кассир сразу увидит его на своём экране.
+4. Добавляйте товар с телефона. Нажмите «Yangi mahsulot» («Новый товар»): отсканируйте код или выберите из каталога, потом впишите цену. В карточку можно сразу поставить фото.
+5. Пересчитайте и исправьте остаток. Откройте товар, нажмите «Sanab tuzatish» («Пересчитать») и напишите, сколько на самом деле стоит на полке. Старое и новое число и имя того, кто считал, останутся в истории.
+6. Посмотрите, что заканчивается. Фильтр «Kam qolgan» («Мало») оставит только то, что заканчивается. Количество для заказа программа предлагает по скорости продаж.
+7. Напомните о долге. В разделе «Клиенты» сверху те, у кого срок прошёл. «Eslatma» («Напоминание») готовит текст, а вы его отправляете или звоните клиенту.
+8. Следите за продажами из дома. Вне Wi-Fi магазина телефон работает через интернет, данные в пути зашифрованы. Главный компьютер должен быть включён и подключён к интернету. Здесь же подтверждаете заявки на закупку.
+9. Увеличьте буквы. В настройках есть «Mening sozlamalarim» («Мои настройки»): размер букв, ночной режим, звук сканера и уведомления каждый подбирает под себя.

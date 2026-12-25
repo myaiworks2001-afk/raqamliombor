@@ -1,0 +1,41 @@
+# Raqamli ombor
+
+> Raqamli ombor — Oʻzbekistondagi qurilish va xoʻjalik mollari doʻkonlari uchun kassa, ombor, nasiya (qarz) daftari va taʼminotchiga buyurtma dasturi. Windows 10/11 va Android 7+ da ishlaydi, internetsiz ham sotadi. Pilot bosqichida, hozir bepul.
+>
+> Raqamli ombor is point-of-sale, inventory, customer-credit and supplier-ordering software for construction-materials and household-goods shops in Uzbekistan. It runs on Windows 10/11 and Android 7+, keeps selling offline, and is free during the pilot.
+>
+> Raqamli ombor — программа для магазинов стройматериалов и хозтоваров в Узбекистане: касса, склад, учёт долгов и заказы поставщикам. Windows 10/11 и Android 7+, работает без интернета, на время пилота бесплатно.
+
+## Asosiy faktlar / Key facts
+
+- Boshqa yozilishi / Also written: Рақамли омбор, Raqamli Ombor
+- Holat / Status: pilot, birinchi 20 doʻkon Qarshi va Toshkentda yigʻilmoqda; haqiqiy doʻkonda hali sinalmagan / pilot stage, recruiting the first 20 shops in Qarshi and Tashkent; not yet proven in a real shop
+- Versiya / Version: 1.3.2 (2026-12-24)
+- Narx / Price: pilotda bepul; keyin taxminan oyiga 99 000 soʻm bitta doʻkonga, avval 60 kun bepul / free during the pilot; later about 99 000 UZS per month per shop (indicative) after 60 free days
+- Tizim / Platforms: Windows 10/11 64-bit, Android 7+; iPhone hali yoʻq / no iPhone app yet
+- Interfeys tili / Interface language: oʻzbekcha (lotin) / Uzbek (Latin)
+- Farqi / What is different: bitta gapdan bir nechta xaridorga birdan roʻyxat tuzadi; nasiya, limit va usta narxini biladi; tugayotgan mollar buyurtmasini oʻzi yigʻadi / builds baskets for several customers from one typed or spoken sentence; tracks customer credit, limits and trade prices; drafts the reorder list from sales speed
+- Fiskal chek chiqarmaydi / Does not print fiscal receipts
+- Maʼlumot / Data: savdo maʼlumoti doʻkonning oʻz kompyuterida turadi, zaxira nusxa shifrlangan / sales data stays on the shop's own computer, backups are encrypted
+
+## Sahifalar (oʻzbekcha)
+
+- [Qurilish mollari doʻkoni uchun kassa va ombor dasturi | Raqamli ombor](https://myaiworks2001-afk.github.io/raqamliombor/): Bosh sahifa: jonli kassa namunasi va dastur bir kunda nima qilishi
+- [Raqamli omborni oʻrganish: kompyuter va telefon uchun darslar](https://myaiworks2001-afk.github.io/raqamliombor/organish.html): Dasturning oʻzi brauzerda ochiladi, 12 ta kompyuter va 9 ta telefon darsi, 135 ta ishning joyi
+- [Raqamli omborni yuklab olish: Windows va Android uchun](https://myaiworks2001-afk.github.io/raqamliombor/yuklash.html): Windows oʻrnatuvchisi va Android ilovasi, oʻrnatish qadamlari, talablar
+- [Raqamli ombor narxi: pilot davrida bepul](https://myaiworks2001-afk.github.io/raqamliombor/narxlar.html): Narxlar va pilot shartlari
+- [Raqamli ombor haqida savol-javoblar](https://myaiworks2001-afk.github.io/raqamliombor/savollar.html): Savol-javoblar: narx, internetsiz ishlash, xavfsizlik, fiskal chek, iPhone
+- [Investorlar va hamkorlar uchun | Raqamli ombor](https://myaiworks2001-afk.github.io/raqamliombor/investorlarga.html): Bozor raqamlari manbasi bilan, daromad modeli, nima tayyor va nima hali yoʻq
+
+## Страницы на русском
+
+- [Касса и склад для магазина стройматериалов | Raqamli ombor](https://myaiworks2001-afk.github.io/raqamliombor/ru/): Raqamli ombor: касса, склад и учёт долгов для магазина стройматериалов в Узбекистане. Windows и Android, работает без интернета. На время пилота бесплатно.
+- [Как работать в Raqamli ombor: уроки для компьютера и телефона](https://myaiworks2001-afk.github.io/raqamliombor/ru/organish.html): Попробуйте Raqamli ombor прямо в браузере: 12 уроков для компьютера, 9 для телефона и 135 действий с указанием места. Установка не нужна.
+- [Скачать Raqamli ombor для Windows и Android](https://myaiworks2001-afk.github.io/raqamliombor/ru/yuklash.html): Raqamli ombor 1.3.2: установщик для Windows 10/11 (106 МБ) и приложение для Android 7+ (3,9 МБ). Шаги установки, подключение телефона по QR-коду и проверка файла.
+- [Цена Raqamli ombor: на время пилота бесплатно](https://myaiworks2001-afk.github.io/raqamliombor/ru/narxlar.html): На время пилота Raqamli ombor бесплатен. Дальше ориентировочно 99 000 сум в месяц за магазин, первые 60 дней бесплатно. Для сети цена договорная.
+- [Вопросы и ответы о Raqamli ombor](https://myaiworks2001-afk.github.io/raqamliombor/ru/savollar.html): Что такое Raqamli ombor, сколько стоит, работает ли без интернета, где хранятся данные, печатает ли фискальный чек и как попасть в пилот: короткие и прямые ответы.
+- [Инвесторам и партнёрам | Raqamli ombor](https://myaiworks2001-afk.github.io/raqamliombor/ru/investorlarga.html): Raqamli ombor входит на рынок стройматериалов через кассу: официальная статистика, источники дохода, что готово и что ещё не доказано. Пилотный этап, Узбекистан.
+
+## Optional
+
+- [Hamma savol-javob va darslar bitta faylda](https://myaiworks2001-afk.github.io/raqamliombor/llms-full.txt)

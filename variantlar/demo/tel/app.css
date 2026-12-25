@@ -1,0 +1,51 @@
+/* Raqamli ombor — telefon ilovasining umumiy qobigʻi */
+html{height:100%;background:#F4F6FC;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html.qo-night{background:#1B1F24}
+body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font-family:Inter,system-ui,sans-serif}
+*{-webkit-tap-highlight-color:transparent}
+#dc-root{position:fixed;left:0;top:0;right:0;bottom:0;overflow:hidden}
+/* yotiq planshetda telefon koʻrinishi (boshlangʻich ekran, taklif bilan kirish yoki qoʻlda tanlansa) oʻrtada turadi */
+@media (min-width:760px){#dc-root{left:50%;right:auto;width:640px;margin-left:-320px;box-shadow:0 0 0 1px rgba(20,26,46,.06),0 0 60px rgba(20,26,46,.1)}}
+.qo-page{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden}
+.qo-page>.m-app{width:100%!important;height:100%!important}
+.m-app{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.m-app input,.m-app textarea{-webkit-user-select:text;user-select:text}
+@media (hover:none){.qo-card>.qo-more:hover{box-shadow:none!important}}
+.qo-err{position:fixed;left:10px;right:10px;bottom:10px;z-index:1000;display:none;padding:12px 14px;border-radius:12px;background:#B42318;color:#FFFFFF;font:600 13px/18px Inter,system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.3)}
+.qo-start{position:absolute;left:0;top:0;right:0;bottom:0;overflow-y:auto;background:linear-gradient(180deg,#E8F0FF 0,#F4F6FC 360px);color:#141A2E;font-family:Inter,system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+html.qo-night .qo-start{background:#1B1F24;color:#ECEFF3}
+.qo-start-in{box-sizing:border-box;min-height:100%;padding:28px 18px 22px;display:flex;flex-direction:column;gap:14px}
+.qo-brand{display:flex;align-items:center;gap:12px}
+.qo-brand{color:#02372A}html.qo-night .qo-brand{color:#F1F8F4}
+.qo-lg{display:block;flex:none}
+.qo-start h1{margin:0;font-size:24px;line-height:30px;font-weight:800}
+.qo-sub{margin:6px 0 0;font-size:13px;line-height:18px;color:#4A5463}
+.qo-start h2{margin:8px 0 0;font-size:16px;line-height:22px;font-weight:800}
+.qo-roles{display:flex;flex-direction:column;gap:10px}
+.qo-role{display:flex;align-items:center;gap:12px;width:100%;min-height:72px;padding:12px 14px;box-sizing:border-box;border:1px solid #E4E8F3;border-radius:18px;background:#FFFFFF;color:inherit;text-align:left;font:inherit;cursor:pointer;box-shadow:0 1px 2px rgba(20,26,46,.04),0 10px 28px rgba(61,107,245,.07);transition:transform .12s ease}
+.qo-role:active{transform:scale(.98)}
+html.qo-night .qo-role{background:#262B32;border-color:#343B44;box-shadow:none}
+.qo-av{width:44px;height:44px;flex:none;border-radius:50%;color:#FFFFFF;font-size:17px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.qo-rt{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.qo-rt b{font-size:15px;line-height:20px;font-weight:800}
+.qo-rt span{font-size:12.5px;line-height:17px;color:#4A5463}
+.qo-mini{gap:8px}
+.qo-mini .qo-role{min-height:58px;padding:7px 14px;border-radius:16px;box-shadow:none}
+.qo-mini .qo-av{width:36px;height:36px;font-size:14px}
+.qo-mini .qo-rt b{font-size:14px;line-height:18px}
+.qo-mini .qo-rt span{font-size:12px;line-height:16px}
+.qo-chev{flex:none;font-size:26px;line-height:26px;color:#667085}
+.qo-mode{align-self:flex-start;display:flex;gap:4px;padding:4px;border-radius:14px;background:#E3E8F4}
+.qo-mode button{min-height:40px;padding:0 18px;border:none;border-radius:10px;background:transparent;color:inherit;font:600 14px Inter,system-ui,sans-serif;cursor:pointer}
+.qo-mode button[aria-pressed=true]{background:#FFFFFF;color:#141A2E;box-shadow:0 1px 3px rgba(20,26,46,.14)}
+html.qo-night .qo-mode{background:#262B32}
+html.qo-night .qo-mode button[aria-pressed=true]{background:#4D9DFF;color:#12161B;box-shadow:none}
+.qo-note{margin:0;font-size:12.5px;line-height:18px;color:#4A5463}
+html.qo-night .qo-sub,html.qo-night .qo-rt span,html.qo-night .qo-note{color:#A0A9B4}
+html.qo-night .qo-chev{color:#A0A9B4}
+.qo-reset{align-self:flex-start;min-height:40px;padding:8px 14px;border:1px solid #E4E8F3;border-radius:12px;background:transparent;color:#B42318;font:600 13px/18px Inter,system-ui,sans-serif;text-align:left;cursor:pointer}
+.qo-reset.qo-armed{background:#FEE4E2;border-color:#FDA29B}
+html.qo-night .qo-reset{border-color:#343B44;color:#FF8A80}
+html.qo-night .qo-reset.qo-armed{background:#3A2422;border-color:#7A2E28}
+.qo-ver{margin:auto 0 0;font-size:11px;line-height:16px;color:#667085}
+html.qo-night .qo-ver{color:#8A939E}

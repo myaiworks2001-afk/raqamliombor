@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="uz">
+<head><meta charset="utf-8"><meta name="robots" content="noindex"><script src="../holat.js"></script><script src="../boshi.js" data-tur="tel"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=390">
+<meta name="color-scheme" content="only light">
+<meta name="format-detection" content="telephone=no">
+<title>Raqamli ombor</title>
+<script>/* Raqamli ombor — planshet. Oynaning eniga qarab koʻrinish tanlanadi: keng (yotiq planshet) — kompyuter koʻrinishi, tor (tik) — telefon koʻrinishi.
+   Qurilma nomiga qaralmaydi, ekran ikkiga boʻlinsa ham toʻgʻri tanlanadi. Faqat Android ilovada ishlaydi (window.QOApp): telefon va kompyuterda hech narsa qilmaydi.
+   Ikkala koʻrinish bitta maʼlumot bilan ishlaydi. Boshlangan xaridor roʻyxati ham birga koʻchadi (nusxa emas: ikki marta sotilib ketmasin). */
+(function (W) {
+  'use strict';
+  var A = W.QOApp, D = W.document, K = 'qo-ekran-v1', KENG = 900, ENI = 1080;
+  function son(f) { try { return A && A[f] ? +A[f]() || 0 : 0; } catch (e) { return 0; } }
+  if (!A || !A.swDp) return;                                        // brauzer va kompyuter
+  if (son('swDp') >= 600) ishga();
+  else W.addEventListener('resize', function ochildi() {            // telefon; buklama telefon ochilsa, u ham planshet boʻladi
+    if (son('swDp') < 600) return;
+    W.removeEventListener('resize', ochildi);
+    ishga();
+  });
+
+  function ishga() {
+    var PC = /\/pc\/index\.html$/.test(W.location.pathname), ketdi = 0, kut = 0, rt = 0;
+    function ol(k) { try { return W.localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+    function yoz(k, v) { try { W.localStorage.setItem(k, v); } catch (e) { /* joy yoʻq */ } }
+    function json(k) { try { return JSON.parse(ol(k) || 'null'); } catch (e) { return null; } }
+    function rejim() { var m = ol(K); return m === 'pc' || m === 'tel' ? m : 'avto'; }
+    function pcKerak() { var m = rejim(); return m === 'pc' || (m === 'avto' && son('widthDp') >= KENG); }
+
+    /* Koʻrinish almashganda yangi sahifa localStorage ni eski yoki boʻsh holatda koʻrib qolishi mumkin: brauzer oxirgi yozuvlarni boshqa jarayonga kechikib yetkazadi
+       (Chrome da band paytda oʻlchangan). Ketayotgan sahifa yozuvlarini telefon fayliga qoldiradi (Sinx.java), kelgan sahifa birinchi ishi — shu bilan solishtirish.
+       Baza, PIN va navbat bu yerda yoʻq: ular doim faylda turadi (qo-android.js). */
+    var J = W.QOSinx, KOCH = 'qo-ekran-koch', BELGI = 'qo-ekran-belgi', FAYLDA = /^qo-(db|img|sync|park|pin)-/;
+    function ket(manzil) {
+      ketdi = 1;
+      if (J && J.yoz) {
+        try {
+          var L = W.localStorage, o = {}, n = 0, i, k, v;
+          yoz(BELGI, Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+          for (i = 0; i < L.length; i++) {
+            k = L.key(i);
+            if (!k || FAYLDA.test(k)) continue;
+            v = ol(k);
+            if (v.length < 2e5 && n + v.length < 1e6) { o[k] = v; n += v.length; }
+          }
+          J.yoz(KOCH, JSON.stringify(o));
+        } catch (e) { /* joy yoʻq: oldingidek oʻtadi */ }
+      }
+      W.location.replace(manzil);
+    }
+    function kel() {
+      if (!J || !J.oqi) return;
+      try {
+        var t = J.oqi(KOCH), o, k;
+        if (!t) return;
+        J.ochir(KOCH);
+        o = JSON.parse(t);
+        if (o[BELGI] && ol(BELGI) !== o[BELGI]) for (k in o) if (ol(k) !== o[k]) yoz(k, o[k]);
+      } catch (e) { /* oʻqilmadi: localStorage dagi holat bilan ochiladi */ }
+    }
+    kel();
+
+    // kompyuter koʻrinishi kamida 1080 px kenglikda chiziladi va ekranga sigʻdiriladi
+    function masshtab() {
+      var w = son('widthDp'), e = Math.max(ENI, w), s = Math.round(w / e * 1e4) / 1e4, m = D.querySelector('meta[name="viewport"]');
+      if (!m) { m = D.createElement('meta'); m.setAttribute('name', 'viewport'); D.head.appendChild(m); }
+      m.setAttribute('content', 'width=' + e + ', initial-scale=' + s + ', minimum-scale=' + s + ', maximum-scale=' + s);
+    }
+
+    // ---------------------------------------------------------------- qaysi sahifa qaysi sahifaga toʻgʻri keladi
+    var PCGA = { Bosh: 'Bosh', Tasdiq: 'Xarid', Skaner: 'Ombor', Mijozlar: 'Mijozlar', Hisobot: 'Hisobot', Katalog: 'Ombor', Xodimlar: 'Xodimlar' },
+      ISH = { qoldiq: 'Ombor', ombor: 'Ombor', buyurtma: 'Xarid' },     // «Mening ishim» sahifasining boʻlimlari
+      TELGA = { Ombor: 'Katalog', Mahsulot: 'Katalog', Xarid: 'Tasdiq', Taminot: 'Tasdiq', Mijozlar: 'Mijozlar', Hisobot: 'Hisobot', Xodimlar: 'Xodimlar', Kirish: 'Kirish' };
+    function pcSahifa(h) {                                             // null — bu sahifa kompyuterda yoʻq (taklif bilan kirish, namuna rollar)
+      var m = /^QO-M-([A-Za-z]+?)(Tun)?$/.exec(h.page || '');
+      if (!m) return null;
+      var n = h.roy && (PCGA[m[1]] || m[1] === 'Xodim') ? 'Sotuv' : m[1] === 'Xodim' ? ISH[h.tab] || 'Sotuv' : PCGA[m[1]];
+      return n ? 'QO-' + n + (m[2] || '') : null;
+    }
+    function telSahifa(h) {
+      var m = /^QO-(?!M-)([A-Za-z]+?)(Tun)?$/.exec(h.page || '') || [];
+      return 'QO-M-' + (TELGA[m[1]] || 'Bosh') + (m[2] || '');         // xodim boʻlsa, ilova uni oʻzi «Mening ishim»ga oʻtkazadi
+    }
+    function holat() { return (W.qoHolat && W.qoHolat()) || { page: ol(PC ? 'qo-pc-last' : 'qo-app-last') }; }
+
+    // skaner, surat olish yoki oyna ochiq: tugaguncha koʻrinish almashmaydi. Kod oʻqiyotganda planshet ogʻib ketsa ham ish joyida qoladi
+    function ochiq() { var S = W.QOScan, O = W.QSync && W.QSync.oyna; try { return !!((S && ((S.ochiq && S.ochiq()) || (S.suratda && S.suratda()))) || (O && O.holat && O.holat())); } catch (e) { return false; } }
+
+    /* boshqa koʻrinishga oʻtadi; oʻtsa — true. Saqlanmagan oʻzgarish yoki ochiq oyna boʻlsa, tugaguncha kutadi */
+    function tekshir(sahifa) {
+      clearTimeout(kut);
+      if (ketdi) return true;
+      if (pcKerak() === PC) { if (PC) masshtab(); return false; }
+      var h = sahifa ? { page: sahifa } : holat(), p;
+      if (h.band || (!sahifa && ochiq())) { if (PC) masshtab(); kut = setTimeout(tekshir, 1200); return false; }
+      if (PC) {
+        p = telSahifa(h);
+        yoz('qo-app-last', p); yoz('qo-app-night', /Tun$/.test(p) ? '1' : '0');
+        yoz('qo-ekran-roy', /^QO-Sotuv/.test(h.page) ? '1' : '');
+      } else {
+        p = pcSahifa(h);
+        if (!p) return false;
+        yoz('qo-pc-last', p); yoz('qo-pc-night', /Tun$/.test(p) ? '1' : '0');
+      }
+      ket(PC ? '../index.html' : 'pc/index.html');
+      return true;
+    }
+
+    // ---------------------------------------------------------------- boshlangan xaridor roʻyxatlari
+    // oʻzgartirilmagan namuna roʻyxatlar koʻchmaydi (ulangan doʻkonda namuna yoʻq); namuna mijozlar nomini yigʻuvchi qoʻyadi (build_web.py)
+    var NAMUNA = ['P041:6,P028:20,P145:4', 'P001:300', 'P001:300,P093:5,P041:10', 'P055:20,P017:30', 'P071:1,P015:4,P041:10,P016:4'], MIJOZ = {"BZ": "Bekzod zavod", "AX": "Akmal xon", "DA": "Dilshod aka", "SQ": "Sardor qurilish MChJ", "YU": "Yangi Uy TJM", "JS": "Jasur", "UP": "Ulugʻbek prorab", "NO": "Nodira opa"};
+    function namuna(k, L) { return !k.real && NAMUNA.indexOf(L.map(function (x) { return x[0] + ':' + x[1]; }).join(',')) >= 0; }
+    function kim() {
+      var X = W.__qoX && W.__qoX(), db = X && X.get();
+      if (!X || X.locked() || !X.meId(db)) return null;
+      var c = X.ctx(), Q = W.QSync, ul = !!(Q && Q.ulangan && Q.ulangan()), real = ul || !!(W.qoDB && W.qoDB.HAQ), d = real ? '-' + (ul && (Q.holat().dokon || {}).id || '') : '';          // haqiqiy doʻkon ulanmagan boʻlsa ham kalit «-» bilan tugaydi (QOPc.st.kalit, QOM.kalit)
+      return { pc: 'qo-savat-v1-' + c.br + d, tel: 'qo-m-royxat-v1-' + (c.owner ? 'biz' : 'ish-' + c.br + '-' + c.id) + d, real: real, cu: db.cu || {} };
+    }
+    function cuNom(k, id) { return id ? (k.cu[id] || {}).name || (!k.real && MIJOZ[id]) || '' : ''; }          // ulangan doʻkonda — bazadagi mijoz
+    function soat() { var t = new Date(), f = function (n) { return (n < 10 ? '0' : '') + n; }; return f(t.getHours()) + ':' + f(t.getMinutes()); }
+    function boshSavat(id) { return { id: id, cust: null, pay: 'naqd', wait: false, note: '', lines: [] }; }
+    // qoʻlda tanlangan narx turi (ruxsati bilan) va «kutmoqda» belgisi birga koʻchadi
+    function tur(y, x, belgi, kutadi) { if (x.nd !== undefined && x.nd !== null) { y.nd = x.nd; y.ndOk = x.ndOk || ''; } if (kutadi) y[belgi] = kutadi; return y; }
+    function pcdan(k) {          // kassa savatlari → telefondagi roʻyxat
+      var o = json(k.pc);
+      if (!o || !Array.isArray(o.carts)) return 0;
+      var S = o.carts.filter(function (c) { return c.lines && c.lines.length && !namuna(k, c.lines.map(function (l) { return [l.k, l.q]; })); });
+      if (!S.length) return 0;
+      var v = json(k.tel);
+      if (!v || v.v !== 1 || !Array.isArray(v.lists)) v = { v: 1, seq: 0, chk: 0, cur: '', tip: 1, pos: [320, 548], lists: [], hist: [] };
+      var N = S.map(function (c) {
+        var id = 'P' + Date.now().toString(36) + c.id;
+        if (!c.nom && !c.cust) v.seq = (v.seq || 0) + 1;
+        if (c.id === o.cur || !v.cur) v.cur = id;
+        return tur({ id: id, name: cuNom(k, c.cust) || c.nom || 'Xaridor ' + v.seq, cu: c.cust || '', ty: 'erkin', t: soat(), h: 0, ry: c.ry || '', tp: c.pay || '', tol: c.tol,
+          lines: c.lines.map(function (l) { var e = {}; ['why', 'okD', 'okBy', 'nq', 'gk'].forEach(function (f) { if (l[f]) e[f] = l[f]; }); return Object.keys(e).length ? [l.k, l.q, l.pr || 0, e] : l.pr ? [l.k, l.q, l.pr] : [l.k, l.q]; }) }, c, 'kut', c.wait ? 1 : 0);
+      });
+      v.lists = N.concat(v.lists);
+      var J = v.lists.filter(function (l) { return l.id === v.cur; })[0];
+      if (J && J.kut) { J = v.lists.filter(function (l) { return !l.kut; })[0] || J; v.cur = J.id; delete J.kut; }          // ochiq turgan roʻyxat kutayotgan boʻlmaydi
+      yoz(k.tel, JSON.stringify(v));
+      o.carts = o.carts.filter(function (c) { return S.indexOf(c) < 0 && c.lines && c.lines.length; });
+      if (!o.carts.length) { o.nextId = (o.nextId || 1) + 1; o.carts = [boshSavat(o.nextId - 1)]; }
+      o.cur = o.carts[0].id;
+      yoz(k.pc, JSON.stringify(o));
+      return N.length;
+    }
+    function teldan(k) {         // telefondagi roʻyxat → kassa savatlari
+      var v = json(k.tel);
+      if (!v || !Array.isArray(v.lists)) return 0;
+      var S = v.lists.filter(function (l) { return l.ty === 'erkin' && l.lines && l.lines.length && !namuna(k, l.lines); });
+      if (!S.length) return 0;
+      var o = json(k.pc);
+      if (!o || !Array.isArray(o.carts)) o = { carts: [], cur: 0, nextId: 1 };
+      o.carts = o.carts.filter(function (c) { return (c.lines && c.lines.length) || c.cust; });
+      S.slice().reverse().forEach(function (l) {
+        var id = Math.max(o.nextId || 1, o.carts.reduce(function (a, c) { return Math.max(a, c.id); }, 0) + 1), c = boshSavat(id);
+        c.cust = cuNom(k, l.cu) ? l.cu : null; tur(c, l, 'wait', !!l.kut); c.nom = l.name || ''; c.ry = l.ry || ''; if (l.tp) c.pay = l.tp; if (l.tol !== undefined) c.tol = l.tol;
+        c.lines = l.lines.map(function (x) { var y = Object.assign({}, x[3] || {}, { k: x[0], q: x[1] }); if (x[2]) y.pr = x[2]; return y; });
+        o.carts.push(c); o.nextId = id + 1;
+        if (l.id === v.cur || !o.cur) o.cur = id;
+      });
+      if (!o.carts.some(function (c) { return c.id === o.cur; })) o.cur = o.carts[0].id;
+      yoz(k.pc, JSON.stringify(o));
+      v.lists = v.lists.filter(function (l) { return S.indexOf(l) < 0; });
+      if (!v.lists.some(function (l) { return l.id === v.cur; })) v.cur = v.lists[0] ? v.lists[0].id : '';
+      yoz(k.tel, JSON.stringify(v));
+      return S.length;
+    }
+    /* birinchi sahifa chizilishidan oldin. Natija: telefonda roʻyxat oynasi darrov ochilsinmi */
+    function boshla() {
+      var n = 0, roy = false, k;
+      try { k = kim(); n = k ? (PC ? teldan(k) : pcdan(k)) : 0; } catch (e) { try { console.error('[qo] roʻyxatni koʻchirish', e); } catch (x) { /* */ } }
+      roy = ol('qo-ekran-roy') === '1';
+      if (roy) yoz('qo-ekran-roy', '');
+      return !PC && roy && n > 0;
+    }
+
+    // kompyuter sahifasidagi «Yuklab olish»: WebView faylni oʻzi saqlay olmaydi, joyini Android soʻraydi
+    if (PC && A.saqla) {
+      var C = W.URL.createObjectURL, B = {}, P = W.HTMLAnchorElement.prototype, bos = P.click;
+      W.URL.createObjectURL = function (b) { var u = C.call(W.URL, b); if (b instanceof W.Blob) B[u] = b; return u; };
+      P.click = function () { var a = this, b = a.download && B[a.href]; if (!b) { bos.call(a); return; } b.arrayBuffer().then(function (x) { var u = new Uint8Array(x), bom = u[0] === 239 && u[1] === 187 && u[2] === 191; A.saqla(a.download, (bom ? '\ufeff' : '') + new W.TextDecoder('utf-8').decode(u)); }); };
+    }
+
+    W.qoEkran = {
+      pc: PC, rejim: rejim, tekshir: tekshir, boshla: boshla,
+      qoy: function (m) { yoz(K, m === 'pc' || m === 'tel' ? m : 'avto'); return tekshir(); },
+      // tizim panellari kompyuter koʻrinishining rangida
+      tun: function (t) { try { if (PC && A.bars) A.bars(t ? '#20252B' : '#FFFFFF', t ? '#1B1F24' : '#F4F5F7'); } catch (e) { /* */ } }
+    };
+
+    if (ol(PC ? 'qo-pc-night' : 'qo-app-night') === '1') D.documentElement.classList.add('qo-night');       // ochilishda oq chaqnamasin
+    // ilova ochilganda oxirgi koʻrinish qaytadi. Telefonda hali hech kim kirmagan boʻlsa, boshlangʻich ekran qoladi
+    if (!PC && pcKerak() && ol('qo-ekran-oxir') === 'pc' && ol('qo-pc-last')) ket('pc/index.html');
+    else if (PC || ol('qo-app-last')) tekshir();
+    if (ketdi) return;
+    yoz('qo-ekran-oxir', PC ? 'pc' : 'tel');
+    W.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(tekshir, 180); });
+  }
+})(window);</script>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="app.css">
+<style id="qo-page-css"></style>
+</head>
+<body>
+<div id="dc-root"></div>
+<script src="sinxron.js"></script>
+<script src="shared.js"></script>
+<script src="pages.js"></script>
+<script src="skaner.js"></script>
+<script src="runtime.js"></script>
+<script src="../oxiri.js"></script></body>
+</html>
