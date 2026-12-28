@@ -28,8 +28,15 @@
     aloqa(S.aloqa);
     D.querySelectorAll('[data-soz]').forEach((x) => { const v = top(S, x.dataset.soz); if (v !== undefined && v !== '') x.textContent = typeof v === 'number' ? son(v) : v; });
     D.querySelectorAll('[data-yuklash]').forEach((x) => {
-      const f = top(S, 'yuklash.' + x.dataset.yuklash) || {};
-      if (/^https:\/\//.test(f.havola || '')) { x.href = f.havola; x.removeAttribute('aria-disabled'); const y = D.getElementById('yoq-' + x.dataset.yuklash); if (y) y.hidden = true; }
+      const f = top(S, 'yuklash.' + x.dataset.yuklash) || {}, bitta = /^https:\/\//.test(f.havola || ''), qism = !bitta && Array.isArray(f.qismlar) && f.qismlar.length > 0;
+      if (!bitta && !qism) return;
+      const asl = String(S.manzil || '').replace(/\/+$/, '');
+      if (bitta) { x.href = f.havola; delete x.dataset.qism; }
+      // boʻlaklar faqat saytning oʻz manzilida yigʻiladi (js/yuklash.js); boshqa joydagi nusxada tugma asl saytga olib boradi
+      else if (asl && new URL(asl + '/').origin === location.origin) x.dataset.qism = '1';
+      else if (asl) { x.href = asl + '/yuklash.html#' + (x.dataset.yuklash === 'exe' ? 'kompyuter' : 'telefon'); x.target = '_blank'; x.rel = 'noopener'; delete x.dataset.qism; }
+      else return;
+      x.removeAttribute('aria-disabled'); const y = D.getElementById('yoq-' + x.dataset.yuklash); if (y) y.hidden = true;
     });
     return S;
   }

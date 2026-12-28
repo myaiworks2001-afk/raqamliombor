@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Sayt egasi uchun: aloqa, narx va yuklash havolalari.">
-<meta name="theme-color" content="#02372A">
+<meta name="theme-color" content="#02283f">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Raqamli ombor">
 <meta property="og:title" content="Sayt sozlamalari | Raqamli ombor">
@@ -20,11 +20,11 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="belgi.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="surat/belgi-180.png">
-<link rel="preload" href="shrift/geologica-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="shrift/montserrat.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="uslub.css">
 
 </head>
-<body>
+<body class="tn">
 <a class="ot" href="#asosiy">Asosiy qismga oʻtish</a>
 <header class="tepa">
 <div class="ich">
@@ -39,7 +39,8 @@
 </header>
 <main id="asosiy">
 
-<section class="sarlavha"><div class="ich"><h1>Sayt sozlamalari</h1><p>Telegram, telefon, narx va yuklash havolalarini shu yerda yozing. Sahifa hech narsani oʻzi saqlamaydi, u saytga qoʻyiladigan tayyor matnni yigʻib beradi.</p></div></section>
+<section class="sarlavha"><div class="ich">
+<h1>Sayt sozlamalari</h1><div class="lid"><p>Telegram, telefon, narx va yuklash havolalarini shu yerda yozing. Sahifa hech narsani oʻzi saqlamaydi, u saytga qoʻyiladigan tayyor matnni yigʻib beradi.</p></div></div></section>
 <section class="bolim oqish"><div class="ich sozlash">
 <form class="ariza" id="soz" autocomplete="off">
 <h2 class="toliq">Aloqa</h2>
@@ -54,7 +55,7 @@
 <div class="toliq"><label class="m" for="z-exe">Kompyuter uchun (exe)<input id="z-exe" type="url"><small>https:// bilan boshlansin. Boʻsh tursa, tugma ishlamaydi va buni oʻzi aytadi</small></label></div>
 <div class="toliq"><label class="m" for="z-apk">Telefon uchun (apk)<input id="z-apk" type="url"></label></div>
 </form>
-<div class="soz-n"><h2>Tayyor matn</h2><p id="z-xato" role="status"></p><pre id="z-matn" tabindex="0"></pre>
+<div class="soz-n"><h2>Tayyor <b>matn</b></h2><p id="z-xato" role="status"></p><pre id="z-matn" tabindex="0"></pre>
 <p class="tugmalar"><button type="button" class="t toq" id="z-nusxa">Matnni nusxalash</button><a class="t sariq" href="https://github.com/myaiworks2001-afk/raqamliombor/edit/gh-pages/sozlama.json" rel="noopener">GitHub da ochish</a></p>
 <ol class="qadamlar"><li><b class="raqam" aria-hidden="true">1</b><div><p>«Matnni nusxalash» ni bosing.</p></div></li><li><b class="raqam" aria-hidden="true">2</b><div><p>GitHub da <code>sozlama.json</code> ochiladi. Ichidagi hamma yozuvni oʻchirib, nusxani qoʻying.</p></div></li><li><b class="raqam" aria-hidden="true">3</b><div><p>«Commit changes» ni bosing. Sayt bir-ikki daqiqada yangilanadi.</p></div></li></ol>
 <p class="mayda">Yoki Claude ga yozing: «saytdagi telefon raqamini almashtir». U shu faylni oʻzi oʻzgartiradi.</p></div>
@@ -72,6 +73,7 @@
 </div>
 </footer>
 <script src="js/umumiy.js"></script>
+<script src="js/tun.js"></script>
 <script src="js/sozlash.js"></script>
 </body>
 </html>

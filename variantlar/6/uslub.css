@@ -506,6 +506,12 @@ code{font:500 .92em/1.4 ui-monospace,Consolas,"DejaVu Sans Mono",monospace;backg
 .yuk-t svg{width:24px;height:24px}
 .yoq{font-size:15px;line-height:1.4;margin-top:9px;color:#7A3804;background:#FEF3D2;border-radius:8px;padding:8px 11px}
 .yoq.urdi{animation:yoq .5s}
+.yuk-holat{font-size:15px;line-height:1.4;margin-top:10px}
+.yuk-holat.xato{color:#8F1D12}
+.yuk-chiziq{display:block;height:8px;border-radius:4px;background:#0000001f;overflow:hidden;margin-bottom:7px}
+.yuk-chiziq i{display:block;height:100%;width:0;border-radius:4px;background:currentColor;transition:width .25s linear}
+.yuk-holat.xato .yuk-chiziq i{background:#C2410C}
+.yuk-holat button{font-weight:600;text-decoration:underline;text-underline-offset:3px;min-height:40px;padding:0 4px}
 @keyframes yoq{30%{transform:translateX(-6px)}60%{transform:translateX(5px)}}
 .tel-izoh{display:none;font-size:15px;margin-top:10px}
 .tel-izoh button{font-weight:600;text-decoration:underline;text-underline-offset:3px;min-height:40px}
