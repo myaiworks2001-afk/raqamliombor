@@ -1,0 +1,32 @@
+{
+  "izoh": "Saytdagi oʻzgaradigan narsalarning hammasi shu faylda. Tirnoq ichidagi yozuvni almashtiring, vergul va qavslarga tegmang.",
+  "manzil": "https://myaiworks2001-afk.github.io/raqamliombor",
+  "aloqa": {
+    "telegram": "",
+    "telefon": "",
+    "email": ""
+  },
+  "narx": {
+    "oylik": 99000,
+    "sinovKun": 60,
+    "taxminiy": true
+  },
+  "yangilangan": "2026-12-25",
+  "indexnow": "ef387e696836bdc5b4de929cbfb03cdb",
+  "versiya": "1.3.2",
+  "versiyaSana": "2026-12-24",
+  "yuklash": {
+    "exe": {
+      "havola": "",
+      "nom": "Raqamli-ombor-1.3.2-ornatish.exe",
+      "hajm": 105859628,
+      "sha256": "2b929e24fbe23b924daaf416f30cdf07761c44ffd09341a83debc009434d2535"
+    },
+    "apk": {
+      "havola": "",
+      "nom": "raqamli-ombor-1.3.2.apk",
+      "hajm": 3889647,
+      "sha256": "6ffcbe2cc2073468c6747560bf564832445c5aa608d8686beee79a6801cf3549"
+    }
+  }
+}
