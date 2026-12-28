@@ -10,24 +10,24 @@
 
 - Boshqa yozilishi / Also written: Рақамли омбор, Raqamli Ombor
 - Holat / Status: pilot, birinchi 20 doʻkon Qarshi va Toshkentda yigʻilmoqda; haqiqiy doʻkonda hali sinalmagan / pilot stage, recruiting the first 20 shops in Qarshi and Tashkent; not yet proven in a real shop
-- Versiya / Version: 1.3.2 (2026-12-24)
+- Versiya / Version: 1.3.5 (2026-12-28)
 - Narx / Price: pilotda bepul; keyin taxminan oyiga 99 000 soʻm bitta doʻkonga, avval 60 kun bepul / free during the pilot; later about 99 000 UZS per month per shop (indicative) after 60 free days
 - Tizim / Platforms: Windows 10/11 64-bit, Android 7+; iPhone hali yoʻq / no iPhone app yet
-- Interfeys tili / Interface language: oʻzbekcha (lotin) / Uzbek (Latin)
+- Interfeys tili / Interface language: oʻzbekcha (lotin), ruscha, inglizcha / Uzbek (Latin), Russian, English
 - Farqi / What is different: bitta gapdan bir nechta xaridorga birdan roʻyxat tuzadi; nasiya, limit va usta narxini biladi; tugayotgan mollar buyurtmasini oʻzi yigʻadi / builds baskets for several customers from one typed or spoken sentence; tracks customer credit, limits and trade prices; drafts the reorder list from sales speed
 - Fiskal chek chiqarmaydi / Does not print fiscal receipts
-- Maʼlumot / Data: savdo maʼlumoti doʻkonning oʻz kompyuterida turadi, zaxira nusxa shifrlangan / sales data stays on the shop's own computer, backups are encrypted
+- Maʼlumot / Data: savdo maʼlumoti doʻkonning oʻz qurilmasida turadi (kompyuter, kompyuter boʻlmasa asosiy telefon), zaxira nusxa shifrlangan / sales data stays on the shop's own device (its computer, or the main phone in a shop without one), backups are encrypted
 
 ## Oʻzbekcha
 
 - Nima: Qurilish mollari doʻkoni uchun kassa, ombor, nasiya va buyurtma dasturi
 - Tizim: Windows 10 va 11, Android 7 va undan yangi
 - Internet: Boʻlmasa ham sotadi
-- Til: Interfeys oʻzbekcha
+- Til: Oʻzbek, rus va ingliz
 - Narx: Pilotda bepul, keyin oyiga ~99 000 soʻm
 - Holat: Pilot: birinchi 20 doʻkon yigʻilmoqda
 - Shaharlar: Qarshi va Toshkent
-- Versiya: 1.3.2, 24.12.2026
+- Versiya: 1.3.5, 28.12.2026
 
 ### Dastur haqida
 
@@ -47,7 +47,7 @@ Bitta gapdan bir nechta xaridorga birdan roʻyxat tuzadi, nasiya va usta narxini
 Yoʻq. Raqamli ombor cheki xaridor uchun oddiy chek, u soliq tizimiga yuborilmaydi. Onlayn-kassangiz avvalgidek alohida ishlayveradi.
 
 **Interfeys qaysi tilda?**
-Oʻzbekcha, lotin yozuvida. Dastur ichidagi izlash kirillcha va ruscha soʻzni ham tushunadi: «қарз» yoki «возврат» deb yozsangiz ham topadi. Ruscha interfeys hali yoʻq.
+Oʻzbekcha (lotin yozuvida), ruscha va inglizcha. Tilni har kim oʻz qurilmasida tanlaydi: kompyuterda Sozlamalar › «Interfeys tili», telefonda Sozlamalar › «Til». Mahsulot va mijoz nomlari siz yozgandek qoladi. Izlash kirillcha va ruscha soʻzni ham tushunadi: «қарз» yoki «возврат» deb yozsangiz ham topadi.
 
 ### Kassa
 
@@ -61,7 +61,7 @@ Ovozli roʻyxat bor, lekin u hali sinovda. Kompyuterda internetsiz ishlaydi, bir
 Ha. Har bir xaridorga alohida savat ochiladi va ular bir-biriga aralashmaydi. Bitta gapda ikki-uch xaridorni aytsangiz ham, dastur savatlarga oʻzi ajratadi.
 
 **Ustaga, ulgurjiga va oddiy xaridorga har xil narx boʻladimi?**
-Ha. Usta, ulgurji, karta va nasiya uchun foiz bir marta sozlanadi, bitta mijozga doimiy narx ham qoʻysa boʻladi. Mijoz tanlanganda kerakli narx oʻzi chiqadi. Eng past narxni belgilasangiz, undan arzonga ruxsatsiz sotilmaydi.
+Ha. Usta, ulgurji, karta va nasiya uchun foiz bir marta sozlanadi, bitta mijozga doimiy narx yoki shaxsiy chegirma foizi ham qoʻysa boʻladi. Mijoz tanlanganda kerakli narx oʻzi chiqadi. Eng past narxni belgilasangiz, undan arzonga ruxsatsiz sotilmaydi.
 
 **Xato urilgan chekni oʻchirsa boʻladimi?**
 Oʻchirib boʻlmaydi, bekor qilinadi: kim, qachon va nima sababdan bekor qilgani yozilib qoladi. Buni smena yopilguncha doʻkon egasi yoki filial boshqaruvchisi qiladi. Smenadan keyin faqat tovar qaytarib olinadi.
@@ -95,7 +95,7 @@ Savdo toʻxtamaydi: maʼlumot kompyuteringizning oʻzida turadi. Doʻkon ichida 
 Ha. Telefoningiz mobil internet orqali doʻkon kompyuteri bilan bogʻlanadi: savdo, qoldiq va qarzlar koʻrinadi, soʻrovlarni shu yerdan tasdiqlaysiz. Buning uchun doʻkondagi kompyuter yoniq va internetda boʻlishi kerak.
 
 **Kompyutersiz, faqat telefon bilan ishlasa boʻladimi?**
-Ha, bitta Android telefonda. Ikkinchi telefonni yoki xodimni ulash uchun hozircha doʻkonda kompyuter kerak.
+Ha. Dastur Android telefonning oʻzida toʻliq ishlaydi: kompyuterdagi ishlarning hammasi telefonda ham bor. Yana telefon ulash uchun birinchisini asosiy qilasiz: Sozlamalar › «Qurilmalar va sinxron» › «Shu telefon asosiy boʻlsin». Bu yoʻl emulyatorda sinalgan, haqiqiy telefonda hali sinalmagan.
 
 **iPhone uchun ilova bormi?**
 Hali yoʻq. Rejada bor, sanasi belgilanmagan. Telefon ilovasi hozir Android 7 va undan yangisida ishlaydi.
@@ -106,7 +106,7 @@ Windows 10 yoki 11 oʻrnatilgan 64-bit kompyuter. Oʻrnatuvchi fayl 106 MB. Wind
 ### Maʼlumot va xavfsizlik
 
 **Savdo maʼlumotlarim qayerda turadi?**
-Oʻz doʻkoningizning kompyuterida. Pilot kodi bilan ishlasangiz, har kuni shifrlangan zaxira nusxa Google Drive ga ham ketadi. Uni tiklash kodi ochadi, kod esa sizda.
+Oʻz doʻkoningizning asosiy qurilmasida: kompyuterda, kompyuter boʻlmasa telefonda. Pilot kodi bilan ishlasangiz, har kuni shifrlangan zaxira nusxa Google Drive ga ham ketadi. Uni tiklash kodi ochadi, kod esa sizda.
 
 **Siz yoki boshqa birov savdomni koʻra oladimi?**
 Savdo summasi, narx, qoldiq, mijoz va qarzlar bizga kelmaydi. Rozi boʻlsangiz, faqat dastur xatolari, qaysi boʻlim necha marta ochilgani va kunlik savdolar soni keladi. Tiklash kodining zaxirasini bizda saqlash ham alohida soʻraladi: rozi boʻlsangiz, kodni yoʻqotganda yordam beramiz, lekin shunda nusxangizni ocha olamiz. Rozi boʻlmasangiz ham dastur toʻliq ishlaydi.
@@ -132,7 +132,7 @@ Hali yoʻq, buni yashirmaymiz. Dastur avtomatik sinovlardan oʻtgan, endi Qarshi
 Bosh sahifadagi pilot arizasini toʻldiring. Oʻrnatishga va mahsulotlarni kiritishga yordam beramiz, sizdan esa nima noqulay boʻlganini aytish kerak boʻladi, xolos.
 
 **Pilotsiz ham ishlatsa boʻladimi?**
-Ha. Dasturni yuklab olib, «Kodsiz boshlash» ni bosing: u shu kompyuterda toʻliq ishlaydi. Faqat internetdagi zaxira va doʻkondan tashqarida ishlash pilot kodi bilan ochiladi.
+Ha. Dasturni yuklab olib, «Kodsiz boshlash» ni bosing: u shu qurilmada toʻliq ishlaydi. Faqat internetdagi zaxira va doʻkondan tashqarida ishlash pilot kodi bilan ochiladi.
 
 **Oʻrnatmasdan koʻrsam boʻladimi?**
 Ha. «Oʻrganish» sahifasida dasturning oʻzi brauzerda ochiladi: toʻqima doʻkon, 200 ta mahsulot va bir oylik savdo bilan. Istagan tugmani bosing, hech narsa buzilmaydi.
@@ -172,11 +172,11 @@ Investorlar sahifasidan: bozor, nima tayyor, nima hali isbotlanmagan va daromad 
 - Что это: Касса, склад, долги и заказы для магазина стройматериалов
 - Системы: Windows 10 и 11, Android 7 и новее
 - Интернет: Продаёт и без него
-- Язык: Интерфейс на узбекском
+- Язык: Узбекский, русский, английский
 - Цена: В пилоте бесплатно, потом ~99 000 сум в месяц
 - Статус: Пилот: набираем первые 20 магазинов
 - Города: Карши и Ташкент
-- Версия: 1.3.2, 24.12.2026
+- Версия: 1.3.5, 28.12.2026
 
 ### О программе
 
@@ -196,7 +196,7 @@ Raqamli ombor — программа для магазинов строймат�
 Нет. Чек Raqamli ombor обычный, для покупателя, в налоговую он не отправляется. Ваша онлайн-касса продолжает работать отдельно, как раньше.
 
 **На каком языке интерфейс?**
-На узбекском, латиницей. Поиск внутри программы понимает и кириллицу, и русские слова: можно написать «возврат» или «скидка». Русского интерфейса пока нет, но на этом сайте уроки и список функций есть на русском.
+На узбекском (латиницей), русском и английском. Язык каждый выбирает на своём устройстве: на компьютере «Настройки» › «Язык интерфейса», на телефоне «Настройки» › «Язык». Названия товаров и имена клиентов остаются такими, как вы их записали. Поиск понимает и кириллицу, и русские слова: можно написать «возврат» или «скидка».
 
 ### Касса
 
@@ -210,7 +210,7 @@ Raqamli ombor — программа для магазинов строймат�
 Да. Каждому покупателю открывается своя корзина, и они не смешиваются. Можно назвать двух-трёх покупателей в одной фразе, программа сама разложит товары по корзинам.
 
 **Можно ли разные цены мастеру, оптовику и обычному покупателю?**
-Да. Проценты для мастера, опта, карты и долга задаются один раз, одному клиенту можно назначить постоянную цену. Когда клиент выбран, нужная цена появляется сама. Если задать минимальную цену, дешевле без разрешения продать не получится.
+Да. Проценты для мастера, опта, карты и долга задаются один раз, одному клиенту можно назначить постоянную цену или личную скидку в процентах. Когда клиент выбран, нужная цена появляется сама. Если задать минимальную цену, дешевле без разрешения продать не получится.
 
 **Можно ли удалить ошибочный чек?**
 Удалить нельзя, можно отменить: останется запись, кто, когда и почему это сделал. До закрытия смены отменяет владелец или управляющий филиалом, после смены оформляется только возврат.
@@ -244,7 +244,7 @@ Raqamli ombor — программа для магазинов строймат�
 Да. Телефон связывается с компьютером магазина через мобильный интернет: видны продажи, остатки и долги, запросы можно подтверждать прямо там. Для этого компьютер в магазине должен быть включён и в сети.
 
 **Можно ли работать без компьютера, только с телефоном?**
-Да, на одном телефоне с Android. Чтобы подключить второй телефон или сотрудника, пока нужен компьютер в магазине.
+Да. Программа полностью работает на телефоне с Android: всё, что делается на компьютере, есть и в телефоне. Чтобы подключить ещё телефоны, первый делают главным: «Настройки» › «Устройства и синхронизация» › «Сделать этот телефон главным». Это проверено на эмуляторе, на настоящем телефоне пока нет.
 
 **Есть ли приложение для iPhone?**
 Пока нет. Оно в планах, даты нет. Сейчас мобильное приложение работает на Android 7 и новее.
@@ -255,7 +255,7 @@ Raqamli ombor — программа для магазинов строймат�
 ### Данные и безопасность
 
 **Где хранятся мои данные о продажах?**
-На компьютере вашего магазина. Если вы работаете с пилотным кодом, раз в день зашифрованная копия уходит и на Google Drive. Её открывает код восстановления, а он у вас.
+На главном устройстве вашего магазина: на компьютере, а если его нет, на телефоне. Если вы работаете с пилотным кодом, раз в день зашифрованная копия уходит и на Google Drive. Её открывает код восстановления, а он у вас.
 
 **Можете ли вы или кто-то ещё видеть мои продажи?**
 Суммы продаж, цены, остатки, клиенты и долги к нам не приходят. С вашего согласия приходят только ошибки программы, счётчик открытых разделов и число продаж за день. Отдельно спрашиваем, хранить ли у нас запасной код восстановления: с ним мы поможем, если вы потеряете свой, но и сможем открыть вашу копию. Без согласия программа работает так же полностью.
@@ -281,7 +281,7 @@ Raqamli ombor — программа для магазинов строймат�
 Заполните заявку на главной странице. Мы поможем установить программу и внести товары, а от вас нужно только говорить, что было неудобно.
 
 **Можно ли пользоваться без пилота?**
-Да. Скачайте программу и нажмите «Kodsiz boshlash» («Начать без кода»): на этом компьютере она работает полностью. Только копия в интернете и работа за пределами магазина открываются с пилотным кодом.
+Да. Скачайте программу и нажмите «Kodsiz boshlash» («Начать без кода»): на этом устройстве она работает полностью. Только копия в интернете и работа за пределами магазина открываются с пилотным кодом.
 
 **Можно посмотреть без установки?**
 Да. На странице «Обучение» сама программа открывается в браузере: с вымышленным магазином, 200 товарами и месяцем продаж. Нажимайте что угодно, ничего не сломается.
