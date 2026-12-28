@@ -27,7 +27,7 @@
   function och(tur) {
     if (F[tur]) return F[tur].tayyor;
     const e = ekran(tur), o = e.querySelector('.oyna'), f = D.createElement('iframe');
-    f.src = ildiz + 'demo/' + tur + '/index.html'; f.title = tur === 'pc' ? t('Raqamli ombor, kompyuter uchun, namuna', 'Raqamli ombor для компьютера, пример') : t('Raqamli ombor, telefon uchun, namuna', 'Raqamli ombor для телефона, пример');
+    f.src = ildiz + 'demo/' + tur + '/index.html' + (RU ? '?til=ru' : ''); f.title = tur === 'pc' ? t('Raqamli ombor, kompyuter uchun, namuna', 'Raqamli ombor для компьютера, пример') : t('Raqamli ombor, telefon uchun, namuna', 'Raqamli ombor для телефона, пример');
     const x = F[tur] = { f, k: 1 };
     x.tayyor = new Promise((ha, yoq) => {
       const t0 = Date.now();
@@ -66,21 +66,29 @@
     const r = el.getBoundingClientRect(); e.scrollTo({ left: (r.left + r.width / 2) * k - e.clientWidth / 2, top: (r.top + r.height / 2) * k - e.clientHeight / 2, behavior: 'smooth' });
   }
 
+  // dastur ruscha yoki inglizcha ochilgan boʻlsa ham, tugma asl (oʻzbekcha) nomi boʻyicha topiladi
+  const asli = (w, el, atr) => { const T = w.QOTil && w.QOTil.til() !== 'uz' ? w.QOTil : null; return (atr ? (T ? T.aslA(el, atr) : el.getAttribute(atr)) : T ? T.asl(el) : el.textContent) || ''; };
+
   // 3-dars: xaridor aytgan gapni dasturning haqiqiy qatoriga yozib beradi
   async function yozib(w, men) {
     w.qoGo('QO-Sotuv'); await kut(650);
-    const d = w.document, i = [...d.querySelectorAll('input')].find((x) => /^Ayting/.test(x.placeholder)); if (!i || men !== navbat) return !!i;
-    const qoy = Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value').set, gap = '3 qop sement, 20 metr kabel 3x2,5 va 5 ta rozetka';
+    const d = w.document, i = [...d.querySelectorAll('input')].find((x) => /^Ayting/.test(asli(w, x, 'placeholder'))); if (!i || men !== navbat) return !!i;
+    const qoy = Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value').set, gap = t('3 qop sement, 20 metr kabel 3x2,5 va 5 ta rozetka', '3 мешка цемента, 20 метров кабеля 3x2,5 и 5 розеток');
     const eski = i.parentElement.style.boxShadow; i.parentElement.style.borderRadius = '16px'; i.parentElement.style.boxShadow = '0 0 0 4px #FFD43A';
     ortaga('pc', i);
     for (let n = 1; n <= gap.length; n++) { if (men !== navbat) break; qoy.call(i, gap.slice(0, n)); i.dispatchEvent(new w.Event('input', { bubbles: true })); await kut(gap[n - 1] === ' ' ? 60 : 34); }
-    if (men === navbat) { await kut(350); const q = [...d.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Qoʻshish'); if (q) q.click(); await kut(900); }
+    if (men === navbat) { await kut(350); const q = [...d.querySelectorAll('button')].find((x) => asli(w, x).trim() === 'Qoʻshish'); if (q) q.click(); await kut(900); }
     i.parentElement.style.boxShadow = eski;
     return true;
   }
 
+  // Telefonda oldingi dars ochgan Sozlamalar oynasi yopilgach ham bosh sahifada izi qoladi va keyingi dars baʼzan topilmaydi
+  // («Telefonni ulash» dan keyin «Harflar» 6 urinishdan 3 tasida). Bosh sahifa boshqa sahifa orqali qayta ochilsa, 6 tadan 6 tasi topiladi.
+  async function yopib(w, tur) { if (tur === 'tel') { w.qoGo('QO-M-Mijozlar'); await kut(250); } }
+
   async function korsat(b) {
     const tur = b.dataset.tur, id = b.dataset.kor, men = ++navbat, li = b.closest('.dars-i'), royxatdan = !li;
+    delete dast.dataset.natija;
     tanla(tur);
     if (royxatdan || tor()) katta(true, b);
     const n = (li && li.querySelector('h3')) || (b.closest('li') || b).querySelector('b'); nomi.textContent = n ? n.textContent : '';
@@ -90,6 +98,7 @@
     let ok = false;
     try {
       if (w.QOIzla) w.QOIzla.yop();
+      await yopib(w, tur); if (men !== navbat) return;
       if (id === 'yoz') ok = await yozib(w, men);
       else {
         w.qoGo(tur === 'tel' ? 'QO-M-Bosh' : 'QO-Bosh'); await kut(380); if (men !== navbat) return;
@@ -99,6 +108,7 @@
     } catch (e) { ok = false; }
     if (men !== navbat) return;
     izoh.textContent = ok ? asl : t('Bu ish namuna doʻkonda koʻrinmadi. Oʻz doʻkoningizda chiqadi.', 'В примере это место не показалось. В вашем магазине оно будет.');
+    dast.dataset.natija = tur + ':' + id + ':' + (ok ? 1 : 0);          // sinov shu belgini kutadi (asbob/dars-sinov.js)
     if (ok && li) { li.classList.add('korildi'); hisob(); }
   }
   function hisob() {

@@ -461,10 +461,10 @@
     // yuqori paneldagi menyu, smena oynasi va sahifaning oʻz oynasi (xodim qoʻshish, F7 …)
     for (i in inst.kids) { b = inst.kids[i].comp; if (b && b.state && (b.state.menu || b.state._dd)) { b.setState({ menu: null, _dd: null }); flush(); return true; } }
     L = inst.el.querySelectorAll('[role="dialog"]');
-    if (!ov) for (i = L.length - 1; i >= 0; i--) { b = L[i].querySelector('button[aria-label*="opish"],a[aria-label*="opish"]'); if (b) { b.click(); return true; } }
+    if (!ov) for (i = L.length - 1; i >= 0; i--) { b = L[i].querySelector('button:is([aria-label*="opish"],[data-uz-aria-label*="opish"]),a:is([aria-label*="opish"],[data-uz-aria-label*="opish"])'); if (b) { b.click(); return true; } }
     if (!ov) return false;
     var close = ov.el.querySelector('[data-qo-close]');
-    var dirty = ov.el.querySelector('button[aria-label="Oynani yopish"]');
+    var dirty = ov.el.querySelector('button:is([aria-label="Oynani yopish"],[data-uz-aria-label="Oynani yopish"])');
     if (dirty && !close) { dirty.click(); return true; }
     if (c && c.isDirty && c.isDirty()) { c.setState({ confirmClose: true }); flush(); return true; }
     closeOv();

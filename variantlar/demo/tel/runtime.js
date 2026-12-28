@@ -319,6 +319,7 @@
     stage.scrollTop = 0;
     mount(inst);
     barsSoon();
+    try { window.dispatchEvent(new CustomEvent('qo-sahifa', { detail: { nom: inst.name } })); } catch (e) {}
   }
   // Kim qaysi ekranga kira oladi: xodim oʻz ekranida, egasi hammasida ishlaydi; qulflangan telefonda faqat kirish ekrani
   var EGA_P = { Bosh: 1, Tasdiq: 1, Skaner: 1, Mijozlar: 1, Hisobot: 1, Xodimlar: 1 }, NAMUNA = { Sotuvchi: 1, Omborchi: 1, Filial: 1, Yakka: 1 };
@@ -331,13 +332,14 @@
     if (!X) return name;
     if (X.locked()) return 'QO-M-Kirish' + t;
     if (X.owner()) return n === 'Xodim' || (NAMUNA[n] && haqiqiy()) ? 'QO-M-Bosh' + t : name;
-    if (EGA_P[n] && !(n === 'Xodimlar' && X.page('QO-Xodimlar'))) return 'QO-M-Xodim' + t;
+    if (EGA_P[n] && !((n === 'Xodimlar' || (n === 'Hisobot' && window.QOMobIsh && window.QOMobIsh.P.on())) && X.page('QO-' + n))) return 'QO-M-Xodim' + t;
     if (NAMUNA[n]) return 'QO-M-Xodim' + t;
     return name;
   }
   function go(name) {
     if (PAGES[name]) name = ruxsat(name);
     if (!PAGES[name] || (cur && cur.name === name)) return;
+    if (window.QOBulut && window.QOBulut.tosiqYol && window.QOBulut.tosiqYol(name, !cur && !startShown())) { if (!cur && !startShown()) showStart(); return; }          // dastur shu sahifada ochilayotgan boʻlsa: jim, boshlangʻich ekran
     if (window.qoEkran && window.qoEkran.tekshir(name)) return;       // yotiq planshet: kompyuter koʻrinishi ochiladi
     var inst = newPage(name);
     if (!inst) return;

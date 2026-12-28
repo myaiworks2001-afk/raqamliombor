@@ -23,6 +23,9 @@
   // brauzerdagi kabi: Object.keys(localStorage) saqlangan kalitlarni beradi
   const X = new Proxy(xotira, { ownKeys: () => [...m.keys()], getOwnPropertyDescriptor: (t, k) => (m.has(k) ? { value: m.get(k), enumerable: true, configurable: true } : undefined) });
   try { Object.defineProperty(W, 'localStorage', { value: X, configurable: true }); } catch (e) { /* eski brauzer: namuna boʻsh doʻkon bilan ochiladi */ }
+  // ruscha sahifadan ochilsa, dastur ham ruscha ochiladi (?til=ru): ilova tilni shu kalitdan oʻqiydi. Tilni dastur ichida istagan payt almashtirsa boʻladi
+  const til = (/[?&]til=(ru|en)\b/.exec(W.location.search) || [])[1];
+  if (til) m.set('qo-til-v1', til);
   if (tur === 'tel') {
     W.QOApp = { widthDp: () => W.innerWidth, bars() {} };
     m.set('qo-m-suz-v1', JSON.stringify({ v: 1, seq: 0, chk: 0, cur: '', tip: 0, pos: [320, 548], lists: [], hist: [] }));          // «Roʻyxatlar shu tugmada» maslahati bir marta chiqadi, darslarni toʻsmasin

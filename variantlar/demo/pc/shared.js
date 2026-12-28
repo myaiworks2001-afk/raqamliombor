@@ -16,8 +16,8 @@ function qoAnimInit() {
     const root = () => D.getElementById('dc-root') || D.body;
     const inRoot = (n) => { const r = root(); return !!n && (n === r || r.contains(n)); };
     const EASE = 'cubic-bezier(.22,.8,.24,1)', SWEEP = 'cubic-bezier(.45,.05,.25,1)';
-    const NUM_OFF = '[data-dc-editor-overlay],nav,button,select,option,textarea,input,[role="status"],[data-qa-off],[aria-label="Savatlar"],[role="dialog"][aria-label]:not(.qo-pop2),[contenteditable="true"]';
-    const BAR_OFF = '[data-dc-editor-overlay],nav,[data-qa-off],[aria-label="Savatlar"]';
+    const NUM_OFF = '[data-dc-editor-overlay],nav,button,select,option,textarea,input,[role="status"],[data-qa-off],:is([aria-label="Savatlar"],[data-uz-aria-label="Savatlar"]),[role="dialog"][aria-label]:not(.qo-pop2),[contenteditable="true"]';
+    const BAR_OFF = '[data-dc-editor-overlay],nav,[data-qa-off],:is([aria-label="Savatlar"],[data-uz-aria-label="Savatlar"])';
     const GRP = 'section,figure,table,[role="img"],[role="dialog"],[role="tabpanel"],[role="list"],ul,ol,aside,article';
     const UNITS = new Set(['mln', 'mlrd', 'ming', 'soʻm', 'so‘m', "so'm", 'som', 'sum', 'm', 'm²', 'm³', 'mm', 'mm²', 'sm', 'km', 'kg', 'g', 't', 'l', 'dona', 'ta', 'kun', 'soat', 'daq', 'daqiqa', 'hafta', 'marta', 'x', 'qop', 'rulon', 'list', 'pachka', 'juft', 'chek', 'mijoz', 'mahsulot', 'pozitsiya', 'buyurtma', 'ball']);
     const SYM = /^[%+\-−–~≈]+$/;
@@ -796,6 +796,9 @@ const QDB = (function () {
   function ochil(o) {
     const db = load(), t = now(), b = db.br[0], nom = String(o.nom || '').trim().slice(0, 60), ism = String(o.egasi || '').trim().slice(0, 60);
     db.haq = db.haq || 1; db.dk = { nom, at: t };
+    // 1.3.6 dan: pilot kodisiz doʻkon uch kundan keyin roʻyxatdan oʻtadi (mijoz/qo-bulut.js). Yangi doʻkonda uch kun ochilgan paytdan sanaladi va bu egasiga shu yerning oʻzida aytiladi;
+    // oldingi versiyada ochilgan doʻkonda bu yozuv yoʻq: unga ogohlantirish birinchi koʻrsatilgan paytdan sanaladi
+    db.cfg = db.cfg || {}; if (!db.cfg.royxat) db.cfg.royxat = { bosh: t };
     if (ism) { db.me = ism; const st = db.staff && db.staff.ega; if (st) { st.name = ism; st.up = t; if (o.tel) st.phone = o.tel; } if (b) b.boss = ism; }
     if (b) {
       b.name = String(o.joy || '').trim().slice(0, 40) || nom || b.name; b.code = (norm(b.name).replace(/[^a-z0-9]/g, '').slice(0, 2) || 'a').toUpperCase();
@@ -1232,6 +1235,7 @@ const QH = (function () {
   ];
 
   // tur: 'ha' — ha/yoʻq, 'son' — chegara (0 = yoʻq). joyida:1 — faqat smena ochilgan joyda (naqd pul, tovar qabul qilish va berish, sanoq).
+  // qadam: huquq oynasida taklif qilinadigan chegaralar. qol: N — chegara qoʻlda ham yoziladi, koʻpi bilan N xonali butun son (dastur egasi, 28-dekabr 2026: chegirma chegarasi).
   // t: tavsiya, lavozimlar tartibida: egasi, filial, sotuvchi, kassir, omborchi, taminotchi, hisobchi, yordamchi.
   // xavf: shu huquq tavsiyada yoʻq lavozimga berilsa chiqadigan izoh.
   const HUQUQ = [
@@ -1241,7 +1245,7 @@ const QH = (function () {
     { k: 'qaytarish', g: 'savdo', nom: 'Tovarni qaytarib olish', izoh: 'Shu summagacha oʻzi qaytaradi, kattasi tasdiq bilan', tur: 'son', birlik: 'soʻm', qadam: [0, 100000, 200000, 500000, 1000000], joyida: 1, t: [MAX, 200000, 0, 0, 0, 0, 0, 0], xavf: 'Soxta qaytarish orqali kassadan pul chiqib ketishi mumkin.' },
     { k: 'bekor', g: 'savdo', nom: 'Chekni bekor qilish', izoh: 'Sotilgan chekni butunlay bekor qiladi', tur: 'ha', joyida: 1, t: [1, 1, 0, 0, 0, 0, 0, 0], xavf: 'Pul olinib, chek keyin bekor qilinsa, sotuv hisobotda koʻrinmaydi.' },
 
-    { k: 'chegirma', g: 'narx', nom: 'Chegirma berish', izoh: 'Shu foizgacha oʻzi tushiradi, kattasi tasdiq bilan', tur: 'son', birlik: '%', qadam: [0, 3, 5, 10, 15, 20], t: [100, 5, 3, 0, 0, 0, 0, 0], xavf: 'Bu lavozim odatda narx kelishmaydi.' },
+    { k: 'chegirma', g: 'narx', nom: 'Chegirma berish', izoh: 'Shu foizgacha oʻzi tushiradi, kattasi tasdiq bilan', tur: 'son', birlik: '%', qadam: [0, 3, 5, 10, 15, 20], qol: 2, t: [100, 5, 3, 0, 0, 0, 0, 0], xavf: 'Bu lavozim odatda narx kelishmaydi.' },
     { k: 'minnarx', g: 'narx', nom: 'Minimal narxdan past sotish', izoh: 'Kartochkadagi minimal narx toʻsmaydi', tur: 'ha', t: [1, 0, 0, 0, 0, 0, 0, 0], xavf: 'Tovar tannarxidan past, zarariga sotilishi mumkin.' },
     { k: 'narx', g: 'narx', nom: 'Sotuv narxini oʻzgartirish', izoh: 'Kartochkadagi asosiy, ulgurji va minimal narx', tur: 'ha', t: [1, 0, 0, 0, 0, 0, 0, 0], xavf: 'Narx hamma filialda birdan oʻzgaradi.' },
 
@@ -2232,6 +2236,9 @@ const QDB = (function () {
   function ochil(o) {
     const db = load(), t = now(), b = db.br[0], nom = String(o.nom || '').trim().slice(0, 60), ism = String(o.egasi || '').trim().slice(0, 60);
     db.haq = db.haq || 1; db.dk = { nom, at: t };
+    // 1.3.6 dan: pilot kodisiz doʻkon uch kundan keyin roʻyxatdan oʻtadi (mijoz/qo-bulut.js). Yangi doʻkonda uch kun ochilgan paytdan sanaladi va bu egasiga shu yerning oʻzida aytiladi;
+    // oldingi versiyada ochilgan doʻkonda bu yozuv yoʻq: unga ogohlantirish birinchi koʻrsatilgan paytdan sanaladi
+    db.cfg = db.cfg || {}; if (!db.cfg.royxat) db.cfg.royxat = { bosh: t };
     if (ism) { db.me = ism; const st = db.staff && db.staff.ega; if (st) { st.name = ism; st.up = t; if (o.tel) st.phone = o.tel; } if (b) b.boss = ism; }
     if (b) {
       b.name = String(o.joy || '').trim().slice(0, 40) || nom || b.name; b.code = (norm(b.name).replace(/[^a-z0-9]/g, '').slice(0, 2) || 'a').toUpperCase();

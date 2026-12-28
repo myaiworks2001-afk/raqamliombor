@@ -5,7 +5,7 @@
   'use strict';
   var J = W.QOSinx;
   if (!J || !J.oqi || W.qoDisk) return;
-  var MENIKI = /^qo-(db|img|sync|park|pin|shax)-/, RASM = /^qo-k?img-/;
+  var MENIKI = /^qo-(db|img|sync|park|pin|shax)-/, RASM = /^qo-(k?img|nusxa)-/;          // xotirada (kesh) saqlanmaydigan katta yozuvlar
   var P = W.Storage.prototype, G = P.getItem, S = P.setItem, D = P.removeItem, L = W.localStorage;
   var kesh = {}, oqilmadi = {};                                     // rasmdan boshqa hammasi: ekranlar bazani har chizishda soʻraydi
   // akkauntlar (qo-hisoblar.js): birinchisining kalitlari oʻz nomida, keyingilariniki «h…~kalit». Koʻrsatkich sahifa ochilishida bir marta oʻqiladi
@@ -21,6 +21,7 @@
     (p.ochir || []).forEach(function (id) {
       if (id === p.joriy || p.L.some(function (x) { return x.id === id; })) return;
       hamma().forEach(function (x) { if (shuniki(x, id)) J.ochir(x); });
+      try { if (W.QOUy) W.QOUy.hisobOchir(id); } catch (e) { /* server papkasi keyingi ochilishda */ }
     });
     delete p.ochir; J.yoz(HK, JSON.stringify(p));
   }
@@ -74,6 +75,95 @@
 })(window);
 /*qo-android:end*/
 
+/*qo-uy:begin v1 — telefon yoki planshet doʻkonning asosiy qurilmasi boʻlganda sahifa bilan server orasidagi koʻprik (kompyuterda buni window.qoHost bajaradi).
+  window.QOUy — android/Uy.java: fonda ishlaydigan xizmatni yoqadi va toʻxtatadi. Serverning oʻzi koʻrinmas sahifada (tel/ishchi.js), buyruqlar unga 127.0.0.1 orqali boradi.
+  window.qoUy = {server: {yoq(), egasi({ism, qur}), holat(), toxtat()}, bulut: {sora(a, x), on(f)}, yoqilgan(), mos(), telefon(), qoy(), batareyaSora(), …}.
+  qo-android.js dan keyin yuklanadi. Koʻprik yoʻq boʻlsa (eski APK, brauzer), qoUy ham yoʻq va hech narsa oʻzgarmaydi.*/
+(function (W) {
+  'use strict';
+  const J = W.QOUy;
+  if (!J || !J.manzil || W.qoUy) return;
+  const kut = (ms) => new Promise((r) => setTimeout(r, ms)), xato = (kod, matn, asl) => Object.assign(new Error(matn), { kod, asl });
+  const manzil = () => { try { return String(J.manzil() || ''); } catch (e) { return ''; } };
+  const yoqilgan = () => { try { return !!J.yoqilgan(); } catch (e) { return false; } };
+  // server WebAssembly ning 64 bitli sonlarini ishlatadi: Chrome 85 (2020) dan. Eski telefonda «Android System WebView» yangilanishi kerak
+  const mos = () => { const m = /Chrome\/(\d+)/.exec((W.navigator && W.navigator.userAgent) || ''); return typeof W.WebAssembly === 'object' && typeof W.CompressionStream === 'function' && (!m || +m[1] >= 85); };
+
+  const yoqilsin = (a) => a === 'yoq' || a === 'tikla';
+  /* Buyruq ishchiga boradi, javobi kelguncha kutiladi. Xizmat hali ochilayotgan boʻlsa, qayta uriniladi. q.bir — qayta yuborib boʻlmaydigan ish: yuborilgach uzilsa, xato qaytadi */
+  async function buyruq(a, x, q) {
+    q = q || {};
+    const oxir = Date.now() + (q.kut || 25000);
+    for (let i = 0; ; i++) {
+      const u = manzil();
+      if (!u && i && i % 12 === 0 && yoqilsin(a)) J.yoq();          // ekran oʻchiq paytda Android xizmatni ochirmagan boʻlishi mumkin
+      if (u) {
+        let r = null;
+        const ab = new AbortController(), t = q.muddat ? setTimeout(() => ab.abort(), q.muddat) : 0;
+        try { r = await (await W.fetch(u + '/buyruq', { method: 'POST', body: JSON.stringify({ a, x }), signal: ab.signal })).json(); } catch (e) {
+          if (q.bir || ab.signal.aborted) throw xato('server', 'Serverdan javob kelmadi. Birozdan keyin qayta urinib koʻring.', String(e && e.message));
+        } finally { clearTimeout(t); }
+        if (r) { if (r.xato) throw xato(r.xato, r.matn, r.asl); return r.r; }
+      }
+      if (Date.now() >= oxir) throw xato('server', 'Server ishga tushmadi. Ilovani yopib, qayta oching.');
+      await kut(250);
+    }
+  }
+
+  // ------------------------------------------------------------ hodisalar (nusxa, aloqa, tiklash): oyna koʻrinib turganda soʻrab turiladi
+  const F = [];
+  let n = -1, aylanyapti = false, ab = null;
+  const korinadi = () => !(W.document && W.document.hidden);
+  async function aylan() {
+    if (aylanyapti || !F.length) return;
+    aylanyapti = true;
+    while (korinadi() && F.length) {
+      const u = manzil();
+      if (!u) { if (!yoqilgan()) break; await kut(1500); continue; }
+      ab = new AbortController();
+      try {
+        const r = await (await W.fetch(u + '/eshit?k=20000&n=' + n, { signal: ab.signal })).json();
+        n = r.n;
+        r.L.forEach((m) => F.slice().forEach((f) => { try { f(m); } catch (e) { W.console.error('[qo-uy]', e); } }));
+      } catch (e) { if (korinadi()) await kut(1000); }
+    }
+    aylanyapti = false; ab = null;
+  }
+  if (W.document) W.document.addEventListener('visibilitychange', () => { if (korinadi()) aylan(); else if (ab) ab.abort(); });
+
+  const server = {
+    async yoq() {
+      if (!mos()) throw xato('webview', 'Bu telefonda «Android System WebView» eskirgan. Play Market dan yangilab, qayta urinib koʻring.');
+      J.yoq();
+      const h = await buyruq('yoq'); aylan(); return h;
+    },
+    egasi: (x) => buyruq('egasi', x),
+    async holat() { const t = telefon(); return Object.assign({ telefon: t }, t.yoqilgan && manzil() ? await buyruq('holat', null, { muddat: 8000 }).catch(() => ({ yoqilgan: true })) : { yoqilgan: !!t.yoqilgan }); },
+    // telefon endi asosiy emas: baza telefonda qoladi, faqat server toʻxtaydi
+    async toxtat() { try { if (manzil()) await buyruq('toxtat', null, { bir: 1, muddat: 12000 }); } catch (e) { /* javob bermayotgan server baribir toʻxtatiladi */ } J.toxtat(true); }
+  };
+  const telefon = () => { try { return JSON.parse(J.holat()) || {}; } catch (e) { return {}; } };
+  const bulut = {
+    sora: (a, x) => { if (a === 'tikla') J.yoq(); const p = buyruq(a, x, a === 'tikla' || a === 'nusxa' ? { bir: 1 } : {}); aylan(); return p; },
+    on: (f) => { F.push(f); aylan(); }
+  };
+  /* «tikla» yigʻib qoʻygan nusxa hozirgi maʼlumot oʻrniga qoʻyiladi: ishchi bazani yopadi, almashtirishni Java bajaradi (UyJoy). Sahifa bundan oldin yozishni toʻxtatadi, keyin qayta ochiladi */
+  async function qoy() {
+    try { if (manzil()) await buyruq('yop', null, { bir: 1, muddat: 12000 }); } catch (e) { /* baza telefon oʻchgandagidek yopiladi */ }
+    J.qoy();
+    for (let i = 0; i < 1200; i++) { const r = String(J.qoyNatija() || ''); if (r === 'ok') return true; if (r) throw xato('tiklash', 'Nusxa joyiga qoʻyilmadi.', r.replace(/^xato\|/, '')); await kut(100); }
+    throw xato('tiklash', 'Nusxa joyiga qoʻyilmadi.');
+  }
+  W.qoUy = {
+    server, bulut, yoqilgan, mos, telefon, qoy, manzil,
+    toxtaVaqtincha: () => J.toxtat(false),          // faqat tiklash uchun yoqilgan server
+    batareyaSora: () => J.batareyaSora(), bildirishSora: (savol) => J.bildirishSora(!!savol),          // savol — faqat Android ning oʻz savoli, sozlama oynasi ochilmaydi
+    sozlama: () => J.sozlama(), webviewYangila: () => J.webviewYangila(), hisobOchir: (id) => J.hisobOchir(id)
+  };
+  try { J.moslash(); } catch (e) { /* yoʻq */ }          // hisob almashgan yoki tiklangan boʻlishi mumkin: server shu hisobniki boʻlsin
+})(window);
+/*qo-uy:end*/
+
 /* Raqamli ombor: sinxron moduli. Manba: sinxron/ (umumiy, mijoz). Qoʻlda oʻzgartirilmaydi, ulash/*.py yasaydi. */
 window.QO_DRIVE = window.QO_DRIVE || "https://drive-manzil.invalid/exec";
 window.QO_HAQ = 1;
@@ -90,7 +180,7 @@ window.QO_HAQ = 1;
   if (!D || (!PC && !T)) return;          // fayl xotirasi yoʻq (oddiy brauzer): hisob bitta
   const L = W.localStorage, YOZUV = 'qo-hisob-ls-v1', BELGI = 'qo-hisob-belgi', MAX = 5;
   // qurilmaniki, hisob almashsa ham qoladi: kun/tun rejimi, planshetdagi koʻrinish tanlovi va burilishdagi oʻtkinchi yozuvlar
-  const QURILMA = /^qo-(app-night|pc-night|ekran-(v1|oxir|roy|belgi|koch)|hisob-belgi)$/;
+  const QURILMA = /^qo-(app-night|pc-night|til-v1|ekran-(v1|oxir|roy|belgi|koch)|hisob-belgi)$/;
   const FAYL = /^qo-(db|img|sync|park|pin)-/;          // telefonda bu kalitlar localStorage emas, fayl (qo-android.js): ularga bu yerdan tegilmaydi
   const kalitlar = () => Object.keys(L).filter((k) => /^qo-/.test(k) && !QURILMA.test(k) && !(T && FAYL.test(k)));
   const xato = (kod, matn) => Object.assign(new Error(matn), { kod });
@@ -103,13 +193,28 @@ window.QO_HAQ = 1;
     return { joriy: p.joriy || '', L: p.L || [], ochir: p.ochir, server: !!p.server };
   }
 
-  // localStorage dagi yozuvlar shu hisobniki boʻlmasa (chiqish yoki qaytishdan keyin, yarmida uzilgan boʻlsa ham), hisobnikiga almashtiriladi. Belgi eng oxirida yoziladi
+  /* localStorage dagi yozuvlar shu hisobniki boʻlmasa (chiqish yoki qaytishdan keyin, yarmida uzilgan boʻlsa ham), hisobnikiga almashtiriladi. Belgi eng oxirida yoziladi.
+     Belgi umuman yoʻq va hisob birinchisi (uning belgisi boʻsh satr) boʻlsa, ikki holat bor:
+     - hisob yozuvi (YOZUV) ham yoʻq: bu qurilmada hisob hali almashtirilmagan. Hech narsaga tegilmaydi, belgi ham yozilmaydi (yoʻq belgi keyingi holatni tanitadi);
+     - yozuv bor: hisobdan chiqilgan, lekin brauzer xotirasi buni «eslamaydi»: boʻshab qolgan yoki chiqishdan oldingi holiga qaytgan (u diskka kechikib yoziladi, qo-android.js).
+       Xotirada qolgani shu hisobning oʻziniki, shuning uchun u qoladi va yetishmayotgani yozuvdan olinadi. Ochiq sessiya esa olib tashlanadi va PIN boʻlsa qulf qoʻyiladi
+       (sahifaYozuvi dagi vaʼda). 1.3.5 gacha bu holat «hammasi joyida» deb oʻqilardi va PIN li hisob qulfsiz ochilardi. */
   function moslash() {
-    const j = korsatkich().joriy;
-    if ((L.getItem(BELGI) || '') === j) return false;
-    const o = JSON.parse(D.read(YOZUV) || '{}');
+    const j = korsatkich().joriy, b = L.getItem(BELGI);
+    if (b === j) return false;
+    const y = D.read(YOZUV), kerak = (k) => !(T && FAYL.test(k)) && !QURILMA.test(k);
+    if (b === null && !j) {
+      if (!y) return false;
+      let o = {}; try { o = JSON.parse(y) || {}; } catch (e) { /* yozuv oʻqilmadi: sessiya va qulfning oʻzi */ }
+      L.removeItem('qo-sess-v1');
+      Object.keys(o).forEach((k) => { if (kerak(k) && L.getItem(k) === null) try { L.setItem(k, o[k]); } catch (e) { /* joy yoʻq */ } });
+      if (pinli()) L.setItem('qo-lock-v1', '1');
+      L.setItem(BELGI, j);
+      return true;
+    }
+    const o = JSON.parse(y || '{}');
     kalitlar().forEach((k) => L.removeItem(k));
-    Object.keys(o).forEach((k) => { if (!(T && FAYL.test(k)) && !QURILMA.test(k)) try { L.setItem(k, o[k]); } catch (e) { /* joy yoʻq */ } });
+    Object.keys(o).forEach((k) => { if (kerak(k)) try { L.setItem(k, o[k]); } catch (e) { /* joy yoʻq */ } });
     L.setItem(BELGI, j);
     return true;
   }
@@ -137,6 +242,8 @@ window.QO_HAQ = 1;
     if (pinli()) o['qo-lock-v1'] = '1';
     return JSON.stringify(o);
   }
+  // shu hisob doʻkonning asosiy qurilmasimi: chiqilsa, boshqa qurilmalar ulanadigan joy qolmaydi. Telefonda server hisob bilan birga toʻxtaydi va qaytganda oʻzi yoqiladi (android/UyXizmat.java)
+  const hub = () => { if (PC) return korsatkich().server; const Q = W.QSync; return !!(Q && Q.uy && Q.ulangan() && Q.uy()); };
   const yangiId = () => 'h' + Array.from(W.crypto.getRandomValues(new Uint8Array(10)), (x) => (x % 36).toString(36)).join('');
   const qayta = () => (W.qoQayta || (() => W.location.reload()))();
 
@@ -147,7 +254,7 @@ window.QO_HAQ = 1;
     if (ga === null && h.bosh) return { bosh: 1 };
     if (ga !== null && !p.L.some((x) => x.id === ga)) throw xato('yoq', 'Bu hisob qurilmada topilmadi.');
     // p: 1 — hisobda PIN bor: telefonda uni roʻyxatdan hech kim oʻchira olmaydi, faqat oʻsha hisobga qaytib chiqayotganda
-    const uch = !!ochir && !PC, R = p.L.filter((x) => x.id !== ga), yozuv = h.bosh || uch ? null : Object.assign({ id: p.joriy, nom: h.nom, kim: h.kim, at: Date.now(), navbat: h.navbat }, !PC && pinli() ? { p: 1 } : {});
+    const uch = !!ochir && !PC, R = p.L.filter((x) => x.id !== ga), yozuv = h.bosh || uch ? null : Object.assign({ id: p.joriy, nom: h.nom, kim: h.kim, at: Date.now(), navbat: h.navbat }, !PC && pinli() ? { p: 1 } : {}, !PC && hub() ? { uy: 1 } : {});
     if (yozuv) {
       if (R.length >= MAX) throw xato('toldi', 'Bu qurilmada ' + MAX + ' ta hisob saqlangan, bundan koʻpi sigʻmaydi. Avval «Hisobni almashtirish» tugmasini bosib, keraksizini oʻchiring.');
       R.unshift(yozuv);
@@ -181,7 +288,7 @@ window.QO_HAQ = 1;
 
   try { moslash(); } catch (e) { try { W.console.error('[hisoblar]', e); } catch (x) { /* yoʻq */ } }
   const royxat = () => { try { return korsatkich().L; } catch (e) { return []; } };
-  W.QOHisoblar = { MAX, pc: PC, royxat, hozirgi, chiq: (ochir) => almashtir(null, ochir), pinli, qayt: (id) => almashtir(String(id || '')), ochir: (id) => ochir(String(id || '')), hub: () => PC && korsatkich().server, _: { moslash } };
+  W.QOHisoblar = { MAX, pc: PC, royxat, hozirgi, chiq: (ochir) => almashtir(null, ochir), pinli, qayt: (id) => almashtir(String(id || '')), ochir: (id) => ochir(String(id || '')), hub, _: { moslash } };
 })(typeof window !== 'undefined' ? window : globalThis);
 /*qo-hisoblar:end*/
 
@@ -214,6 +321,7 @@ const QH = (function () {
   ];
 
   // tur: 'ha' — ha/yoʻq, 'son' — chegara (0 = yoʻq). joyida:1 — faqat smena ochilgan joyda (naqd pul, tovar qabul qilish va berish, sanoq).
+  // qadam: huquq oynasida taklif qilinadigan chegaralar. qol: N — chegara qoʻlda ham yoziladi, koʻpi bilan N xonali butun son (dastur egasi, 28-dekabr 2026: chegirma chegarasi).
   // t: tavsiya, lavozimlar tartibida: egasi, filial, sotuvchi, kassir, omborchi, taminotchi, hisobchi, yordamchi.
   // xavf: shu huquq tavsiyada yoʻq lavozimga berilsa chiqadigan izoh.
   const HUQUQ = [
@@ -223,7 +331,7 @@ const QH = (function () {
     { k: 'qaytarish', g: 'savdo', nom: 'Tovarni qaytarib olish', izoh: 'Shu summagacha oʻzi qaytaradi, kattasi tasdiq bilan', tur: 'son', birlik: 'soʻm', qadam: [0, 100000, 200000, 500000, 1000000], joyida: 1, t: [MAX, 200000, 0, 0, 0, 0, 0, 0], xavf: 'Soxta qaytarish orqali kassadan pul chiqib ketishi mumkin.' },
     { k: 'bekor', g: 'savdo', nom: 'Chekni bekor qilish', izoh: 'Sotilgan chekni butunlay bekor qiladi', tur: 'ha', joyida: 1, t: [1, 1, 0, 0, 0, 0, 0, 0], xavf: 'Pul olinib, chek keyin bekor qilinsa, sotuv hisobotda koʻrinmaydi.' },
 
-    { k: 'chegirma', g: 'narx', nom: 'Chegirma berish', izoh: 'Shu foizgacha oʻzi tushiradi, kattasi tasdiq bilan', tur: 'son', birlik: '%', qadam: [0, 3, 5, 10, 15, 20], t: [100, 5, 3, 0, 0, 0, 0, 0], xavf: 'Bu lavozim odatda narx kelishmaydi.' },
+    { k: 'chegirma', g: 'narx', nom: 'Chegirma berish', izoh: 'Shu foizgacha oʻzi tushiradi, kattasi tasdiq bilan', tur: 'son', birlik: '%', qadam: [0, 3, 5, 10, 15, 20], qol: 2, t: [100, 5, 3, 0, 0, 0, 0, 0], xavf: 'Bu lavozim odatda narx kelishmaydi.' },
     { k: 'minnarx', g: 'narx', nom: 'Minimal narxdan past sotish', izoh: 'Kartochkadagi minimal narx toʻsmaydi', tur: 'ha', t: [1, 0, 0, 0, 0, 0, 0, 0], xavf: 'Tovar tannarxidan past, zarariga sotilishi mumkin.' },
     { k: 'narx', g: 'narx', nom: 'Sotuv narxini oʻzgartirish', izoh: 'Kartochkadagi asosiy, ulgurji va minimal narx', tur: 'ha', t: [1, 0, 0, 0, 0, 0, 0, 0], xavf: 'Narx hamma filialda birdan oʻzgaradi.' },
 
@@ -470,7 +578,7 @@ const QH = (function () {
 
 /*qo-yadro:begin v1 — sinxron yadrosi: bazadagi oʻzgarishni yozuvlarga aylantirish va yozuvni bazaga qoʻyish. Ilova va server shu bitta fayldan foydalanadi.
   Baza (qo-db-v1) mayda yozuvlarga boʻlinadi: p/<id> — kartochka, s/<id>|<filial> — qoldiq va zaxira qoidasi, br, grp, ok, lim, staff, asg, shift, ev, jur, list, buy, kochir, cfg,
-  cu/<id> — mijoz {name, tel, typ, limit}: xaridi, qarzi va toʻlov intizomini serverning oʻzi sotuv va toʻlovlardan hisoblaydi (cuQosh); cfg/sup:<id> — taʼminotchi {nom, kun, tel},
+  cu/<id> — mijoz {name, tel, typ, limit}: xaridi, qarzi va toʻlov intizomini serverning oʻzi sotuv va toʻlovlardan hisoblaydi (cuQosh); cfg/sup:<id> — taʼminotchi {nom, kun, tel}, cfg/kom:<id> — kommunal hisob (faqat egasiniki, qo-kommunal.js),
   xar/<chek raqami> yoki xar/t<toʻlov id> — mijozning xaridlar tarixi (serverning oʻzi yozadi, xarQosh): {id, at, cust, b, by, sid, pay, sum, nas, L: [[mahsulot, miqdor, narx, qaytgan?]…], qs?, qat?, bk?} yoki {id, at, cust, b, by, t: 'pul', sum, pay},
   kun/<2026-12-22>|<filial> — kunlik savdo yigʻindisi (serverning oʻzi yozadi: s — savdo, n — chek, f — foyda, fs — tannarxi maʼlum savdo, h — soatlar, py — toʻlov turi, kc — kategoriya).
   Amallar (ops):
@@ -741,8 +849,9 @@ const QY = (function () {
     if (c === 'ok') return { k: ['katalog', 'narx', 'tasdiq'], br: '' };
     if (c === 'lim') return { k: ['xodim'], br: '' };
     if (c === 'cfg' && String(op[2]).indexOf('sup:') === 0) return { k: ['taminot', 'sozlama'], br: '' };
+    if (c === 'cfg' && String(op[2]).indexOf('kom:') === 0) return { maxsus: 'egasi' };          // kommunal hisoblar (qo-kommunal.js)
     if (c === 'br' || c === 'cfg') return { k: ['sozlama'], br: '' };
-    if (c === 'cu') return t === 'd' ? { maxsus: 'egasi' } : { k: f === 'nd' ? ['narx', 'limit'] : [f === 'limit' ? 'limit' : 'mijoz'], br: '' };          // nd — mijoz turi: narxini oʻzgartiradi
+    if (c === 'cu') return t === 'd' ? { maxsus: 'egasi' } : { k: f === 'nd' || f === 'chg' ? ['narx', 'limit'] : [f === 'limit' ? 'limit' : 'mijoz'], br: '' };          // nd — mijoz turi, chg — shaxsiy chegirmasi: narxini oʻzgartiradi
     if (c === 'staff' || c === 'asg') return { maxsus: 'xodim' };
     if (c === 'shift') return { maxsus: 'smena' };
     if (c === 'ev') { if (t === 'd') return { maxsus: 'egasi' }; const e = t === 'u' ? op[3] : {}; if (e.t === 'sale' || e.t === 'pd') return { k: ['sotuv'], br: e.b || B }; if (e.t === 'pul') return { k: ['qarz'], br: e.b || B }; if (e.t === 'br') return { k: ['sozlama'], br: '' }; if (e.t === 'ret') return { k: [e.bk ? 'bekor' : 'qaytarish'], br: e.b || B }; return null; }
@@ -1206,11 +1315,12 @@ const QSyncYasa = function (W, O) {
   const post = (yol, b, o) => sora(S.server, yol, b, Object.assign({ token: S.token }, o || {}));
 
   // doʻkon kompyuterining manzili oʻzgargan boʻlsa (router yangi IP bergan) — shu tarmoqdan qidiradi, kalitidan taniydi
-  // Server shu kompyuterning oʻzida boʻlsa: ilova uni yoqadi va hozirgi portini aytadi (port band boʻlib qolsa, boshqasiga oʻtadi)
-  const uyda = (server) => !!(W.qoHost && W.qoHost.server && server && server.rejim === 'mahalliy' && /^http:\/\/127\.0\.0\.1:/.test(server.urls[0] || ''));
+  // Server shu qurilmaning oʻzida boʻlsa (kompyuterda qoHost, telefon va planshetda qoUy): ilova uni yoqadi va hozirgi portini aytadi (port band boʻlib qolsa, boshqasiga oʻtadi)
+  const uyHost = () => (W.qoHost && W.qoHost.server) || (W.qoUy && W.qoUy.server) || null;
+  const uyda = (server) => !!(uyHost() && server && server.rejim === 'mahalliy' && /^http:\/\/127\.0\.0\.1:/.test(server.urls[0] || ''));
   async function uyServer(server) {
     let h = null;
-    try { h = await W.qoHost.server.yoq(); } catch (e) { /* pastda */ }
+    try { h = await uyHost().yoq(); } catch (e) { /* pastda */ }
     if (!h || !h.port || (server.pub && h.pub !== server.pub)) return false;
     server.urls = ['http://127.0.0.1:' + h.port];
     if (server === S.server) yozS();
@@ -1319,7 +1429,7 @@ const QSyncYasa = function (W, O) {
     const ab = new AbortController();
     const y = await new Promise((ha, rad) => {
       let n = 2, xato1 = null;
-      const yoq = (e) => { xato1 = xato1 || e; if (!--n) rad(xato1 || new Xato('tarmoq', HUB_YOQ)); };
+      const yoq = (e) => { xato1 = xato1 || e; if (!--n) rad(xato1 || new Xato('tarmoq', HUB_YOQ())); };
       lanProb(sv).then((u) => { if (u) ha('lan'); else yoq(null); });
       driveBitta(sv, 'salom', {}, { signal: ab.signal, muddatDrive: 30000 }).then((r) => { if (r.pub === sv.pub) ha('drive'); else yoq(null); },
         (e) => yoq(e.kod === 'muddat' ? new Xato('muddat', 'Telefonni doʻkon Wi-Fi tarmogʻiga ulang yoki asosiy qurilmada yangi QR kod chiqaring.') : e));
@@ -1357,7 +1467,9 @@ const QSyncYasa = function (W, O) {
       throw e;
     }
   }
-  const HUB_YOQ = 'Asosiy kompyuter hozir oʻchiq yoki internetsiz. U yoniq va internetga ulangan boʻlishi kerak.';
+  // doʻkonning asosiy qurilmasi telefon yoki planshet boʻlsa, server javobida ht keladi: matnlarda «kompyuter» deyilmaydi
+  const hubTel = () => !!(S.server && (S.server.ht || (!W.qoHost && uyda(S.server))));
+  const HUB_YOQ = () => (hubTel() ? 'Asosiy qurilma hozir oʻchiq yoki internetsiz. U yoniq va internetga ulangan boʻlishi kerak.' : 'Asosiy kompyuter hozir oʻchiq yoki internetsiz. U yoniq va internetga ulangan boʻlishi kerak.');
   async function driveBitta(sv, yol, b, o) {
     const P = pochta(sv);
     if (!P) throw new Xato('tarmoq', TARMOQ);
@@ -1389,7 +1501,7 @@ const QSyncYasa = function (W, O) {
     } catch (e) {
       bekorQil(o);
       const kod = e && e.kod;
-      if (kod === 'uyquda') { hubQoy(0); throw new Xato('tarmoq', HUB_YOQ, { sabab: kod }); }
+      if (kod === 'uyquda') { hubQoy(0); throw new Xato('tarmoq', HUB_YOQ(), { sabab: kod }); }
       // skript hali eski (pochtani bilmaydi) yoki doʻkon toʻxtatilgan: Wi-Fi dagi odatdagi tartibda davom etadi
       if (kod === 'amal' || kod === 'toxtatilgan') {
         Y.yomon = { id: P.id, gacha: hozir() + (kod === 'amal' ? 3600e3 : 600e3) }; MJ.delete(P.id);
@@ -1542,6 +1654,7 @@ const QSyncYasa = function (W, O) {
         if (r.chiqdi) { if (qabulAcks(r) && N.length) { yozN(); continue; } uzil(r.qurilma ? 'qurilma' : 'xodim'); break; }      // oxirgi ishlar topshirib boʻlingach uziladi
         qabul(r);
         if (r.poch && !S.server.poch) { S.server.poch = 1; yozS(); }
+        if ((r.ht || '') !== (S.server.ht || '')) { if (r.ht) S.server.ht = String(r.ht); else delete S.server.ht; yozS(); xabar('holat'); }
         if (S.server.mehmon) bogla(d0.id);
         if (r.url) manzilQoy(r.url);
         if (S.qayta) { S.qayta = ''; yozS(); }
@@ -1885,7 +1998,7 @@ const QSyncYasa = function (W, O) {
     biriktir: (kodId, kod) => post('biriktir', { id: kodId, kod }).then(kirdi),
     // bu qurilma QR koʻrsatadi, kirgan telefon skanerlaydi
     // doʻkon tarmogʻida oʻrtaga kirgan begona kompyuter haqiqiy server kodini bizga koʻrsattirib, ruxsatni oʻziga ololmasin: QR dagi kalit biz gaplashayotgan serverniki boʻlishi shart
-    qr: () => post('qr', { tur: 'kirish', qur: qurilma() }).then((r) => { if (S.server.rejim === 'mahalliy' && (oqiMatn(r.matn).server || {}).pub !== S.server.pub) throw new Xato('server', 'Asosiy kompyuter tanilmadi. Dasturni yopib, qayta urinib koʻring.'); return r; }),
+    qr: () => post('qr', { tur: 'kirish', qur: qurilma() }).then((r) => { if (S.server.rejim === 'mahalliy' && (oqiMatn(r.matn).server || {}).pub !== S.server.pub) throw new Xato('server', hubTel() ? 'Asosiy qurilma tanilmadi. Dasturni yopib, qayta urinib koʻring.' : 'Asosiy kompyuter tanilmadi. Dasturni yopib, qayta urinib koʻring.'); return r; }),
     // holat oʻzgarguncha kutadi ('ochiq' → 'kutish' → 'ok' | 'rad' | 'muddat'); natija 'ok' boʻlguncha qayta chaqiriladi
     qrKut: (q, o) => post('qr/holat', { id: q.id, sir: q.sir, st: q.st || 'ochiq', kut: 25, yana: q.yana }, { kut: 25, signal: o && o.signal }).then(async (r) => { q.st = r.st; if (r.st !== 'ok' || !r.token) return r; kirdi(r); await bogla(); return r; }),
     // kirgan qurilma QR koʻrsatadi («Telefon ulash»), yangi telefon skanerlaydi
@@ -2003,7 +2116,7 @@ const QSyncYasa = function (W, O) {
   // ------------------------------------------------------------ holat va ishga tushish
   function holat() {
     const yol = uzoqda(S.server) ? S.server.yol || '' : '', tez = Y.tez.slice().sort((a, b) => a - b)[Y.tez.length >> 1] || 0;
-    return { yol, tez, hub: yol === 'drive' ? Y.hub : yol === 'lan' && aloqa === 'ulandi' ? 1 : null, server: S.server ? { url: S.server.urls[0], rejim: S.server.rejim, kanal: S.server.kanal || null } : null, kirgan: !!S.token, hisob: S.hisob || null, dokon: S.dokon || null, staff: S.staff || '', ega: !!S.ega, no: S.no || 0, umumiy: !!S.umumiy, aloqa: S.dokon ? aloqa : 'kutish', xato: xatoMatn, qayta: S.qayta || '', navbat: N.length, asrash: A.length, bl: S.bl || '', at: S.at || 0, rad: S.rad || [], taklif: tak, tiklandi: S.dokon ? 0 : +(io.get(KT) || 0), olinmoqda: !!qabulBaza, qosh: qoshL, oz: !!S.oz, ishlaydi: S.ishlaydi !== 0, rasm: Object.keys(R.yuk).length, boshqa: oqi(KP, []).map((p) => ({ id: p.S.dokon.id, nom: p.S.dokon.nom, navbat: (p.N || []).length })) };
+    return { yol, tez, hub: yol === 'drive' ? Y.hub : yol === 'lan' && aloqa === 'ulandi' ? 1 : null, server: S.server ? { url: S.server.urls[0], rejim: S.server.rejim, kanal: S.server.kanal || null } : null, uy: uyda(S.server), hubTel: hubTel(), kirgan: !!S.token, hisob: S.hisob || null, dokon: S.dokon || null, staff: S.staff || '', ega: !!S.ega, no: S.no || 0, umumiy: !!S.umumiy, aloqa: S.dokon ? aloqa : 'kutish', xato: xatoMatn, qayta: S.qayta || '', navbat: N.length, asrash: A.length, bl: S.bl || '', at: S.at || 0, rad: S.rad || [], taklif: tak, tiklandi: S.dokon ? 0 : +(io.get(KT) || 0), olinmoqda: !!qabulBaza, qosh: qoshL, oz: !!S.oz, ishlaydi: S.ishlaydi !== 0, rasm: Object.keys(R.yuk).length, boshqa: oqi(KP, []).map((p) => ({ id: p.S.dokon.id, nom: p.S.dokon.nom, navbat: (p.N || []).length, hubTel: !!(p.S.server || {}).ht })) };
   }
   // baza oʻzgarmasidan oldin asos olinadi; baza yoʻqolgan yoki birinchi yuklash tugamagan boʻlsa — boshidan
   if (S.dokon) parkOchir(S.dokon.id); else if (S.eq === 2) { io.del(KESKI); delete S.eq; yozS(); } else if (S.eq) eskiQayt();          // oldingi ochilishda almashish yarmida uzilgan
@@ -2026,7 +2139,7 @@ const QSyncYasa = function (W, O) {
   }
 
   return {
-    v: 1, holat, on, saqlash, rasm, vaqt, soat, id, no: () => (S.dokon ? S.no || 0 : 0), ulangan: () => !!S.dokon, sess,
+    v: 1, holat, on, saqlash, rasm, vaqt, soat, id, no: () => (S.dokon ? S.no || 0 : 0), ulangan: () => !!S.dokon, uy: () => uyda(S.server), sess,
     drive, ozSaqla, lavozimlar: () => QH.LAVOZIM, hammasi, uygot, oqiMatn, shuServer: (sv) => { if (!mavjud(sv)) return false; serverQoy(sv); yozS(); return true; }, kir, dokonOch, dokonKir, qaytar, chiq, invite, takliflar, takliflarim, approve, bekor, taklifKor, taklifOl, taklifKut, post, sora,
     qurilma, qurilmalar: () => post('dokon/qurilmalar', { dokon: S.dokon.id }).then((r) => r.qurilmalar), qurilmaSoz: (sid, o) => post('dokon/qurilma', Object.assign({ dokon: S.dokon.id, id: sid }, o)),
     dokonNomi: (nom) => post('dokon/nom', { dokon: S.dokon.id, nom }).then((r) => { S.dokon.nom = r.nom; yozS(); xabar('holat'); }),
@@ -2037,7 +2150,7 @@ const QSyncYasa = function (W, O) {
 };
 /*qo-sync:end*/
 
-window.QSync = QSyncYasa(window, { ver: "1.3.2", nom: function () { try { return window.QOSinx && window.QOSinx.nom ? String(window.QOSinx.nom() || '') : ''; } catch (e) { return ''; } } });
+window.QSync = QSyncYasa(window, { ver: "1.3.8", nom: function () { try { return window.QOSinx && window.QOSinx.nom ? String(window.QOSinx.nom() || '') : ''; } catch (e) { return ''; } } });
 /*qo-db:begin v2 — umumiy maʼlumot: mahsulotlar, filiallar, rasmlar, hodisalar. Kanvasda localStorage, kompyuter ilovasida diskda.*/
 const QDB = (function () {
   const W = typeof window !== 'undefined' ? window : {};
@@ -2162,6 +2275,9 @@ const QDB = (function () {
   function ochil(o) {
     const db = load(), t = now(), b = db.br[0], nom = String(o.nom || '').trim().slice(0, 60), ism = String(o.egasi || '').trim().slice(0, 60);
     db.haq = db.haq || 1; db.dk = { nom, at: t };
+    // 1.3.6 dan: pilot kodisiz doʻkon uch kundan keyin roʻyxatdan oʻtadi (mijoz/qo-bulut.js). Yangi doʻkonda uch kun ochilgan paytdan sanaladi va bu egasiga shu yerning oʻzida aytiladi;
+    // oldingi versiyada ochilgan doʻkonda bu yozuv yoʻq: unga ogohlantirish birinchi koʻrsatilgan paytdan sanaladi
+    db.cfg = db.cfg || {}; if (!db.cfg.royxat) db.cfg.royxat = { bosh: t };
     if (ism) { db.me = ism; const st = db.staff && db.staff.ega; if (st) { st.name = ism; st.up = t; if (o.tel) st.phone = o.tel; } if (b) b.boss = ism; }
     if (b) {
       b.name = String(o.joy || '').trim().slice(0, 40) || nom || b.name; b.code = (norm(b.name).replace(/[^a-z0-9]/g, '').slice(0, 2) || 'a').toUpperCase();
@@ -2819,6 +2935,7 @@ const QDB = (function () {
     if (R.length && bor('sotuv')) add({ id: 'roy', title: R.length + ' ta roʻyxat kassada kutmoqda', sub: kop(R.sort((a, b) => a.at - b.at).map((r) => (r.nom || (((db.cu || {})[r.cust] || {}).name) || 'Xaridor') + ', ' + (r.lines || []).length + ' ta tovar')), prio: 'y', c: 'p', icon: 'cart', page: 'Sotuv', btn: 'Kassani ochish', roles: ['dir', 'bosh', 'sot'] });
     const Y = Object.keys(db.buy || {}).map((k) => db.buy[k]).filter((b) => b.st === 'kut' && ichida(b.br));
     if (Y.length && bor('buyurtmaok')) add({ id: 'tas', title: Y.length + ' ta buyurtma tasdiq kutmoqda', sub: kop(Y.map((b) => nomi(b.br) + ', ' + (b.lines || []).length + ' ta tovar')), prio: 'y', c: 'v', icon: 'clipboard', page: 'Xarid', btn: 'Koʻrib chiqish', roles: ['dir', 'bosh'] });
+    const kom = W.QOKommunal && W.QOKommunal.vazifa(X); if (kom) add(kom);          // kommunal toʻlovlar: faqat egasiga (qo-kommunal.js)
     const S = Object.keys(db.kochir || {}).map((k) => db.kochir[k]), sj = S.filter((x) => x.st === 'kut' && ichida(x.dan)), yl = S.filter((x) => x.st === 'yolda' && ichida(x.br));
     if (sj.length && bor('berish')) add({ id: 'jon', title: sj.length + ' ta koʻchirish soʻrovi joʻnatilmagan', sub: kop(sj.map((x) => qisqa(x.dan) + 'dan ' + qisqa(x.br) + 'ga, ' + x.lines.length + ' ta tovar')), prio: 'o', c: 'b', icon: 'swap', oyna: 'kochir', page: 'Ombor', btn: 'Joʻnatish', roles: ['dir', 'bosh', 'omb'] });
     if (yl.length && bor('qabul')) add({ id: 'kel', title: yl.length + ' ta yuk filialga yoʻlda', sub: kop(yl.map((x) => qisqa(x.dan) + 'dan ' + qisqa(x.br) + 'ga, ' + x.lines.length + ' ta tovar')), prio: 'o', c: 'b', icon: 'swap', oyna: 'kochir', page: 'Ombor', btn: 'Qabul qilish', roles: ['dir', 'bosh', 'omb'] });
@@ -3032,7 +3149,7 @@ const QJ = (function () {
       for (;;) {
         if (signal && signal.aborted) throw signal.reason;
         const t = soat(), qoldi = oxir - t;
-        if (qoldi <= 0) throw new QD.Xato(holi, holi === 'uyquda' ? 'Doʻkon kompyuteri hozir javob bermayapti. U yoniq va internetga ulangan boʻlishi kerak.' : 'Drive bilan aloqa yoʻq. Internetni tekshiring.');
+        if (qoldi <= 0) throw new QD.Xato(holi, holi === 'uyquda' ? 'Asosiy qurilma hozir javob bermayapti. U yoniq va internetga ulangan boʻlishi kerak.' : 'Drive bilan aloqa yoʻq. Internetni tekshiring.');
         const kut = Math.max(0, Math.min(22, Math.ceil(qoldi / 1000) - 1)), x = { l, m, kut };
         if (ber) x.b = b;
         if (q.u) x.u = 1;
@@ -3052,7 +3169,7 @@ const QJ = (function () {
         holi = r.hub ? 'tarmoq' : 'uyquda';
         if (r.b) { if (toza) { T.push(soat() - bosh0); if (T.length > 9) T.shift(); } qoy({ skript: 1, hub: 1, at: soat(), tez: mediana(T) }); return QM.unb64(r.b); }
         qoy({ skript: 1, hub: r.hub ? 1 : 0, at: soat() });
-        if (r.x) throw new QD.Xato('muhr', 'Doʻkon kompyuteri soʻrovni ocha olmadi. Qurilmani qayta ulang.', r.x);
+        if (r.x) throw new QD.Xato('muhr', 'Asosiy qurilma soʻrovni ocha olmadi. Qurilmani qayta ulang.', r.x);
         ber = !!r.yoq; if (ber) toza = false;
         yoqN = r.yoq ? yoqN + 1 : 0;
         const ms = Math.max((+r.kel || 0) * 1000, soat() - t < 500 && yoqN !== 1 ? 300 : 0, yoqN > 2 ? 3000 : 0);          // skript darhol qaytarsa ham aylanib ketmaydi
@@ -3223,8 +3340,8 @@ const QJ = (function () {
 const QZ = (function () {
   const KDB = 'qo-db-v1', KIMG = 'qo-img-v1-';
   const DAQ = 60e3, JTOLA = 80000, RTOLA = 2.4e6;
-  // rasmlar alohida ketadi; boshqa doʻkonlarning chetga olingan maʼlumoti, Drive sozlamasi va umumiy katalog keshi bu nusxaga kirmaydi
-  const ICHIDA_EMAS = /^qo-(img|kimg|park|bulut|katalog|hisob)-|^qo-db-v1-eski$|^qo-tikla-v1$/;
+  // rasmlar alohida ketadi; boshqa doʻkonlarning chetga olingan maʼlumoti, telefondagi soatlik nusxalar, Drive sozlamasi va umumiy katalog keshi bu nusxaga kirmaydi
+  const ICHIDA_EMAS = /^qo-(img|kimg|park|bulut|katalog|hisob|nusxa)-|^qo-db-v1-eski$|^qo-tikla-v1$/;
   const manzil = (b) => [...new Set((b.manzil || []).concat(b.url || []))];
   const tayyor = (b) => !!(b && b.d && b.k && b.rol === 'asos' && !b.chet && b.kod && b.kod.K && b.kod.kid);
   // bazaning oʻzida qaysi doʻkon ekani yozilgan (cfg.bulut): qurilma vaqtincha boshqa doʻkonga oʻtgan boʻlsa, begona maʼlumot shu doʻkon nusxasiga tushmaydi
@@ -3405,16 +3522,16 @@ const QZ = (function () {
 
 /*qo-bulut:begin v1 — Drive ulanishi (pilot): ilova sahifasi tomoni. Oynalari qo-bulut-oyna.js da, skript tomoni skript/Kod.gs da.
   Qurilma Drive bilan ikki xil gaplashadi:
-    asos — doʻkonning asosiy qurilmasi. Pilot kodi yoki tiklash kodi bilan ulangan, nusxa yuboradi (kompyuterda buni asosiy jarayon qiladi: pc/bulut-host.js);
-    qosh — doʻkondagi boshqa telefon va kompyuterlar. Manzil va hisobot kalitini asosiy kompyuterdan oladi: hisobot, katalog, yordam xati, yangilanish.
+    asos — doʻkonning asosiy qurilmasi. Pilot kodi yoki tiklash kodi bilan ulangan, nusxa yuboradi (kompyuterda buni asosiy jarayon qiladi: pc/bulut-host.js, asosiy boʻlgan telefonda server ishchisi: tel/ishchi.js);
+    qosh — doʻkondagi boshqa telefon va kompyuterlar. Manzil va hisobot kalitini asosiy qurilmadan oladi: hisobot, katalog, yordam xati, yangilanish.
   Bazaning oʻzida qaysi doʻkon ekani yozilgan (cfg.bulut): qurilma boshqa doʻkonga oʻtsa, uning maʼlumoti bu doʻkon nusxasiga tushib qolmaydi.
   Savdo summasi, narx, qoldiq va mijozlar hisobotda YOʻQ. Hisobot faqat egasi rozi boʻlsa boradi (qo-roz-v1), rozilik boʻlmasa versiya va nusxa vaqti koʻrinadi, xolos.
   Kerak: QN, QD, QZ (umumiy/nusxa.js, drive.js, zaxira.js), QM, QY, window.QSync, window.qoDB.*/
 const QOBulutYasa = function (W, O) {
   O = O || {};
-  const Q = W.QSync, PC = !!W.qoHost, HB = PC && W.qoHost.bulut ? W.qoHost.bulut : null, J = W.QOSinx;
-  const K = { B: 'qo-bulut-v1', H: 'qo-bulut-hub-v1', O: 'qo-bulut-hol-v1', I: 'qo-bulut-id-v1', N: 'qo-bulut-navbat-v1', S: 'qo-bulut-hisob-v1', E: 'qo-bulut-eslab-v1', Q: 'qo-bulut-qosh-v1', T: 'qo-bulut-kat-v1', X: 'qo-bulut-xat-v1', F: 'qo-bulut-rasm-v1', R: 'qo-roz-v1', L: 'qo-ls-v1', DB: 'qo-db-v1', PIN: 'qo-pin-v1' };
-  const DAQ = 60e3, SOAT = 60 * DAQ, HOLAT_ORA = 3 * SOAT;
+  const Q = W.QSync, PC = !!W.qoHost, HB = PC && W.qoHost.bulut ? W.qoHost.bulut : null, UB = !PC && W.qoUy ? W.qoUy.bulut : null, J = W.QOSinx;
+  const K = { B: 'qo-bulut-v1', H: 'qo-bulut-hub-v1', O: 'qo-bulut-hol-v1', I: 'qo-bulut-id-v1', N: 'qo-bulut-navbat-v1', S: 'qo-bulut-hisob-v1', E: 'qo-bulut-eslab-v1', Q: 'qo-bulut-qosh-v1', T: 'qo-bulut-kat-v1', X: 'qo-bulut-xat-v1', F: 'qo-bulut-rasm-v1', R: 'qo-roz-v1', L: 'qo-ls-v1', DB: 'qo-db-v1', PIN: 'qo-pin-v1', Y: 'qo-bulut-kz-v1', RZ: 'qo-bulut-rz-v1' };
+  const DAQ = 60e3, SOAT = 60 * DAQ, HOLAT_ORA = 3 * SOAT, KODSIZ_ORA = 6 * SOAT, KODSIZ_MIN = '1.3.5';
   const hozir = O.hozir || (() => Date.now()), fetchF = O.fetch || ((u, x) => W.fetch(u, x)), sabab = O.sabab || (async (u) => { if (HB) return host('sabab', u); if (!J || !J.sabab) return ''; await new Promise((r) => setTimeout(r, 150)); return J.sabab() || 'javob oʻqilmadi'; }), taymer = O.taymer || ((f, ms) => { const t = setInterval(f, ms); if (t.unref) t.unref(); return t; });
   const Xato = QD.Xato;
   const io = {
@@ -3434,7 +3551,9 @@ const QOBulutYasa = function (W, O) {
   let hs = oqi(K.S, {}) || {};                // hisobot uchun sanoqlar
   let kat = oqi(K.T, {}) || {};               // umumiy katalog: {v, r: {K002: [toʻplam, belgi]}}
   let nz = null, V = null, T = null;          // nz — nusxa holati, V — tasdiqlanmagan ulanish, T — topilgan nusxalar
-  const saqla = () => yoz(K.B, b);
+  // doʻkon serveri shu telefon yoki planshetda: nusxa, «pochta» va tiklash oʻsha yerda bajariladi, sozlama oʻzgarganini unga aytib turamiz
+  const uyda = () => !!(UB && Q && Q.uy && Q.ulangan() && Q.uy()), uyBil = () => { if (uyda()) UB.sora('ozgardi').catch(() => { /* server ochilganda sozlamani oʻzi oʻqiydi */ }); };
+  const saqla = () => { const r = yoz(K.B, b); uyBil(); return r; };
   const roz = () => oqi(K.R, null) || {};
   // qurilmaning doimiy belgisi. Kompyuterda tiklash «malumot» papkasini butunlay almashtiradi, shunda u doʻkon sozlamasidan olinadi: aks holda skript bu kompyuterni begona deb biladi
   const qid = () => { let q = b.q || io.get(K.I); if (!q) q = id(12); if (io.get(K.I) !== q) io.set(K.I, q); return q; };
@@ -3445,19 +3564,27 @@ const QOBulutYasa = function (W, O) {
   // ------------------------------------------------------------ qaysi doʻkon
   const hujjat = () => { try { return W.qoDB.load(); } catch (e) { return null; } };
   const belgisi = () => { const d = hujjat(), x = d && d.cfg && d.cfg.bulut; return x ? x.d : ''; };
-  // doʻkon boshqa kompyuterda ochiq turibdi: oʻz doʻkonining asosiy ulanishi shu paytda jim turadi (nusxa ketmaydi, «koʻchgan» deb ham aytilmaydi)
-  const chet = () => !!(Q && Q.ulangan() && !(PC && /^http:\/\/(127\.0\.0\.1|localhost)([:/]|$)/.test((Q.holat().server || {}).url || '')));
+  // doʻkon boshqa qurilmada ochiq turibdi: oʻz doʻkonining asosiy ulanishi shu paytda jim turadi (nusxa ketmaydi, «koʻchgan» deb ham aytilmaydi)
+  const chet = () => !!(Q && Q.ulangan() && !uyda() && !(PC && /^http:\/\/(127\.0\.0\.1|localhost)([:/]|$)/.test((Q.holat().server || {}).url || '')));
   const meniki = () => !!b.d && !chet() && belgisi() === b.d;
-  // kompyuterda nusxani asosiy jarayon oladi va buni faqat qo-bulut-v1 dan biladi
-  function chetBelgi() { if (!b.d || b.rol !== 'asos' || !!b.chet === chet()) return; if (chet()) b.chet = 1; else delete b.chet; saqla(); if (Z) Z.uygot(); }
+  // kompyuterda va asosiy telefonda nusxani sahifa emas, server tomoni oladi va buni faqat qo-bulut-v1 dan biladi
+  function chetBelgi() {
+    if (!b.d || b.rol !== 'asos') return;
+    const c = chet(), u = uyda();
+    if (!!b.chet === c && !!b.uy === u) return;
+    if (c) b.chet = 1; else delete b.chet;
+    // telefon asosiy boʻldi yoki boʻlmay qoldi: nusxani endi boshqa tomon yuboradi, u toʻliq nusxadan boshlaydi (qz)
+    if (!!b.uy !== u) { if (u) b.uy = 1; else delete b.uy; b.qz = hozir(); nz = u ? null : Z && Z.holat(); }
+    saqla(); if (Z) Z.uygot(); uyOl(); xabar('nusxa');
+  }
   function belgila() { if (!b.d || belgisi() === b.d) return; W.qoDB.upd((d) => { d.cfg = d.cfg || {}; d.cfg.bulut = { d: b.d }; }, 'sozlama'); }
   const kochgan = () => !!b.koch || !!(nz && nz.xato && nz.xato.kod === 'boshqa');          // doʻkon boshqa qurilmada tiklangan: nusxani endi oʻsha yuboradi
-  /* Hozirgi ulanish. Doʻkon asosiy kompyuterga (serverga) ulangan boʻlsa, telefon Drive bilan oʻsha kompyuter bergan hisobot kaliti orqali gaplashadi,
-     nusxa ham oʻsha kompyuterdan ketadi. Kompyuterning oʻzi asosiy boʻlsa yoki hech qayerga ulanmagan boʻlsa, oʻz kaliti bilan. */
+  /* Hozirgi ulanish. Doʻkon asosiy qurilmaga (serverga) ulangan boʻlsa, telefon Drive bilan oʻsha qurilma bergan hisobot kaliti orqali gaplashadi,
+     nusxa ham oʻsha qurilmadan ketadi. Qurilmaning oʻzi asosiy boʻlsa yoki hech qayerga ulanmagan boʻlsa, oʻz kaliti bilan. */
   function faol() {
     const asos = () => ({ d: b.d, k: b.k, q: b.q, manzil: QZ.manzil(b), rol: 'asos', r: roz().h ? 1 : 0 });
     if (Q && Q.ulangan()) {
-      if (HB && meniki() && !kochgan()) return asos();
+      if ((HB || uyda()) && meniki() && !kochgan()) return asos();
       // belgi har eʼlonda ham almashadi (yangilanish, katalog, xabar): yangisi olinguncha shu doʻkonning eski kaliti ishlayveradi, aks holda Drive orqali ulangan telefon yangisini ham ololmay qolardi
       const x = Q.holat();
       return h && x.bl && (h.b === x.bl || (h.s && h.s === (x.dokon || {}).id)) ? { d: h.d, k: h.k, q: qid(), manzil: h.manzil, rol: 'qosh', r: h.r } : null;
@@ -3490,7 +3617,7 @@ const QOBulutYasa = function (W, O) {
     V = { url: V.url, r };
     return { nom: r.nom, ega: r.ega, tel: r.tel, nusxa: r.holat && r.holat.nus ? r.holat.nus.at : 0, oz: 0 };
   }
-  // «Shu doʻkonga ulanish» (kod bilan) → asosiy kompyuterga yetib borish uchun kerakli hamma narsa; hali hech narsa oʻzgarmaydi
+  // «Shu doʻkonga ulanish» (kod bilan) → asosiy qurilmaga yetib borish uchun kerakli hamma narsa; hali hech narsa oʻzgarmaydi
   async function qoshilKod() {
     if (!V || !V.tanla) throw new Xato('kod', 'Kodni qaytadan yozing.');
     const r = await yangiD(V.url).sora('ulan', { kod: V.kod, v: 2, yol: 'qosh', qur: qur() });
@@ -3503,7 +3630,7 @@ const QOBulutYasa = function (W, O) {
     return { d: b.d, h: QN.u64(new Uint8Array(await W.crypto.subtle.sign('HMAC', k, T.encode('hisobot')))), pub: b.koch.pub || '', manzil: [].concat(QZ.manzil(b)).filter(Boolean), nom: b.nom || '' };
   }
 
-  // ------------------------------------------------------------ doʻkonga qoʻshilish: asosiy kompyuterdan ruxsat kutiladi. Soʻrov dastur qayta ochilsa ham davom etadi
+  // ------------------------------------------------------------ doʻkonga qoʻshilish: asosiy qurilmadan ruxsat kutiladi. Soʻrov dastur qayta ochilsa ham davom etadi
   let qs = oqi(K.Q, null), qsN = 0, qsAb = null, qsT = null, qsYub = null, qsH = qs ? { st: 'yuborilmoqda', matn: '' } : null, qsOld = null;
   const qsSaqla = () => yoz(K.Q, qs);
   function qsHol(st, matn) { if (qsH && qsH.st === st && qsH.matn === (matn || '')) return; qsH = { st, matn: matn || '' }; xabar('qosh'); }
@@ -3518,7 +3645,7 @@ const QOBulutYasa = function (W, O) {
     m = m || qsOld;
     if (!m) throw new Xato('yoq', 'Kodni qaytadan yozing.');
     if (Q.ulangan()) throw new Xato('ulangan', 'Bu qurilma hozir doʻkonga ulangan. Avval «Qurilmalar» oynasida «Shu qurilmani uzish» ni bosing.');
-    if (!m.pub) throw new Xato('hub', 'Asosiy kompyuterda «Qurilmalar» ni ochib, «Shu kompyuter asosiy boʻlsin» ni bosing.');
+    if (!m.pub) throw new Xato('hub', 'Asosiy qurilmada «Qurilmalar» ni ochib, «Shu kompyuter asosiy boʻlsin» yoki «Shu telefon asosiy boʻlsin» ni bosing.');
     qsBekor();
     qs = { d: m.d, h: m.h, pub: m.pub, manzil: m.manzil, nom: m.nom || '', ism: String(ism || m.ism || '').trim().slice(0, 60), at: hozir() };
     if (!Q.drive.ulan({ d: qs.d, h: qs.h, q: qid(), pub: qs.pub, manzil: qs.manzil, nom: qs.nom })) { qs = null; throw new Xato('drive', 'Bu qurilmada Drive orqali ulanib boʻlmaydi.'); }
@@ -3589,13 +3716,14 @@ const QOBulutYasa = function (W, O) {
     // oʻsha doʻkon qayta ulandi: tiklash kodi oʻzgarmaydi, belgisi skriptga yana boradi. Orada boshqa qurilmaning kodi amal qilgan boʻlsa, uning qogʻozi endi ishlamaydi: shu qurilmanikini yozib olish yana soʻraladi
     const r = V.r, begona = b.kod && (r.holat || {}).kid && r.holat.kid !== b.kod.kid, kod = b.d === r.d && b.kod ? Object.assign({}, b.kod, { yub: 0 }, begona ? { yozildi: 0 } : null) : undefined;
     b = { v: 1, d: r.d, k: r.k, q: qid(), rol: 'asos', url: V.url, manzil: (r.holat && r.holat.manzil) || [], nom: r.nom, ega: r.ega, tel: r.tel, at: hozir(), kod };
+    if (V.rz) rzYoz({ st: 'ulangan', ul: 1 });          // roʻyxat orqali ulandi: raqamini keyin ham tuzata va tasdiqlay oladi (Drive oynasidagi qator shunga qaraydi)
     V = null; ish.sabab = ''; ish.holat = 0; ish.xato = 0; saqla(); holYoz(b.d, r.holat); belgila(); uyg();
     if (kod) { kodYubor().catch(() => {}); if (Z) Z.uygot(); }
     xabar('ulandi');
     setTimeout(tekshir, O.kechik === undefined ? 1500 : O.kechik);          // katalog va rasmlar bir daqiqa kutib qolmasin
     return true;
   }
-  function uz() { qoshilBekor(); b = {}; if (HB) saqla(); else io.del(K.B); hol = {}; io.del(K.O); io.del(K.E); nz = null; xabar('uzildi'); }
+  function uz() { qoshilBekor(); b = {}; if (HB) saqla(); else { io.del(K.B); uyBil(); } hol = {}; io.del(K.O); io.del(K.E); nz = null; xabar('uzildi'); }
   function holYoz(d, r) {
     if (!r) return;
     hol = { d, at: hozir(), r }; yoz(K.O, hol);
@@ -3617,7 +3745,7 @@ const QOBulutYasa = function (W, O) {
   function rozilik(x) {
     const r = { h: x.h ? 1 : 0, k: x.k ? 1 : 0, v: 1, at: hozir() }, e = roz();
     if (e.kp || javobi().kp) r.kp = e.kp || javobi().kp;
-    yoz(K.R, r);
+    yoz(K.R, r); uyBil();
     ish.holat = 0; tekshir();
     return r;
   }
@@ -3650,7 +3778,7 @@ const QOBulutYasa = function (W, O) {
     return kodBand;
   }
 
-  // ------------------------------------------------------------ nusxa. Kompyuterda asosiy jarayon oladi, kompyutersiz telefonda — shu yerda
+  // ------------------------------------------------------------ nusxa. Kompyuterda asosiy jarayon oladi, asosiy telefonda server ishchisi, yakka telefonda — shu yerda
   let Z = null;
   function nusxaKeldi(x) { nz = x; xabar('nusxa'); if (!x.band && kodKerak()) kodYubor().catch(() => {}); }          // yangi kod bilan nusxa olindi: endi skript ham yangi kodni bilsin
   if (!PC && W.qoDisk && W.qoDisk.keys && W.qoDisk.belgi) {
@@ -3668,7 +3796,11 @@ const QOBulutYasa = function (W, O) {
     HB.on((m) => { if (m.t === 'jonli' && m.x) jonli(m.x); if (m.t === 'nusxa') nusxaKeldi(m.x); if (m.t === 'tikla' && jarayonlar.tikla) jarayonlar.tikla(m.x); if (m.t === 'yangi') { yg.st = 'yuklanmoqda'; yg.foiz = m.x.foiz; xabar('yangi'); } });
     host('holat').then((x) => { nz = x; if (x.yangi) { yg.hozir = x.yangi; } xabar('nusxa'); }).catch(() => {});
   }
-  const nusxaOl = async () => { if (HB) nz = await host('nusxa'); else if (Z) { await Z.qadam('N'); nz = Z.holat(); } else throw new Xato('yoq', 'Bu qurilmada nusxa olinmaydi.'); await kodYubor().catch(() => {}); xabar('nusxa'); return nz; };
+  // asosiy telefon: nusxa va «pochta» holati server ishchisidan keladi. Sahifa ochilganda bir marta soʻraladi, keyin oʻzi aytib turadi
+  let uyBand = 0;
+  function uyOl() { if (!uyda() || uyBand) return; uyBand = 1; UB.sora('bulut').then((x) => { if (x && uyda()) nusxaKeldi(x); }).catch(() => {}).finally(() => { uyBand = 0; }); }
+  if (UB) UB.on((m) => { if (m.t === 'tikla') { if (jarayonlar.tikla) jarayonlar.tikla(m.x); return; } if (!uyda()) return; if (m.t === 'jonli' && m.x) jonli(m.x); if (m.t === 'nusxa') nusxaKeldi(m.x); });
+  const nusxaOl = async () => { if (HB) nz = await host('nusxa'); else if (uyda()) nz = await UB.sora('nusxa'); else if (Z) { await Z.qadam('N'); nz = Z.holat(); } else throw new Xato('yoq', 'Bu qurilmada nusxa olinmaydi.'); await kodYubor().catch(() => {}); xabar('nusxa'); return nz; };
 
   // ------------------------------------------------------------ tiklash
   /* tiklash kodi → {nom, ega, nuqta: [{at, hajm}…]} */
@@ -3687,13 +3819,23 @@ const QOBulutYasa = function (W, O) {
       await host('qayta');
       return;
     }
+    // telefon va planshetda ham server bilan birga tiklanadi: doʻkonga oldin ulangan qurilmalar qayta ulanmasdan ishlab ketadi (tel/ishchi.js, android/UyJoy.java)
+    if (UB && W.qoUy.mos()) {
+      jarayonlar.tikla = jarayon;
+      try { await UB.sora('tikla', { K: z.K, nuqta: T.L[i], bulut: y }); } catch (e) { if (!uyda()) W.qoUy.toxtaVaqtincha(); throw e; } finally { jarayonlar.tikla = null; }
+      if (Q) Q.toxtat();
+      if (W.qoDisk && W.qoDisk.hisob) W.qoDisk.hisob.muzlat();          // sahifa qayta ochilguncha tiklangan fayllar ustidan hech narsa yozilmaydi
+      await W.qoUy.qoy();          // boʻlmasa, oyna yopilmaydi: qayta urinish mumkin, ilova qayta ochilsa ham oʻzi tugatadi
+      (O.qayta || (() => W.location.reload()))();
+      return;
+    }
     if (!W.qoDisk || !W.qoDisk.keys) throw new Xato('yoq', 'Tiklash faqat oʻrnatilgan ilovada ishlaydi.');
     const D1 = QD.yarat({ manzil: () => QZ.manzil(y), men: () => ({ d: y.d, k: y.k, q: y.q }), fetch: fetchF, sabab, soat: hozir }), I = await QZ.yigish({ K: z.K, nuqta: T.L[i], D: D1 }, jarayon, (joy, e) => xatoYoz(joy, e && e.message));
     telefonga(I, y);
     if (jarayon) jarayon({ foiz: 100, matn: 'Tayyor' });
     (O.qayta || (() => W.location.reload()))();
   }
-  /* Telefonda tiklash. Nusxa asosiy kompyuterniki boʻlsa ham, telefon oʻzi alohida ishlaydigan doʻkon boʻladi: server bazasidagi keyingi oʻzgarishlar hujjatga qoʻyib chiqiladi */
+  /* Eski telefonda (Android System WebView 85 dan past) tiklash. Nusxa asosiy kompyuterniki boʻlsa ham, telefon oʻzi alohida ishlaydigan doʻkon boʻladi: server bazasidagi keyingi oʻzgarishlar hujjatga qoʻyib chiqiladi */
   function telefonga(I, y) {
     const M = I.m, sinx = (() => { try { return JSON.parse(M['qo-sync-v1'] || 'null'); } catch (e) { return null; } })(), did = sinx && sinx.dokon && sinx.dokon.id;
     let baza = M[K.DB];
@@ -3772,10 +3914,10 @@ const QOBulutYasa = function (W, O) {
   }
   const hsYoz = () => { if (hsOz) { hsOz = 0; yoz(K.S, hs); } };
 
-  // ------------------------------------------------------------ asosiy kompyuterdan Drive manzili
+  // ------------------------------------------------------------ asosiy qurilmadan Drive manzili
   let hubBand = 0;
   async function hubdan() {
-    if (!Q || !Q.ulangan() || hubBand || (HB && meniki() && !kochgan())) return;
+    if (!Q || !Q.ulangan() || hubBand || ((HB || uyda()) && meniki() && !kochgan())) return;
     const bl = Q.holat().bl;
     if (!bl) { if (h) { h = null; io.del(K.H); xabar('holat'); } return; }
     const did = Q.holat().dokon.id;
@@ -3888,7 +4030,7 @@ const QOBulutYasa = function (W, O) {
     })().finally(() => { holBand = null; });
     return holBand;
   }
-  // asosiy kompyuterdagi «pochta» (pc/jonli-host.js) holati: eʼlon belgisi oʻzgarsa holat darhol soʻraladi, orqa ish boʻlsa bajariladi
+  // asosiy qurilmadagi «pochta» (pc/jonli-host.js) holati: eʼlon belgisi oʻzgarsa holat darhol soʻraladi, orqa ish boʻlsa bajariladi
   let jbg = '';
   function jonli(x) {
     if (x.ish) yumush();
@@ -3896,11 +4038,14 @@ const QOBulutYasa = function (W, O) {
   }
   /* soat ichida koʻp marta chaqirilsa ham, tarmoqqa faqat vaqti kelganda chiqadi */
   function tekshir() {
-    chetBelgi(); hsYoz(); lsSaqla(); hubdan();
+    chetBelgi(); if (nz === null) uyOl(); hsYoz(); lsSaqla(); hubdan();
     const f = faol(), u = f ? [f.d, f.k, f.rol].join() : '';
     if (u !== ish.ulanish) { if (ish.ulanish !== undefined) nav.forEach((n) => { n.kt = 0; }); ish.ulanish = u; }
     yurit();
-    if (!f || b.tik || !onlayn()) return;
+    if (!f) { kodsiz(); rzYubor(); return; }          // pilotga ulanmagan ilova: yangi versiya soʻraladi, roʻyxatdan oʻtgan boʻlsa maʼlumoti yuboriladi
+    kzKet();
+    if (b.tik || !onlayn()) return;
+    rzYubor();          // roʻyxat orqali ulangan doʻkon nomi yoki raqamini tuzatgan boʻlsa, shu yerda yuboriladi
     if (hozir() < ish.holat) return;
     ish.holat = hozir() + 2 * DAQ;
     holatSora().then((r) => { if (r) { ish.sabab = ''; ish.xato = 0; ish.holat = hozir() + HOLAT_ORA; } }, (e) => { ish.holat = hozir() + (e.vaqtincha ? [1, 3, 10, 30, 60][Math.min(4, ish.xato++)] : 360) * DAQ; ish.sabab = e.kod; if (e.kod === 'kalit') { xabar('kalit'); } });
@@ -3994,12 +4139,197 @@ const QOBulutYasa = function (W, O) {
   // ------------------------------------------------------------ yangilanish
   const yg = { st: '', ver: '', foiz: 0, izoh: '', hozir: null, matn: '' };
   let ygBand = null;
+  /* Kodsiz yangilanish (1.3.5 dan): doʻkon pilot kodi bilan ulanmagan boʻlsa ham ilova yangi versiyani oladi. Skriptdan bitta narsa soʻraladi:
+     hammaga chiqarilgan versiya qaysi («yangi0»). Kalit kerak emas; paket «paket0» bilan olinadi va imzosi tekshiriladi.
+     Soʻrovda uch narsa boradi: tur (pc yoki tel), ilova versiyasi va shu qurilma oʻzi oʻylab topgan tasodifiy raqam (K.Y). Raqam faqat sanoq uchun:
+     dastur egasi boshqaruv sahifasida nechta kodsiz qurilma qaysi versiyada ekanini koʻradi (uning qarori, 28-dekabr 2026). Doʻkon nomi, telefon, qurilma nomi YUBORILMAYDI:
+     bu yerga boshqa narsa qoʻshilmasin, raqam ham qurilma belgisidan (qid) yoki doʻkondan hosil qilinmasin.
+     Skript eski boʻlsa («amal» xatosi), jim turiladi va keyinroq yana soʻraladi. 1.3.5 dan eski versiya olinmaydi: unda bu yoʻl yoʻq, ilova yangilanishsiz qolardi.
+     Hali doʻkon ochilmagan qurilma (birinchi oyna turibdi) soʻramaydi. */
+  const KZ = { y: null, at: 0, keyin: 0, xato: 0, band: null, e: null };
+  const kzUrl = () => W.QO_DRIVE || b.url || '', kzBor = () => !!kzUrl() && (PC ? !!HB : !!(J && J.yangiKerak));
+  const dokonYoq = () => { try { return !!(W.QOYangi && W.QOYangi.kerak && W.QOYangi.kerak()); } catch (e) { return false; } };
+  const verFarq = (a, c) => { a = String(a).split('.'); c = String(c).split('.'); for (let i = 0; i < 3; i++) if (+a[i] !== +c[i]) return +a[i] - +c[i]; return 0; };
+  let kzO;          // {q — tasodifiy raqam, kor — skriptga aytilgan, ket — ulangandan keyin «oʻchir» deyilgan}
+  const kzOl = () => { if (kzO === undefined) kzO = oqi(K.Y, null); if (!kzO || !/^[\w-]{12,16}$/.test(String(kzO.q || ''))) { kzO = { q: id(9) }; yoz(K.Y, kzO); } return kzO; };
+  const kzYoz = (x) => { kzO = Object.assign({ q: kzOl().q }, x); yoz(K.Y, kzO); };
+  // qol = 1: odam «Hozir tekshirish» ni bosdi (vaqti kelmagan boʻlsa ham soʻraladi, xato aytiladi)
+  function kodsiz(qol) {
+    if (!KZ.band) {
+      if (faol() || !kzBor() || b.tik || dokonYoq()) return Promise.resolve(null);
+      if (!qol && (hozir() < KZ.keyin || !onlayn())) return Promise.resolve(null);
+      KZ.keyin = hozir() + 2 * DAQ;
+      KZ.band = (async () => {
+        try {
+          const r = await yangiD(kzUrl()).sora('yangi0', { tur: PC ? 'pc' : 'tel', q: kzOl().q, ver: W.QO_VERSION || O.ver || '' }), y = r && r.yangi;
+          KZ.y = y && /^\d+\.\d+\.\d+$/.test(String(y.ver)) && verFarq(y.ver, KODSIZ_MIN) >= 0 ? y : null; KZ.at = hozir(); KZ.xato = 0; KZ.e = null; KZ.keyin = hozir() + KODSIZ_ORA;
+          if (!kzO.kor || kzO.ket) kzYoz({ kor: 1 });
+        } catch (e) {
+          KZ.e = e; KZ.keyin = hozir() + (e.vaqtincha ? [1, 3, 10, 30, 60][Math.min(4, KZ.xato++)] * DAQ : KODSIZ_ORA);
+          return null;
+        }
+        xabar('yangi');
+        yangilanish().catch(() => {});
+        return KZ.y;
+      })().finally(() => { KZ.band = null; });
+    }
+    // oʻzi soʻraganda xato aytilmaydi (keyinroq yana urinadi); odam bosganda sababi aytiladi, shu paytda ketayotgan soʻrov boʻlsa, oʻshaning javobi
+    return qol ? KZ.band.then((y) => { if (KZ.e) throw KZ.e.kod === 'amal' ? new Xato('amal', 'Yangilanish xizmati hali tayyor emas. Ilova keyinroq oʻzi tekshiradi.') : KZ.e; return y; }) : KZ.band;
+  }
+  // pilot kodi bilan ulandi: endi doʻkoni bilan koʻrinadi, nomsiz sanoqdagi yozuvi oʻchirtiriladi (bir marta; yetib bormasa, keyingi tekshiruvda yana)
+  function kzKet() {
+    if (kzO === undefined) kzO = oqi(K.Y, null);
+    if (!kzO || !kzO.kor || kzO.ket || KZ.kb || !kzUrl() || !onlayn() || hozir() < (KZ.kk || 0)) return;
+    KZ.kk = hozir() + 10 * DAQ; KZ.y = null;
+    KZ.kb = yangiD(kzUrl()).sora('yangi0', { tur: PC ? 'pc' : 'tel', q: kzO.q, ket: 1 }).then(() => { kzYoz({ kor: 1, ket: 1 }); }, (e) => { if (!e.vaqtincha) kzYoz({ kor: 1, ket: 1 }); }).finally(() => { KZ.kb = null; });
+  }
+  // ------------------------------------------------------------ pilot kodisiz doʻkon: roʻyxatdan oʻtish (1.3.6 dan)
+  /* dastur egasi qarori (28-dekabr 2026): pilot kodisiz ochilgan doʻkon uch kun toʻliq ishlaydi, keyin doʻkon nomi va telefon raqami soʻraladi.
+     Yozilmaguncha sotuv ishlayveradi; mahsulot qoʻshish, kirim va hisobotlar kutadi (toʻsiqlar qo-bulut-oyna.js da). SMS yoʻq, pilot kodi majburiy emas.
+     Sana bazada turadi (cfg.royxat = {bosh, at}), shuning uchun doʻkonning hamma qurilmasi biladi: bosh — egasi ogohlantirishni birinchi koʻrgan payt, at — roʻyxatdan oʻtgan payt.
+     Skriptga faqat doʻkon nomi, telefon, ilova turi va versiyasi boradi («royxat0»), ular bilan birga shu qurilma oʻylab topgan alohida tasodifiy raqam (q).
+     Bu raqam nomsiz sanoqdagi raqam (K.Y) EMAS va undan hosil qilinmaydi: sanoq nomsizligicha qoladi. Raqam, nom va telefon faqat shu qurilmada turadi (K.RZ),
+     bazaga, xodim qurilmalariga va nusxaga tushmaydi: shu raqam bilan keyin zaxira nusxa yoqiladi (doʻkon kaliti olinadi).
+     Roʻyxatdan oʻtish internetni kutmaydi: cheklov darhol olinadi, maʼlumot keyin oʻzi yuboriladi (skript eski boʻlsa ham jim kutadi).
+     Bundan ortiq maʼlumot (egasining ismi, hudud, qurilma nomi) dastur egasining yangi qarorisiz qoʻshilmasin.
+     1.3.7 dan (skriptning 6-versiyasi, bot ulangan boʻlsa): telefon raqami Telegram bot orqali tasdiqlanadi (rzTg, rzTgHolat). Skript javobida tg — bot nomi,
+     tt — tasdiqlangan vaqt, shart: 1 — zaxira nusxa faqat tasdiqdan keyin yoqiladi. Ilova Telegramga hech narsa yubormaydi: faqat t.me havolasini ochadi. */
+  const RZ_MUDDAT = O.rzMuddat || 72 * SOAT, RZ_ORA = 6 * SOAT;
+  const RZ = { band: null, keyin: 0, xato: 0, e: null };
+  let rzH;          // {L: {<cfg.royxat.bosh>: {q, nom, tel, at, yub — skript qabul qilgan vaqt, st, sat, ega, rad, tg, tt, shart}}}: qurilmada bir nechta doʻkon ochilgan boʻlsa, har biriniki alohida
+  const rzCfg = () => { const d = hujjat(); return (d && d.cfg && d.cfg.royxat) || {}; };
+  const rzOl = () => { if (rzH === undefined) { rzH = oqi(K.RZ, null) || {}; if (!rzH.L) rzH.L = {}; } const k = rzCfg().bosh; return (k && rzH.L[k]) || {}; };
+  function rzYoz(x) {
+    const k = rzCfg().bosh; if (!k) return;
+    rzOl(); rzH.L[k] = Object.assign({}, rzH.L[k], x);
+    Object.keys(rzH.L).sort((a, c) => (rzH.L[c].at || 0) - (rzH.L[a].at || 0)).slice(6).forEach((e) => { delete rzH.L[e]; });
+    yoz(K.RZ, rzH);
+  }
+  const haqDokon = () => { const d = hujjat(); return !!(d && d.dk && d.dk.at); };
+  // telefon xalqaro koʻrinishga keltiriladi (+998901234567). Davlat kodisiz yozilgan 9 xonali raqam Oʻzbekistonniki deb olinadi. Yaroqsiz boʻlsa ''
+  function telToza(t) {
+    t = String(t === undefined || t === null ? '' : t).trim();
+    if (/[^\d\s()+.-]/.test(t)) return '';
+    const plus = t.charAt(0) === '+'; let r = t.replace(/\D/g, '');
+    if (!plus) { if (r.length === 9) r = '998' + r; else if (!(r.length === 12 && r.indexOf('998') === 0)) return ''; }
+    return (r.indexOf('998') === 0 ? r.length === 12 : r.length >= 9 && r.length <= 15) ? '+' + r : '';
+  }
+  /* bor — bu yerda pilot kodisiz ochilgan haqiqiy doʻkon turibdi; kerak — hali roʻyxatdan oʻtmagan; cheklov — uch kun ham oʻtgan;
+     shu — roʻyxat shu qurilmadan yuborilgan (zaxira nusxani faqat shu qurilma yoqa oladi); yub — skript qabul qilgan; st — skriptdagi holati */
+  function royxat() {
+    const c = rzCfg(), l = rzOl(), bor = haqDokon() && !dokonYoq() && !belgisi(), kerak = bor && !c.at, t = hozir();
+    return { bor, kerak, bosh: c.bosh || 0, tugaydi: c.bosh ? c.bosh + RZ_MUDDAT : 0, qoldi: c.bosh ? Math.max(0, c.bosh + RZ_MUDDAT - t) : RZ_MUDDAT, cheklov: kerak && !!c.bosh && t >= c.bosh + RZ_MUDDAT, at: c.at || 0,
+      shu: !!(l.q && l.at), nom: l.nom || '', tel: l.tel || '', yub: l.yub || 0, st: l.yub ? l.st || '' : '', rad: l.rad || null, ega: l.ega || null, xizmat: !!kzUrl(),
+      tg: l.tg || '', tt: l.tt || 0, shart: l.shart ? 1 : 0, sat: l.sat || 0, ul: l.ul ? 1 : 0 };          // tg — tasdiqlash boti (boʻsh: bot ulanmagan yoki hali bilinmaydi), tt — raqam tasdiqlangan vaqt
+  }
+  // egasi ogohlantirishni koʻrdi: uch kun shu paytdan sanaladi
+  function rzBoshla() {
+    const r = royxat(); if (!r.kerak || r.bosh) return r.bosh;
+    const t = hozir(); W.qoDB.upd((d) => { d.cfg = d.cfg || {}; if (!d.cfg.royxat) d.cfg.royxat = { bosh: t }; }, 'sozlama');
+    xabar('royxat'); return rzCfg().bosh || 0;
+  }
+  // shakl toʻldirildi. Qayta chaqirilsa (nom yoki telefon tuzatilsa), oʻsha yozuv yangilanadi
+  async function royxatOt(x) {
+    const nom = String((x && x.nom) || '').replace(/\s+/g, ' ').trim().slice(0, 60), tel = telToza(x && x.tel);
+    if (nom.length < 2) throw new Xato('nom', 'Doʻkon nomini yozing.');
+    if (!tel) throw new Xato('tel', 'Telefon raqamini toʻliq yozing. Masalan: +998 90 123 45 67.');
+    if (!royxat().bor && !(belgisi() && rzOl().ul && rzOl().q && haqDokon())) throw new Xato('yoq', 'Bu doʻkon pilot kodi bilan ulangan: roʻyxatdan oʻtish kerak emas.');          // roʻyxat orqali ulangan doʻkon nomi va raqamini tuzata oladi
+    let egasi = true; try { const X = W.__qoX ? W.__qoX() : null; egasi = !X || (X.owner() && !X.locked()); } catch (e) { egasi = true; }
+    if (!egasi) throw new Xato('huquq', 'Roʻyxatdan faqat doʻkon egasi oʻtadi.');          // shu qurilmada xodim nomidan ishlanayotgan boʻlsa
+    const t = hozir();
+    W.qoDB.upd((d) => { d.cfg = d.cfg || {}; const e = d.cfg.royxat || {}; d.cfg.royxat = { bosh: e.bosh || t, at: e.at || t }; }, 'sozlama');
+    if (!rzCfg().at) throw new Xato('huquq', 'Roʻyxatdan faqat doʻkon egasi oʻtadi.');
+    const l = rzOl();
+    rzYoz({ q: l.q || id(15), nom, tel, at: t, yub: 0, st: '', sat: 0, rad: null, tt: l.tel === tel ? l.tt || 0 : 0 }); RZ.keyin = 0; RZ.xato = 0; RZ.e = null;          // boshqa raqam yozilsa, Telegramdagi tasdiq bekor (skript ham shunday qiladi)
+    xabar('royxat');
+    // internet boʻlsa, javob shu yerda kutiladi (oyna natijani aytadi); boʻlmasa yoki choʻzilsa, keyin oʻzi yuboriladi
+    await Promise.race([rzYubor(1).catch(() => null), new Promise((r) => setTimeout(r, O.rzKut === undefined ? 12000 : O.rzKut))]);
+    return royxat();
+  }
+  /* roʻyxat maʼlumotini yuborish, tasdiq kutilayotgan boʻlsa holatini soʻrash. Tarmoqqa faqat ish boʻlganda chiqadi: yuborilmagan maʼlumot bor yoki holat «kutadi».
+     Xatoda 1, 3, 10, 30, 60 daqiqadan keyin, boshqa hollarda 6 soatda bir. qol = 1: odam bosdi (xato aytiladi) */
+  function rzYubor(qol) {
+    const l = rzOl(), k = rzCfg().bosh;
+    if (!l.q || !l.at || !kzUrl()) return Promise.resolve(null);
+    // pilotga ulangan doʻkon: holatni faqat odam oynani ochganda soʻraydi (bot ulandimi, raqam tasdiqlandimi). Tuzatilgan maʼlumotni faqat roʻyxat orqali ulangani (l.ul) yuboradi:
+    // pilot kodi bilan ulangan doʻkonning yuborilmagan eski yozuvi roʻyxatda ikkinchi doʻkon boʻlib qolmasin
+    if (belgisi() && (l.yub ? !qol : !l.ul)) return Promise.resolve(null);
+    if (RZ.band) return RZ.band;
+    const yangi = !l.yub;
+    if (!yangi && l.st !== 'kutadi' && !qol) return Promise.resolve(null);
+    if (!qol && (hozir() < RZ.keyin || !onlayn())) return Promise.resolve(null);
+    RZ.keyin = hozir() + 2 * DAQ;
+    RZ.band = (async () => {
+      try {
+        const r = await yangiD(kzUrl()).sora('royxat0', yangi ? { q: l.q, tur: PC ? 'pc' : 'tel', ver: W.QO_VERSION || O.ver || '', nom: l.nom, tel: l.tel } : { q: l.q });
+        RZ.xato = 0; RZ.e = null; RZ.keyin = hozir() + RZ_ORA;
+        if (rzCfg().bosh !== k || rzOl().at !== l.at) { RZ.keyin = 0; return null; }          // orada maʼlumot tuzatildi yoki boshqa doʻkon ochildi: keyingi urinish yangisini yuboradi
+        const eski = l.yub ? l.st : '', tg = TG_NOM.test(r.tg || '') ? r.tg : '', tt = +r.tt > 0 ? +r.tt : 0, shart = tg && r.shart ? 1 : 0;
+        rzYoz(Object.assign({ yub: l.yub || hozir(), st: String(r.st || ''), sat: hozir(), ega: r.ega || l.ega || null, rad: null, tg, tt, shart }, r.st === 'ulangan' ? { ul: 1 } : null));
+        if (eski !== r.st || tg !== (l.tg || '') || tt !== (l.tt || 0) || shart !== (l.shart ? 1 : 0)) xabar('royxat', { st: r.st, eski });
+        return r;
+      } catch (e) {
+        RZ.e = e; RZ.keyin = hozir() + (e.vaqtincha ? [1, 3, 10, 30, 60][Math.min(4, RZ.xato++)] * DAQ : RZ_ORA);
+        if ((e.kod === 'nom' || e.kod === 'tel') && rzCfg().bosh === k && rzOl().at === l.at) { rzYoz({ rad: { kod: e.kod, matn: e.message } }); xabar('royxat'); }
+        if (qol) throw e.kod === 'amal' ? new Xato('amal', 'Roʻyxat xizmati hali tayyor emas. Maʼlumotingiz saqlandi, dastur keyinroq oʻzi yuboradi.') : e;
+        return null;
+      }
+    })().finally(() => { RZ.band = null; });
+    return RZ.band;
+  }
+  /* zaxira nusxani yoqish: roʻyxatdagi doʻkonning kaliti olinadi. Keyin ulanHa() — pilot kodi bilan ulangandagi yoʻlning oʻzi (rozilik, tiklash kodi, birinchi nusxa).
+     Hali hech narsa oʻzgarmaydi: {nom, tel} qaytadi, odam davom etsa ulanHa() */
+  async function rzUlan() {
+    let l = rzOl();
+    if (!l.q || !l.at) throw new Xato('yoq', 'Avval roʻyxatdan oʻting.');
+    if (!l.yub) { await rzYubor(1); l = rzOl(); if (!l.yub) throw new Xato('tarmoq', 'Maʼlumotingiz hali yuborilmadi. Internetni tekshirib, qayta urinib koʻring.'); }
+    const url = kzUrl();
+    try {
+      const r = await yangiD(url).sora('royxat0', { q: l.q, ulan: 1, qur: qur() });
+      V = { url, r, rz: 1 };
+      return { nom: r.nom, ega: r.ega, tel: r.tel, nusxa: r.holat && r.holat.nus ? r.holat.nus.at : 0 };
+    } catch (e) {
+      const st = { kutadi: 'kutadi', toxtatilgan: 'toxtagan', yoq: 'yoq' }[e.kod];
+      if (st && rzOl().st !== st) { rzYoz({ st, sat: hozir() }); xabar('royxat'); }
+      if (e.kod === 'tasdiq' && (!rzOl().shart || rzOl().tt)) { rzYoz({ shart: 1, tt: 0 }); xabar('royxat'); }          // skript tasdiqni talab qilyapti: bot nomini oyna holat soʻrab oladi
+      throw e;
+    }
+  }
+  /* Telefon raqamini Telegramda tasdiqlash. Skript bir martalik kod beradi, bot shu kod bilan ochiladi: https://t.me/<bot>?start=<til>_<kod>.
+     Qaytadi: {havola, bot, muddat (soniya)} yoki {tt} — raqam allaqachon tasdiqlangan. Skript eski (5-versiya) yoki bot ulanmagan boʻlsa — «tgyoq» xatosi */
+  const TG_NOM = /^[A-Za-z][A-Za-z0-9_]{3,39}$/;
+  async function rzTg(til) {
+    let l = rzOl();
+    if (!l.q || !l.at) throw new Xato('yoq', 'Avval roʻyxatdan oʻting.');
+    if (!l.yub) { await rzYubor(1); l = rzOl(); if (!l.yub) throw new Xato('tarmoq', 'Maʼlumotingiz hali yuborilmadi. Internetni tekshirib, qayta urinib koʻring.'); }
+    const k = rzCfg().bosh, r = await yangiD(kzUrl()).sora('royxat0', { q: l.q, tg: 1, til: til === 'ru' || til === 'en' ? til : 'uz' });
+    if (rzCfg().bosh !== k || rzOl().at !== l.at) throw new Xato('ozgardi', 'Roʻyxatdagi maʼlumot oʻzgardi. Qayta urinib koʻring.');
+    if (r.st === 'yoq') { rzYoz({ st: 'yoq', sat: hozir() }); xabar('royxat'); throw new Xato('yoq', 'Roʻyxatdagi yozuvingiz topilmadi. Maʼlumotni qayta yuboring.'); }
+    if (+r.tt > 0) { rzYoz({ tt: +r.tt, tg: TG_NOM.test(r.bot || '') ? r.bot : l.tg || '' }); xabar('royxat', { tt: +r.tt }); return { tt: +r.tt }; }
+    if (!TG_NOM.test(r.bot || '') || !/^[A-Za-z0-9_-]{1,64}$/.test(r.kod || '')) throw new Xato('tgyoq', 'Telegram orqali tasdiqlash hozircha yoqilmagan.');
+    if (r.bot !== l.tg) rzYoz({ tg: r.bot });
+    return { bot: r.bot, havola: 'https://t.me/' + r.bot + '?start=' + r.kod, muddat: +r.muddat > 0 ? +r.muddat : 1800 };
+  }
+  /* tasdiq keldimi. toliq = 0 — yengil soʻrov (skript faqat keshga qaraydi; oyna har bir necha soniyada soʻraydi), toliq = 1 — holatning oʻzi (bot nomi va shart ham yangilanadi).
+     Qaytadi: tasdiqlangan vaqt yoki 0 */
+  async function rzTgHolat(toliq) {
+    const l = rzOl(), k = rzCfg().bosh;
+    if (!l.q || !l.at) return 0;
+    if (toliq || !l.yub) { await rzYubor(1); return rzCfg().bosh === k ? rzOl().tt || 0 : 0; }
+    if (l.tt) return l.tt;
+    const r = await yangiD(kzUrl()).sora('royxat0', { q: l.q, tg: 2 });
+    if (rzCfg().bosh !== k || rzOl().at !== l.at) return 0;
+    if (+r.tt > 0) { rzYoz({ tt: +r.tt }); xabar('royxat', { tt: +r.tt }); }
+    return rzOl().tt || 0;
+  }
+
   function yangilanish() {
-    const y = (javobi().yangi || {})[PC ? 'pc' : 'tel'];
+    const kz = !faol(), y = kz ? (kzBor() && !b.tik ? KZ.y : null) : (javobi().yangi || {})[PC ? 'pc' : 'tel'];
     if (ygBand) return ygBand;
     const yoqdir = PC ? !HB : !(J && J.yangiKerak);
     if (!y || yoqdir) { if (yg.st && yg.st !== 'tayyor') { yg.st = ''; xabar('yangi'); } return Promise.resolve(null); }
-    const e0 = { ver: y.ver, sha: y.sha, imzo: y.imzo, qayt: y.qayt ? 1 : 0 };
+    const e0 = { ver: y.ver, sha: y.sha, imzo: y.imzo, qayt: y.qayt ? 1 : 0 }, DY = kz ? yangiD(kzUrl()) : D;
+    if (kz && PC) { e0.kodsiz = 1; e0.url = kzUrl(); }          // paketni asosiy jarayon oladi: unga kalitsiz yoʻl va manzil aytiladi
     ygBand = (async () => {
       let k;
       try {
@@ -4007,7 +4337,7 @@ const QOBulutYasa = function (W, O) {
           k = String(J.yangiKerak(JSON.stringify(e0)) || '');
           if (k === 'ol') {
             Object.assign(yg, { st: 'yuklanmoqda', ver: y.ver, izoh: y.izoh || '', foiz: 0 }); xabar('yangi');
-            let s = ''; for (let n = 1, jami = 1; n <= jami; n++) { const r = await D.qayta(() => D.sora('paket', { tur: 'tel', ver: y.ver, n }, { muddat: 300000 }), 3); jami = r.jami; s += r.data; yg.foiz = Math.round(100 * n / jami); xabar('yangi'); }
+            let s = ''; for (let n = 1, jami = 1; n <= jami; n++) { const r = await DY.qayta(() => DY.sora(kz ? 'paket0' : 'paket', { tur: 'tel', ver: y.ver, n }, { muddat: 300000 }), 3); jami = r.jami; s += r.data; yg.foiz = Math.round(100 * n / jami); xabar('yangi'); }
             const x = String(J.yangiOrnat(JSON.stringify(e0), s) || ''), m = /^ornatuvchi\|([\s\S]*)$/.exec(x); if (x) throw new Xato(m ? 'ornatuvchi' : 'paket', m ? m[1] : x); k = 'tayyor';
           }
         }
@@ -4025,8 +4355,9 @@ const QOBulutYasa = function (W, O) {
     if (yg.st === 'tayyor') return v + '. Yangi versiya ' + yg.ver + ' tayyor, dastur keyingi safar ochilganda oʻzi oʻrnatiladi.';
     if (yg.st === 'xato') return v + '. Yangi versiya ' + yg.ver + ' olinmadi: ' + yg.matn;
     if (yoq) return v + '. Yangi versiya oʻrnatuvchi fayl bilan keladi va shu ilova ustidan oʻrnatiladi.';
-    if (!faol()) return v + '. Yangilanish pilotga ulangan ilovaga internet orqali oʻzi keladi.';
-    return v + '. Yangilanish internet orqali oʻzi keladi' + (hol.at ? ', oxirgi tekshiruv ' + (Q && Q.oyna ? Q.oyna.vaqt(hol.at) : QD.kun(hol.at)) : '') + '.';
+    const f = faol(), at = f ? hol.at : KZ.at;
+    if (!f && !kzBor()) return v + '. Yangilanish pilotga ulangan ilovaga internet orqali oʻzi keladi.';
+    return v + '. Yangilanish internet orqali oʻzi keladi' + (at ? ', oxirgi tekshiruv ' + (Q && Q.oyna ? Q.oyna.vaqt(at) : QD.kun(at)) : '') + '.';
   }
   // yangi versiya chizildi va maʼlumotni oʻqidi (1), 15 soniya ishlab turdi (2). Buni aytmasa, dastur oldingi versiyaga oʻzi qaytadi
   function tasdiq(q) { const d = hujjat(); if (!d || !d.br || (W.document && !W.document.body.innerText.trim())) return false; if (HB) host('tasdiq', { q }).catch(() => {}); else if (J && J.yangiOk) J.yangiOk(q); return true; }
@@ -4044,10 +4375,11 @@ const QOBulutYasa = function (W, O) {
 
   function holat() {
     const f = faol(), r = javobi(), z = roz();
-    return { ulangan: !!f, asos: !!(f && f.rol === 'asos'), sozlangan: !!b.d, meniki: meniki(), kochgan: meniki() && kochgan(), koch: meniki() && b.koch ? b.koch : null, d: f ? f.d : '', nom: f && f.rol === 'asos' ? b.nom : r.nom || '', egaIsm: b.ega || '', tel: b.tel || '', at: hol.at || 0, kod: b.kod ? { bor: 1, yozildi: !!b.kod.yozildi, yub: !!b.kod.yub, zax: !!b.kod.zax } : null, roz: z.v ? { h: !!z.h, k: !!z.k, at: z.at, kp: !!z.kp } : null, nusxa: nz, navbat: nav.length, bekor: ish.sabab === 'kalit' || !!(nz && nz.xato && nz.xato.kod === 'kalit'), yordamBor: manzillar().length > 0, tik: b.tik || null, yordam: r.ega || (hol.r && hol.r.ega) || null, toxtagan: !!r.toxtagan, sabab: ish.sabab || '', yangi: Object.assign({}, yg, { matn2: yangiMatn() }), bnom: b.nom || '', ulanganda: b.at || 0, ochilgan: (f && f.rol === 'asos' && r.ochilgan) || [], skript: !!(W.QO_DRIVE || b.url), tiklashBor: !!(HB || (W.qoDisk && W.qoDisk.keys)) };
+    return { ulangan: !!f, asos: !!(f && f.rol === 'asos'), sozlangan: !!b.d, meniki: meniki(), kochgan: meniki() && kochgan(), koch: meniki() && b.koch ? b.koch : null, d: f ? f.d : '', nom: f && f.rol === 'asos' ? b.nom : r.nom || '', egaIsm: b.ega || '', tel: b.tel || '', at: hol.at || 0, kod: b.kod ? { bor: 1, yozildi: !!b.kod.yozildi, yub: !!b.kod.yub, zax: !!b.kod.zax } : null, roz: z.v ? { h: !!z.h, k: !!z.k, at: z.at, kp: !!z.kp } : null, nusxa: nz, navbat: nav.length, bekor: ish.sabab === 'kalit' || !!(nz && nz.xato && nz.xato.kod === 'kalit'), yordamBor: manzillar().length > 0, tik: b.tik || null, yordam: r.ega || (hol.r && hol.r.ega) || null, toxtagan: !!r.toxtagan, sabab: ish.sabab || '', yangi: Object.assign({}, yg, { matn2: yangiMatn(), kodsiz: !f && kzBor() && !b.tik ? 1 : 0, kat: KZ.at }), bnom: b.nom || '', ulanganda: b.at || 0, ochilgan: (f && f.rol === 'asos' && r.ochilgan) || [], skript: !!(W.QO_DRIVE || b.url), tiklashBor: !!(HB || (W.qoDisk && W.qoDisk.keys)) };
   }
   function boshla() {
     ulagich();
+    if (uyda()) { nz = null; uyOl(); }
     if (Z) Z.boshla();
     if (qs) { if (!qs.kirdi && !qs.t && Q.ulangan()) { qs = null; qsH = null; io.del(K.Q); } else { if (!Q.ulangan()) Q.drive.ulan({ d: qs.d, h: qs.h, q: qid(), pub: qs.pub, manzil: qs.manzil, nom: qs.nom }); qsAylan(); } }
     taymer(tekshir, DAQ);
@@ -4058,14 +4390,14 @@ const QOBulutYasa = function (W, O) {
   }
   return {
     v: 1, Xato, on: (f) => { tingla.add(f); return () => tingla.delete(f); }, holat, boshla, tekshir, ulan, ulanHa, ulanAsos, qoshilKod, qoshilKoch, qoshilOz, qoshilBoshla, qoshilBekor, qoshilHolat, qoshilKorildi, belgila, uz, rozilik, roz, kodYarat, kodYozildi, kodKor: () => (b.kod ? b.kod.kod : ''), kodTekshir: (s) => QN.tekshir(s), kodHarflar: (s) => QN.harflar(s), nusxaOl, tiklaKor, tikla, tiklashTugadi, asosiyQil,
-    holatSora: () => { ish.holat = 0; ish.xato = 0; return holatSora().then((r) => { ish.sabab = ''; ish.holat = hozir() + HOLAT_ORA; return r; }, (e) => { if (e.kod === 'kalit') { ish.sabab = e.kod; xabar('kalit'); } throw e; }); }, murojaat, taklif, navbat: uyg, xatlar, qaytaYubor, xatOchir, rasm, katalog, yumush, pin, yangilanish, yangiQolla, xabarlar, oqildi, xatoYoz, surat: () => (HB ? host('surat') : Promise.resolve('')),
+    holatSora: () => { ish.holat = 0; ish.xato = 0; return holatSora().then((r) => { ish.sabab = ''; ish.holat = hozir() + HOLAT_ORA; return r; }, (e) => { if (e.kod === 'kalit') { ish.sabab = e.kod; xabar('kalit'); } throw e; }); }, murojaat, taklif, navbat: uyg, xatlar, qaytaYubor, xatOchir, rasm, katalog, yumush, pin, yangilanish, yangiQolla, kodsizTekshir: () => kodsiz(1), royxat, royxatBoshla: rzBoshla, royxatOt, royxatYubor: () => rzYubor(1), royxatUlan: rzUlan, royxatTg: rzTg, royxatTgHolat: rzTgHolat, telToza, xabarlar, oqildi, xatoYoz, surat: () => (HB ? host('surat') : Promise.resolve('')),
     pochta, hubdan,
-    _: { b: () => b, h: () => h, hol: () => hol, hs: () => hs, nav: () => nav, D, Z, faol, lsOl, hubdan, tozaMatn, jurnal }
+    _: { b: () => b, h: () => h, hol: () => hol, hs: () => hs, nav: () => nav, D, Z, faol, lsOl, hubdan, tozaMatn, jurnal, KZ, kodsiz, kzOl, RZ, rzOl, rzYubor }
   };
 };
 /*qo-bulut:end*/
 
-window.QOBulut = QOBulutYasa(window, { ver: "1.3.2" });
+window.QOBulut = QOBulutYasa(window, { ver: "1.3.8" });
 })();
 if (!window.QOScan) {
 /* Ichida jsQR 1.4.0 — https://github.com/cozmo/jsQR, Apache License 2.0 (Copyright Cosmo Wolfe) */
@@ -5754,7 +6086,7 @@ const QOV = (function () {
     return { say: say, peek: peek, reset: () => { tail = bit = null; } };
   }
 
-  return { session: session, build: build, fold: fold, key: key, sim: sim, numTok: numTok, groupings: groupings, newState: newState, apply: apply, undo: undo, UN: UN, ism: (w) => !!NAMES[nameKey(fold(w))] };
+  return { session: session, build: build, fold: fold, key: key, sim: sim, numTok: numTok, groupings: groupings, newState: newState, apply: apply, undo: undo, UN: UN, SYN: SYN, ADJ: ADJ, ism: (w) => !!NAMES[nameKey(fold(w))] };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = QOV;
 /*qo-ovoz:end*/
@@ -5763,12 +6095,13 @@ window.QOV = QOV;
 })();
 /*qo-hisob:begin v1 — kirish, «Qurilmalar» va ulanish oynalari (PC va mobil bir xil). window.QSync ustida ishlaydi, sahifa uslubiga tegmaydi (Shadow DOM).
   QSync.open('bosh'|'kirish'|'qurilmalar'|'skaner'|'ulash'|'kod') — oynani ochadi; QSync.och(matn) — skanerlangan QR yoki havola bilan ochadi.
-  Kompyuterda serverni ilovaning oʻzi yuritadi: window.qoHost.server {yoq(), egasi({ism, qur}), holat()}.*/
+  Doʻkon serverini ilovaning oʻzi yuritadi: kompyuterda window.qoHost.server, telefon va planshetda window.qoUy.server (qo-uy.js) {yoq(), egasi({ism, qur}), holat()}.*/
 (function (W) {
   'use strict';
   const D = W.document, Q = W.QSync;
   if (!D || !Q || Q.open) return;
-  const PC = !!W.qoHost, HS = W.qoHost && W.qoHost.server;
+  const PC = !!W.qoHost, HT = !PC && W.qoUy ? W.qoUy.server : null, HS = (PC && W.qoHost.server) || HT;          // HT — server shu telefon yoki planshetning oʻzida
+  const plan = () => Q.qurilma().tur === 'planshet';
   const e = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const I = {
     x: 'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z', orqa: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z', ong: 'M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
@@ -5797,13 +6130,13 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(-
 .i{width:48px;height:48px;flex:none;border-radius:14px;display:flex;align-items:center;justify-content:center;color:var(--soft)}
 .p{min-height:52px;padding:0 20px;border-radius:15px;background:var(--pri);color:var(--priF);font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:9px;text-align:center}
 .p.q{background:var(--priT);color:var(--priI)}.p.y{background:var(--badT);color:var(--bad)}.p.k{min-height:44px;font-size:14px;padding:0 14px;border-radius:12px}
-.o{display:flex;align-items:center;gap:14px;width:100%;min-height:72px;padding:13px 14px;border-radius:18px;background:var(--card);border:1.5px solid var(--line)}.o.a{border-color:var(--pri)}
+.o{display:flex;align-items:center;gap:14px;width:100%;min-height:72px;padding:13px 14px;border-radius:18px;background:var(--card);border:1.5px solid var(--line)}.o.a{border-color:var(--pri)}.m>.o,.m>.k,.m>.st{flex-shrink:0}
 .o .g{width:44px;height:44px;flex:none;border-radius:13px;background:var(--priT);color:var(--priI);display:flex;align-items:center;justify-content:center}.o b{display:block;font-size:16px;line-height:21px;font-weight:700}.o span.t{flex:1;min-width:0}.o small{display:block;margin-top:2px;font-size:13px;line-height:18px;color:var(--soft)}
 .c{background:var(--card);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:10px;border:1px solid var(--line)}
 .st{display:flex;gap:12px;align-items:center;padding:14px 16px;border-radius:18px}.st>svg{flex:none}.st b{display:block;font-size:16px;line-height:21px}.st span{font-size:13.5px;line-height:19px}.st.ok{background:var(--okT);color:var(--ok)}.st.wr{background:var(--wrT);color:var(--wr)}.st.bad{background:var(--badT);color:var(--bad)}.st.in{background:var(--priT);color:var(--priI)}
 h3{font-size:14px;line-height:19px;font-weight:700;color:var(--soft);margin-top:6px}p{color:var(--soft)}p.x{font-size:13.5px;line-height:19px;color:var(--mut)}
 .d{display:flex;align-items:center;gap:12px;min-height:56px}.d+.d{border-top:1px solid var(--line);padding-top:10px}.d>svg{flex:none;color:var(--mut)}.d div{flex:1;min-width:0}.d b{display:block;font-size:15px;line-height:20px;font-weight:700;overflow-wrap:anywhere}.d small{font-size:13px;line-height:18px;color:var(--mut)}
-label.f{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600;color:var(--soft)}input[type=text],input[type=tel],input[type=email],input[type=password]{width:100%;height:54px;border:1.5px solid var(--line);border-radius:14px;padding:0 16px;font:600 18px/24px Inter,system-ui,sans-serif;background:var(--card);color:var(--ink)}select,textarea{width:100%;height:54px;border:1.5px solid var(--line);border-radius:14px;padding:0 14px;font:600 16px/22px Inter,system-ui,sans-serif;background:var(--card);color:var(--ink)}textarea{height:auto;min-height:120px;padding:12px 14px;resize:vertical;font-weight:500}select:focus-visible,textarea:focus-visible{outline:3px solid var(--pri);outline-offset:2px}input.kod{text-align:center;letter-spacing:9px;font-size:26px;font-weight:800;height:62px}
+label.f{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600;color:var(--soft)}input[type=text],input[type=tel],input[type=email],input[type=password]{width:100%;height:54px;border:1.5px solid var(--line);border-radius:14px;padding:0 16px;font:600 18px/24px Inter,system-ui,sans-serif;background:var(--card);color:var(--ink)}select,textarea{width:100%;height:54px;border:1.5px solid var(--line);border-radius:14px;padding:0 14px;font:600 16px/22px Inter,system-ui,sans-serif;background:var(--card);color:var(--ink)}label.f select{appearance:none;-webkit-appearance:none;padding-right:42px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27%237A8699%27%3E%3Cpath d=%27M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z%27/%3E%3C/svg%3E") right 12px center/24px no-repeat}textarea{height:auto;min-height:120px;padding:12px 14px;resize:vertical;font-weight:500}select:focus-visible,textarea:focus-visible{outline:3px solid var(--pri);outline-offset:2px}input.kod{text-align:center;letter-spacing:9px;font-size:26px;font-weight:800;height:62px}
 .e{padding:11px 14px;border-radius:13px;background:var(--badT);color:var(--bad);font-weight:600;font-size:14px;line-height:19px}
 .qr{align-self:center;background:rgb(255,255,255);padding:14px;border-radius:20px;border:1px solid var(--line);line-height:0}.qr svg{width:min(250px,60vw);height:auto}
 ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;gap:10px;flex-wrap:wrap}.v>*{flex:1 1 150px}.w{display:flex;align-items:center;justify-content:center;gap:10px;min-height:110px;color:var(--soft)}
@@ -5826,7 +6159,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   function rangi() { root.querySelector('.r').className = 'r' + (PC ? ' pc' : '') + (tun() ? ' n' : ''); }
 
   // ------------------------------------------------------------ oyna
-  function och(nom, x, o) { mount(); if (!V) { clearTimeout(tT); el('z').innerHTML = ''; } if (!V) { prevF = D.activeElement; prevB = W.qoBack; W.qoBack = orqa; D.addEventListener('keydown', tugma, true); } if (V && !(o && o.almash)) tarix.push(V); if (nom === 'tayyor') tarix = []; V = { n: nom, x: x || {}, u: !!(W.QOScan && W.QOScan.ochiq && W.QOScan.ochiq()) }; xato = ''; band = ''; toxtat(); chiz(true); if (EF[nom]) EF[nom](V.x); }
+  let TQ = null;          // toʻsiq: (nom, x) → true boʻlsa oyna ochilmaydi, sababini toʻsiqning oʻzi aytadi (qo-bulut-oyna.js: roʻyxatdan oʻtmagan doʻkon)
+  function och(nom, x, o) { if (TQ && TQ(nom, x) === true) return; mount(); if (!V) { clearTimeout(tT); el('z').innerHTML = ''; } if (!V) { prevF = D.activeElement; prevB = W.qoBack; W.qoBack = orqa; D.addEventListener('keydown', tugma, true); } if (V && !(o && o.almash)) tarix.push(V); if (nom === 'tayyor') tarix = []; V = { n: nom, x: x || {}, u: !!(W.QOScan && W.QOScan.ochiq && W.QOScan.ochiq()) }; xato = ''; band = ''; toxtat(); chiz(true); if (EF[nom]) EF[nom](V.x); }
   function toxtat() { if (ab) { ab.abort(); ab = null; } clearInterval(sanaT); }
   function yop() { if (!V) return; const n0 = V.n, x0 = V.x; toxtat(); V = null; tarix = []; el('o').innerHTML = ''; D.removeEventListener('keydown', tugma, true); if (W.qoBack === orqa) W.qoBack = prevB; try { if (prevF && prevF.focus) prevF.focus(); } catch (x) { /* yoʻq */ } chip(); if (UZ[n0]) UZ[n0](x0); if (Q.qaytar && Q.qaytar()) toast('Ulanish oxiriga yetmadi, oldingi doʻkoningiz joyida'); try { W.dispatchEvent(new W.CustomEvent('qo-sinx', { detail: { t: 'yopildi', oyna: n0 } })); } catch (x) { /* yoʻq */ } }
   function orqa() { if (!V) return false; if (V.n === 'chiqdi') { yop(); return true; } if (V.q && !tarix.length) return false; const t = tarix.pop(); if (!t) { yop(); return true; } toxtat(); V = t; xato = ''; band = ''; chiz(true); if (EF[V.n]) EF[V.n](V.x); return true; }
@@ -5837,9 +6171,12 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     const k = KOR[V.n](V.x), a = root.activeElement, nom = a && a.name, sur = el('o').querySelector('.m'), top = sur ? sur.scrollTop : 0;
     V.q = k.qulf ? 1 : 0; V.k = k.keng ? 1 : 0;          // qulf: yopilmaydigan oyna (birinchi ochilish), keng: katalog kabi katta oyna
     el('o').innerHTML = '<div class="b' + (V.u ? ' u' : '') + (k.toliq ? ' tq' : '') + (k.keng ? ' kgb' : '') + '"><div class="s' + (k.keng ? ' kg' : '') + '" role="dialog" aria-modal="true" tabindex="-1" aria-label="' + e(k.t) + '">' + (k.tepa || '') + '<div class="h' + (tarix.length ? ' bk' : '') + '">' + (tarix.length ? '<button type="button" class="i" data-a="orqa" aria-label="Orqaga">' + ic('orqa') + '</button>' : '') + '<h2>' + e(k.t) + '</h2>' + (k.qulf ? '' : '<button type="button" class="i" data-a="yop" aria-label="Yopish">' + ic('x') + '</button>') + '</div>' + (k.ust || '') + '<div class="m">' + k.h + (xato ? '<div class="e" role="alert">' + e(xato) + '</div>' : '') + '</div>' + (k.past ? '<div class="pq">' + k.past + '</div>' : '') + '</div></div>';
+    if (W.QOTil) W.QOTil.hozir(el('o'));          // aylantirilgan joyi va oʻlchamlar tarjima qilingan matn boʻyicha tiklanadi
     if (k.keyin) k.keyin(el('o').querySelector('.s'));
     const s = el('o').querySelector('.s'), m = el('o').querySelector('.m');
     if (yangi) { const i = s.querySelector('input:not([data-f0]):not([type=file])'); (i || s).focus({ preventScroll: true }); } else { m.scrollTop = top; if (nom) { const i = s.querySelector('[name="' + nom + '"]'); if (i) { i.focus({ preventScroll: true }); if (i.setSelectionRange && !/^(email|file|checkbox|radio|number|date)$/.test(i.type)) i.setSelectionRange(i.value.length, i.value.length); } } }
+    // xato yozuvi oynaning oxirida turadi: uzun shaklda (kichik ekranda) u koʻrinmay qolmasin
+    if (xato) { const er = m.querySelector('.e'); if (er && er.getBoundingClientRect) { const a = er.getBoundingClientRect(), c = m.getBoundingClientRect(); if (a.bottom > c.bottom + 1) m.scrollTop += Math.ceil(a.bottom - c.bottom) + 8; else if (a.top < c.top) m.scrollTop -= Math.ceil(c.top - a.top) + 8; } }
   }
   function kirit(x) { if (!V || !x.target.name) return; V.x[x.target.name] = x.target.value; if (x.target.name === 'kod' && String(x.target.value).replace(/\D/g, '').length === 6 && !band) { const b = root.querySelector('[data-ok]'); if (b) amal(b.getAttribute('data-ok')); } if (KI[V.n]) KI[V.n](V.x, x.target.name, x.target); }
   function bos(x) { const b = x.target.closest('[data-a]'); if (b && !b.disabled) { x.preventDefault(); amal(b.getAttribute('data-a'), b.getAttribute('data-v') || ''); return; } if (x.target.classList && x.target.classList.contains('b') && V && !V.q && !V.k && !['ulash', 'qr', 'kutish', 'kod2', 'itov', 'ichek', 'ison', 'isup', 'imtah', 'imtol', 'ibsab'].includes(V.n)) yop(); }
@@ -5863,8 +6200,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   // ------------------------------------------------------------ qisqa xabar va «internet yoʻq» belgisi
   function toast(t, tg, f, ms) { mount(); rangi(); clearTimeout(tT); const z = el('z'); z.innerHTML = '<div class="z' + (V ? ' u' : '') + '"><span>' + e(t) + '</span>' + (tg ? '<button type="button">' + e(tg) + '</button>' : '') + '</div>'; z.firstChild.onclick = () => { z.innerHTML = ''; }; if (tg) z.querySelector('button').onclick = (x) => { x.stopPropagation(); z.innerHTML = ''; f(); }; tT = setTimeout(() => { z.innerHTML = ''; }, ms || 6000); }
   let chipT = 0;
-  // yoʻl (Wi-Fi yoki Drive) yozuvi miltillamasin: yangi holat 3 soniyadan uzoq tursagina koʻrsatiladi. '' | 'lan' | 'drive' | 'uyqu' (asosiy kompyuter oʻchiq)
-  const UYQU = ['Asosiy kompyuter hozir oʻchiq yoki internetsiz', 'Ishlaringiz saqlanyapti, u yoqilganda yuboriladi'];
+  // yoʻl (Wi-Fi yoki Drive) yozuvi miltillamasin: yangi holat 3 soniyadan uzoq tursagina koʻrsatiladi. '' | 'lan' | 'drive' | 'uyqu' (asosiy qurilma oʻchiq)
+  const UYQU = () => [Q.holat().hubTel ? 'Asosiy qurilma hozir oʻchiq yoki internetsiz' : 'Asosiy kompyuter hozir oʻchiq yoki internetsiz', 'Ishlaringiz saqlanyapti, u yoqilganda yuboriladi'];
   const driveMatn = (h) => 'Drive orqali ulangan' + (h.tez ? ', oʻzgarish ' + Math.max(1, Math.round(h.tez / 1000)) + ' soniyada yetadi' : '');
   let yk = '', ykYangi = '', ykT = 0, ykXabar = '', ykXT = 0;
   function yolKor(h) {
@@ -5887,7 +6224,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     const h = Q.holat(), l = el('l'), y = yolKor(h);
     clearTimeout(chipT);
     const uzun = (ik, matn) => { rangi(); l.innerHTML = '<button type="button" class="l" data-a="holat" title="Qurilmalar va sinxron" style="white-space:normal;width:max-content;max-width:calc(100vw - 24px);text-align:left">' + ic(ik, 17) + e(matn) + '</button>'; };
-    if (h.dokon && !V && !h.qayta && y === 'uyqu') { uzun('uz', UYQU.join('. ')); return; }
+    if (h.dokon && !V && !h.qayta && y === 'uyqu') { uzun('uz', UYQU().join('. ')); return; }
     if (h.dokon && !V && ykXabar && h.aloqa === 'ulandi') { uzun('ok', ykXabar); return; }
     if (!h.dokon || V || h.aloqa === 'ulandi' || h.aloqa === 'kutish') { l.innerHTML = ''; return; }
     if (h.aloqa === 'ulanmoqda') return;
@@ -5903,7 +6240,10 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
         let s = '<p>Telefon, planshet va kompyuter bitta doʻkon maʼlumoti bilan ishlaydi. Aloqa uzilsa ham savdo davom etadi, keyin hammasi oʻzi birlashadi.</p>';
         if (h.kirgan) s += '<div class="st in">' + ic('odam') + '<div><b>' + e((h.hisob && h.hisob.ism) || 'Profil') + '</b><span>Profilga kirgansiz. Endi doʻkonni tanlang.</span></div></div>' + btn('dokonlar', 'Doʻkonni tanlash');
         if (PC && HS) s += kart('mahalliy', 'pc', 'Shu kompyuter asosiy boʻlsin', 'Internet va toʻlov kerak emas. Shu Wi-Fi tarmogʻidagi telefonlar unga ulanadi.', { c: 'a' });
-        s += PC ? kart(HS && HS.topish ? 'topish' : 'skaner', 'qr', 'Boshqa kompyuterdagi doʻkonga ulanish', HS && HS.topish ? 'Shu tarmoqdagi asosiy kompyuter oʻzi topiladi, telefoningiz bilan ruxsat berasiz.' : 'Kamera bilan QR kodni oʻqiting yoki havolani qoʻying.') : kart('skaner', 'qr', 'QR kodni skanerlash', 'Kompyuterda yoki boshqa telefonda: Qurilmalar, keyin «Yangi qurilma ulash».', { c: 'a' });
+        // telefonda doʻkon ochilgan boʻlsa, birinchi taklif uni asosiy qilish; boʻsh telefon koʻproq boshqa doʻkonga ulanadi
+        const uyga = HT && egasi(), bor = uyga && !!W.qoDB && (W.qoDB.list().length > 0 || !!(W.qoDB.load().dk || {}).at);
+        if (uyga) s += kart('uyshart', plan() ? 'plan' : 'tel', plan() ? 'Shu planshet asosiy boʻlsin' : 'Shu telefon asosiy boʻlsin', 'Kompyuter va internet kerak emas. Boshqa telefonlar Wi-Fi orqali shu qurilmaga ulanadi.', { c: bor ? 'a' : '' });
+        s += PC ? kart(HS && HS.topish ? 'topish' : 'skaner', 'qr', 'Boshqa qurilmadagi doʻkonga ulanish', HS && HS.topish ? 'Shu tarmoqdagi asosiy kompyuter yoki telefon oʻzi topiladi, telefoningiz bilan ruxsat berasiz.' : 'Kamera bilan QR kodni oʻqiting yoki havolani qoʻying.') : kart('skaner', 'qr', 'QR kodni skanerlash', 'Kompyuterda yoki boshqa telefonda: Qurilmalar, keyin «Yangi qurilma ulash».', { c: bor ? '' : 'a' });
         if (!W.QO_HAQ || W.QO_SERVER || (h.server && h.server.rejim !== 'mahalliy')) s += kart('kirish', 'bulut', 'Telefon raqami bilan kirish', 'Internetdagi server orqali: uydan va boshqa filialdan ham ishlaydi.');
         if (!PC && (h.server || W.QO_SERVER)) s += kart('kodkir', 'raqam', 'Taklif kodi bor', 'Egasi aytgan 6 ta raqam.');
         if (h.boshqa.length) s += '<h3>Shu qurilmadagi boshqa doʻkonlar</h3>' + h.boshqa.map((d) => kart('otish', 'uy', d.nom || 'Doʻkon', d.navbat ? d.navbat + ' ta ish yuborilmagan' : '', { v: d.id })).join('');
@@ -5911,12 +6251,13 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
         return { t: 'Qurilmalarni ulash', h: s };
       }
       const yl = yolKor(h);
-      const L = h.olinmoqda ? ['in', 'sinx', 'Doʻkon maʼlumoti olinmoqda', 'Bir oz kuting.'] : !h.qayta && yl === 'uyqu' ? ['wr', 'uz', UYQU[0], UYQU[1] + '.' + (h.navbat ? ' ' + h.navbat + ' ta ish navbatda.' : '')] : h.qayta ? ['bad', 'ogoh', 'Qayta kirish kerak', h.qayta + ' Maʼlumotingiz va ' + (h.navbat ? h.navbat + ' ta yuborilmagan ish ' : '') + 'shu qurilmada turibdi.'] : h.aloqa === 'uzildi' ? ['wr', 'uz', 'Aloqa yoʻq, ishlayvering', (h.navbat ? h.navbat + ' ta ish shu qurilmada saqlab turibdi, aloqa tiklanganda oʻzi ketadi.' : 'Yangi ishlar saqlanadi va keyin oʻzi ketadi.')] : h.navbat ? ['in', 'sinx', 'Yuborilmoqda', h.navbat + ' ta ish qoldi.'] : ['ok', 'ok', yl === 'drive' ? driveMatn(h) : yl === 'lan' ? 'Wi-Fi orqali ulangan' : 'Hamma qurilma bir xil', h.at ? 'Oxirgi tekshiruv ' + vaqt(h.at) + '.' : 'Ulanmoqda.'];
+      const L = h.olinmoqda ? ['in', 'sinx', 'Doʻkon maʼlumoti olinmoqda', 'Bir oz kuting.'] : !h.qayta && yl === 'uyqu' ? ['wr', 'uz', UYQU()[0], UYQU()[1] + '.' + (h.navbat ? ' ' + h.navbat + ' ta ish navbatda.' : '')] : h.qayta ? ['bad', 'ogoh', 'Qayta kirish kerak', h.qayta + ' Maʼlumotingiz ' + (h.navbat ? 'va ' + h.navbat + ' ta yuborilmagan ish ' : '') + 'shu qurilmada turibdi.'] : h.aloqa === 'uzildi' ? ['wr', 'uz', 'Aloqa yoʻq, ishlayvering', (h.navbat ? h.navbat + ' ta ish shu qurilmada saqlab turibdi, aloqa tiklanganda oʻzi ketadi.' : 'Yangi ishlar saqlanadi va keyin oʻzi ketadi.')] : h.navbat ? ['in', 'sinx', 'Yuborilmoqda', h.navbat + ' ta ish qoldi.'] : ['ok', 'ok', yl === 'drive' ? driveMatn(h) : yl === 'lan' ? 'Wi-Fi orqali ulangan' : 'Hamma qurilma bir xil', h.at ? 'Oxirgi tekshiruv ' + vaqt(h.at) + '.' : 'Ulanmoqda.'];
       let s = '<div class="st ' + L[0] + '" role="status">' + ic(L[1], 26) + '<div><b>' + e(L[2]) + '</b><span>' + e(L[3]) + '</span></div></div>';
       if (h.qayta) s += btn('kirish', 'Qayta kirish', {});
       if (egaOzi()) h.qosh.forEach((q) => { s += '<div class="c"><div class="d">' + ic(TURI[q.tur === 'pln' ? 'planshet' : q.tur] || 'tel', 26) + '<div><b>' + e(q.ism || 'Yangi qurilma') + ' ulanmoqchi</b><small>' + e(q.nom + ', raqami ' + q.raqam) + '</small></div>' + btn('qshkor', 'Koʻrish', { v: q.id, c: 'k' }) + '</div></div>'; });
       const T = V.x.tak || [];
       T.filter((x) => x.st === 'kutish').forEach((x) => { s += '<div class="c"><div class="d">' + ic('odam', 26) + '<div><b>' + e((x.kelgan && x.kelgan.ism) || x.ism || 'Yangi xodim') + ' ulanmoqchi</b><small>' + e(x.lavozim.map((l) => l.nom + ', ' + l.joy).join('; ')) + '<br>' + e([(x.kelgan && x.kelgan.qur && x.kelgan.qur.nom) || '', x.kelgan && x.kelgan.tel ? telK(x.kelgan.tel) : ''].filter(Boolean).join(', ')) + '</small></div></div><div class="v">' + btn('tasdiq', 'Tasdiqlash', { v: x.id, c: 'k' }) + btn('radet', 'Rad etish', { v: x.id, c: 'k y' }) + '</div></div>'; });
+      if (h.uy && HT && W.qoUy.oyna) s += W.qoUy.oyna.karta();
       s += btn('ulash', 'Yangi qurilma ulash', { i: 'qr' });
       if (!PC) s += btn('skaner', 'Boshqa qurilmaning QR kodini skanerlash', { c: 'q', i: 'qr' });
       if (h.rad.length) s += kart('radlar', 'ogoh', h.rad.length + ' ta ish qabul qilinmadi', 'Sababini koʻring.');
@@ -5927,8 +6268,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
       const H = V.x.hisob || h.hisob || {};
       s += '<h3>Profil</h3><div class="c"><div class="d">' + ic('odam', 26) + '<div><b>' + e(H.ism || 'Ism yozilmagan') + '</b><small>' + e(H.telOk ? telK(H.tel) : 'Telefon raqami tasdiqlanmagan') + (H.pochtaOk ? '<br>' + e(H.pochta) : '') + '</small></div></div>' + (V.x.kanal && (V.x.kanal.tel || V.x.kanal.pochta) ? '<div class="v">' + (V.x.kanal.tel ? btn('bogla', H.telOk ? 'Raqamni almashtirish' : 'Raqam qoʻshish', { v: 'tel', c: 'k q' }) : '') + (V.x.kanal.pochta ? btn('bogla', H.pochtaOk ? 'Pochtani almashtirish' : 'Pochta qoʻshish', { v: 'pochta', c: 'k q' }) : '') + '</div><p class="x">Raqam yoʻqolsa, pochta orqali qayta kirasiz.</p>' : '') + '</div>';
       const DK = (V.x.dokonlar || []).filter((x) => x.id !== h.dokon.id), CH = h.boshqa.filter((x) => x.id !== h.dokon.id && !DK.some((y) => y.id === x.id));          // CH — boshqa serverdagi, shu qurilmada chetda turgan doʻkonlar
-      s += '<h3>Doʻkon</h3><div class="c"><div class="d">' + ic('uy', 26) + '<div><b>' + e(h.dokon.nom || 'Doʻkon') + '</b><small>' + e(h.server && h.server.rejim === 'mahalliy' ? (HS && h.ega ? 'Server shu kompyuterda' : h.yol === 'drive' ? 'Drive orqali, doʻkon Wi-Fi sidan tashqarida' : 'Doʻkon Wi-Fi tarmogʻi orqali') : 'Internet orqali') + '</small></div></div>' + DK.map((x) => '<div class="d">' + ic('uy', 26) + '<div><b>' + e(x.nom) + '</b><small>' + e(x.lavozim.map((l) => l.nom).join(', ') + ochilgan(x, V.x.dokonlar)) + '</small></div>' + btn('otish', 'Oʻtish', { v: x.id, c: 'k q' }) + '</div>').join('') + CH.map((x) => '<div class="d">' + ic('uy', 26) + '<div><b>' + e(x.nom || 'Doʻkon') + '</b><small>' + (x.navbat ? x.navbat + ' ta ish yuborilmagan' : 'Boshqa kompyuterga ulangan') + '</small></div>' + btn('otish', 'Oʻtish', { v: x.id, c: 'k q' }) + '</div>').join('') + '</div>';
-      s += btn('uzish', 'Shu qurilmani uzish', { c: 'k y', i: 'chiq' });
+      s += '<h3>Doʻkon</h3><div class="c"><div class="d">' + ic('uy', 26) + '<div><b>' + e(h.dokon.nom || 'Doʻkon') + '</b><small>' + e(h.server && h.server.rejim === 'mahalliy' ? (h.uy ? (PC ? 'Server shu kompyuterda' : plan() ? 'Server shu planshetda' : 'Server shu telefonda') : h.yol === 'drive' ? 'Drive orqali, doʻkon Wi-Fi sidan tashqarida' : 'Doʻkon Wi-Fi tarmogʻi orqali') : 'Internet orqali') + '</small></div></div>' + DK.map((x) => '<div class="d">' + ic('uy', 26) + '<div><b>' + e(x.nom) + '</b><small>' + e(x.lavozim.map((l) => l.nom).join(', ') + ochilgan(x, V.x.dokonlar)) + '</small></div>' + btn('otish', 'Oʻtish', { v: x.id, c: 'k q' }) + '</div>').join('') + CH.map((x) => '<div class="d">' + ic('uy', 26) + '<div><b>' + e(x.nom || 'Doʻkon') + '</b><small>' + (x.navbat ? x.navbat + ' ta ish yuborilmagan' : x.hubTel ? 'Boshqa asosiy qurilmaga ulangan' : 'Boshqa kompyuterga ulangan') + '</small></div>' + btn('otish', 'Oʻtish', { v: x.id, c: 'k q' }) + '</div>').join('') + '</div>';
+      s += btn('uzish', h.uy && HT ? (plan() ? 'Shu planshet asosiy boʻlmasin' : 'Shu telefon asosiy boʻlmasin') : 'Shu qurilmani uzish', { c: 'k y', i: 'chiq' });
       if (W.QOHisoblar && W.QOHisoblar.oyna) s += btn('hschiq', 'Akkauntdan chiqish', { c: 'q', i: 'chiq' });
       return { t: 'Qurilmalar', h: s };
     },
@@ -5938,13 +6279,16 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
       return { t: 'Yangi qurilma ulash', h: x.q ? qrH(x.q.matn) + '<ol><li>Yangi telefon yoki planshetda ilovani oching.' + (mah && !driveOn() ? ' U shu doʻkonning Wi-Fi tarmogʻida boʻlsin.' : '') + '</li><li>«QR kodni skanerlash» ni bosib, shu kodni koʻrsating.</li><li>Shu yerda ruxsat bering.</li></ol><p class="x">Kod ' + (x.qol > 60 ? Math.ceil(x.qol / 60) + ' daqiqa' : Math.max(0, x.qol) + ' soniya') + ' amal qiladi, keyin oʻzi yangilanadi. Bu kod faqat oʻz qurilmangiz uchun.</p>' + (mah ? btn('yordam', 'Telefon ulanmayaptimi?', { c: 'k q' }) : '') + btn('nushavola', 'Kamerasi yoʻq kompyuter uchun havola', { c: 'k q' }) : kutH('QR kod tayyorlanmoqda') };
     },
     yordam(x) {
-      return { t: 'Telefon ulanmasa', h: '<div class="c"><ol><li>' + (driveOn() ? 'Telefonda internet yoqilgan boʻlsin yoki u shu doʻkonning Wi-Fi tarmogʻida boʻlsin.' : 'Telefon ham shu doʻkonning Wi-Fi tarmogʻida boʻlsin. «Mehmon» (Guest) tarmogʻi toʻgʻri kelmaydi.') + '</li><li>Telefonda VPN yoqilgan boʻlsa, oʻchirib turing.</li>' + (HS ? '<li>Windows birinchi marta «Allow access» yoki «Разрешить доступ» deb soʻraydi: shuni bosing.</li><li>Shu kompyuterda dastur ochiq tursin.</li>' : '<li>Asosiy kompyuterda dastur ochiq tursin.</li>') + '</ol></div>' + (x.devor ? '<div class="st ok">' + ic('ok', 26) + '<div><b>Ruxsat yozildi</b><span>Telefonda qayta urinib koʻring.</span></div></div>' : (HS && HS.devor ? '<p>Shundan keyin ham ulanmasa, Windows himoya devori toʻsib turgan boʻlishi mumkin. Tugmani bosing va Windows soʻraganda «Да» yoki «Yes» ni tanlang.</p>' + btn('devor', 'Windows ruxsatini tuzatish') : '')) + btn('orqa', 'QR kodga qaytish', { c: 'q' }) };
+      const h = Q.holat();
+      // asosiy qurilma shu telefon: Windows ruxsati yoʻq, router boʻlmasa telefonning oʻz tarmogʻi yetadi
+      if (h.uy && HT) return { t: 'Telefon ulanmasa', h: '<div class="c"><ol><li>' + (driveOn() ? 'Ulanadigan qurilmada internet yoqilgan boʻlsin yoki u shu doʻkonning Wi-Fi tarmogʻida boʻlsin.' : 'Ikkala qurilma bitta Wi-Fi tarmogʻida boʻlsin. «Mehmon» (Guest) tarmogʻi toʻgʻri kelmaydi.') + '</li><li>' + (plan() ? 'Doʻkonda Wi-Fi boʻlmasa, shu planshetda «Modem rejimi» ni yoqing: boshqa telefonlar shu tarmoqqa ulanadi.' : 'Doʻkonda Wi-Fi boʻlmasa, shu telefonda «Modem rejimi» ni yoqing: boshqa telefonlar shu tarmoqqa ulanadi.') + '</li><li>VPN yoqilgan boʻlsa, ikkala qurilmada ham oʻchirib turing.</li><li>Baʼzi routerlar qurilmalarni bir-biriga koʻrsatmaydi. «Modem rejimi» da ulansa, sababi shu: router sozlamasida «AP isolation» ni oʻchirish kerak.</li></ol></div>' + btn('orqa', 'Orqaga', { c: 'q' }) };
+      return { t: 'Telefon ulanmasa', h: '<div class="c"><ol><li>' + (driveOn() ? 'Telefonda internet yoqilgan boʻlsin yoki u shu doʻkonning Wi-Fi tarmogʻida boʻlsin.' : 'Telefon ham shu doʻkonning Wi-Fi tarmogʻida boʻlsin. «Mehmon» (Guest) tarmogʻi toʻgʻri kelmaydi.') + '</li><li>Telefonda VPN yoqilgan boʻlsa, oʻchirib turing.</li>' + (PC && HS ? '<li>Windows birinchi marta «Allow access» yoki «Разрешить доступ» deb soʻraydi: shuni bosing.</li><li>Shu kompyuterda dastur ochiq tursin.</li>' : h.hubTel ? '<li>Asosiy qurilma yoniq va shu tarmoqqa ulangan boʻlsin.</li>' : '<li>Asosiy kompyuterda dastur ochiq tursin.</li>') + '</ol></div>' + (x.devor ? '<div class="st ok">' + ic('ok', 26) + '<div><b>Ruxsat yozildi</b><span>Telefonda qayta urinib koʻring.</span></div></div>' : (HS && HS.devor ? '<p>Shundan keyin ham ulanmasa, Windows himoya devori toʻsib turgan boʻlishi mumkin. Tugmani bosing va Windows soʻraganda «Да» yoki «Yes» ni tanlang.</p>' + btn('devor', 'Windows ruxsatini tuzatish') : '')) + btn('orqa', 'QR kodga qaytish', { c: 'q' }) };
     },
     topish(x) {
-      if (!x.L) return { t: 'Doʻkonga ulanish', h: xato ? btn('topqayta', 'Qayta qidirish') : kutH('Shu tarmoqdagi asosiy kompyuter qidirilmoqda') };
-      return { t: x.L.length ? 'Qaysi doʻkon?' : 'Asosiy kompyuter topilmadi', h: (x.L.length ? x.L.map((k, i) => kart('topildi', 'pc', k.uy.join(', ') || 'Asosiy kompyuter', k.url.slice(7), { v: String(i) })).join('') : '<div class="c"><ol><li>Asosiy kompyuterda dastur ochiq tursin va unda «Shu kompyuter asosiy boʻlsin» yoqilgan boʻlsin.</li><li>Oʻzi topilishi uchun ikkala kompyuter bitta tarmoqda boʻlsin: bitta Wi-Fi yoki bitta router kabeli.</li><li>Boshqa joyda boʻlsa, pastdagi tugmani bosib, havola bilan ulaning.</li></ol></div>' + btn('topqayta', 'Qayta qidirish')) + btn('skaner', 'Kamera yoki havola bilan ulanish', { c: 'q', i: 'qr' }) };
+      if (!x.L) return { t: 'Doʻkonga ulanish', h: xato ? btn('topqayta', 'Qayta qidirish') : kutH('Shu tarmoqdagi asosiy qurilma qidirilmoqda') };
+      return { t: x.L.length ? 'Qaysi doʻkon?' : 'Asosiy qurilma topilmadi', h: (x.L.length ? x.L.map((k, i) => kart('topildi', k.ht === 'planshet' ? 'plan' : k.ht ? 'tel' : 'pc', k.uy.join(', ') || (k.ht ? 'Asosiy qurilma' : 'Asosiy kompyuter'), k.url.slice(7), { v: String(i) })).join('') : '<div class="c"><ol><li>Asosiy kompyuter yoki telefonda dastur ochiq tursin va unda «Shu kompyuter asosiy boʻlsin» yoki «Shu telefon asosiy boʻlsin» yoqilgan boʻlsin.</li><li>Oʻzi topilishi uchun ikkala qurilma bitta tarmoqda boʻlsin: bitta Wi-Fi yoki bitta router kabeli.</li><li>Boshqa joyda boʻlsa, pastdagi tugmani bosib, havola bilan ulaning.</li></ol></div>' + btn('topqayta', 'Qayta qidirish')) + btn('skaner', 'Kamera yoki havola bilan ulanish', { c: 'q', i: 'qr' }) };
     },
-    qr(x) { return { t: x.nom ? '«' + x.nom + '» ga ulanish' : 'QR bilan kirish', h: x.q ? qrH(x.q.matn) + '<ol><li>Profilingizga kirgan telefonda ilovani oching.</li><li>Qurilmalar, keyin «Boshqa qurilmaning QR kodini skanerlash».</li><li>Telefonda «Ruxsat berish» ni bosing.</li></ol>' + (x.mah ? '<p class="x">Telefoningiz hali ulanmagan boʻlsa: asosiy kompyuterda «Yangi qurilma ulash», keyin «Kamerasi yoʻq kompyuter uchun havola». Uni shu yerga qoʻying.</p>' + btn('skaner', 'Havolani qoʻyish', { c: 'k q' }) : '') : kutH('QR kod tayyorlanmoqda') }; },
+    qr(x) { return { t: x.nom ? '«' + x.nom + '» ga ulanish' : 'QR bilan kirish', h: x.q ? qrH(x.q.matn) + '<ol><li>Profilingizga kirgan telefonda ilovani oching.</li><li>Qurilmalar, keyin «Boshqa qurilmaning QR kodini skanerlash».</li><li>Telefonda «Ruxsat berish» ni bosing.</li></ol>' + (x.mah ? '<p class="x">Telefoningiz hali ulanmagan boʻlsa: asosiy qurilmada «Yangi qurilma ulash», keyin «Kamerasi yoʻq kompyuter uchun havola». Uni shu yerga qoʻying.</p>' + btn('skaner', 'Havolani qoʻyish', { c: 'k q' }) : '') : kutH('QR kod tayyorlanmoqda') }; },
     qrok(x) { return { t: 'Kirishga ruxsat', h: x.kor ? '<div class="c"><div class="d">' + ic(TURI[x.kor.qur.tur] || 'pc', 30) + '<div><b>' + e(x.kor.qur.nom) + '</b><small>Sizning profilingiz bilan kirmoqchi. Manzili ' + e(x.kor.ip || '') + '</small></div></div></div><p>Bu kod sizning koʻz oʻngingizdagi ekranda turgan boʻlsagina ruxsat bering.</p>' + btn('qrha', 'Ruxsat berish') + btn('qryoq', 'Rad etish', { c: 'y' }) : (xato ? '' : kutH('Qurilma aniqlanmoqda')) }; },
     server(x) { return { t: 'Server manzili', h: '<form class="m" style="padding:0"><p>Internetdagi server hali tanlanmagan boʻlsa, bu qadamni oʻtkazib yuboring va QR kod bilan ulaning.</p><label class="f">Manzil<input type="text" name="url" value="' + e(x.url || '') + '" placeholder="ombor.mysite.uz" autocapitalize="off" autocorrect="off" spellcheck="false"></label>' + btn('serverok', 'Davom etish', { ok: 1 }) + '</form>' }; },
     kirish(x) {
@@ -5973,7 +6317,11 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     kutish(x) { return { t: x.t || 'Ruxsat kutilmoqda', h: kutH(x.m || 'Egasi tasdiqlashini kutyapmiz') + '<p style="text-align:center">' + e(x.s || 'Egasining ekranida soʻrov chiqdi. Bu oynani yopmang.') + '</p>' }; },
     tayyor(x) { const h = Q.holat(), d = W.qoDB && !h.olinmoqda ? W.qoDB.load() : null; if (h.olinmoqda || (h.dokon && !h.at)) return { t: h.dokon ? h.dokon.nom || 'Doʻkon' : 'Doʻkon', h: kutH('Doʻkon maʼlumoti olinmoqda') }; return { t: 'Ulandi', h: '<div class="st ok">' + ic('ok', 28) + '<div><b>' + e(x.t || 'Hammasi tayyor') + '</b><span>' + e(d ? d.ids.length + ' ta mahsulot, ' + d.br.length + ' ta filial.' : '') + (h.navbat ? ' ' + h.navbat + ' ta boʻlak yuborilmoqda.' : '') + '</span></div></div><p>' + e(x.m || 'Endi bir qurilmada yozilgan sotuv va kirim boshqasida bir necha soniyada koʻrinadi.') + '</p>' + (x.ulash ? btn('ulash', 'Telefonni ulash', { i: 'qr' }) + (driveOn() ? '<p class="x">Telefon QR kodni skanerlaydi yoki pilot kodi bilan qoʻshiladi: dasturni bergan odamdan «Yana bir qurilma uchun kod» soʻrab, telefonda «Pilot kodim bor» ni bosing.</p>' : '') : '') + btn('yop', 'Yopish', { c: x.ulash ? 'q' : '' }) }; },
     radlar() { const L = Q.holat().rad.slice().reverse(); return { t: 'Qabul qilinmagan ishlar', h: '<p>Server bu ishlarni qabul qilmadi, shuning uchun ular bekor boʻldi va qurilmadagi maʼlumot asl holiga qaytdi.</p><div class="c">' + L.map((r) => '<div class="d">' + ic('ogoh', 24) + '<div><b>' + e(({ sale: 'Sotuv', kirim: 'Kirim', transfer: 'Koʻchirish', sanoq: 'Sanoq', prod: 'Kartochka', add: 'Yangi mahsulot', xodim: 'Xodim', smena: 'Smena' })[r.w] || 'Oʻzgarish') + ', ' + e(vaqt(r.at)) + '</b><small>' + e(r.sabab) + '</small></div></div>').join('') + '</div>' + btn('radtoza', 'Tushunarli') }; },
-    uzish() { const h = Q.holat(); return { t: 'Shu qurilmani uzish', h: '<p>' + (h.oz ? 'Doʻkon maʼlumoti shu qurilmadan olib tashlanadi va ulanishdan oldingi oʻz maʼlumotingiz qaytadi. Doʻkon asosiy kompyuterda turadi.' : h.ega ? 'Doʻkon maʼlumoti shu qurilmada qoladi, lekin boshqa qurilmalar bilan birlashmaydi.' : 'Doʻkon maʼlumoti shu qurilmadan oʻchadi, serverda qoladi.') + '</p>' + (h.navbat ? '<div class="e">' + h.navbat + ' ta ish hali yuborilmagan. ' + (h.ega ? 'Ular shu qurilmada qoladi, lekin boshqa qurilmalarga bormaydi va shu doʻkonga qayta ulansangiz ham qoʻshilmaydi. Iloji boʻlsa, avval aloqa tiklanib, ular yuborilishini kuting.' : 'Uzsangiz, ular yoʻqoladi.') + '</div>' : '') + btn('uzishha', h.navbat ? 'Baribir uzish' : 'Uzish', { c: 'y' }) + btn('orqa', 'Qoldirish', { c: 'q' }) }; },
+    uzish() {
+      const h = Q.holat();
+      // asosiy qurilma boʻlgan telefon: uzilsa, qolganlar ulanadigan joy qolmaydi
+      if (h.uy && HT) return { t: plan() ? 'Shu planshet asosiy boʻlmasinmi?' : 'Shu telefon asosiy boʻlmasinmi?', h: '<p>' + (h.oz ? 'Boshqa qurilmalar endi bu yerga ulana olmaydi. Oʻzingizning oldingi maʼlumotingiz qaytadi, doʻkon esa shu qurilmada saqlanadi: uni yana asosiy qilsangiz, ochiladi.' : 'Boshqa qurilmalar endi bu yerga ulana olmaydi, ulardagi yangi ishlar doʻkonga qoʻshilmaydi. Doʻkon maʼlumoti shu qurilmada toʻliq qoladi.') + '</p>' + btn('uzishha', 'Asosiy boʻlmasin', { c: 'y' }) + btn('orqa', 'Qoldirish', { c: 'q' }) };
+      return { t: 'Shu qurilmani uzish', h: '<p>' + (h.oz ? (h.hubTel ? 'Doʻkon maʼlumoti shu qurilmadan olib tashlanadi va ulanishdan oldingi oʻz maʼlumotingiz qaytadi. Doʻkon asosiy qurilmada turadi.' : 'Doʻkon maʼlumoti shu qurilmadan olib tashlanadi va ulanishdan oldingi oʻz maʼlumotingiz qaytadi. Doʻkon asosiy kompyuterda turadi.') : h.ega ? 'Doʻkon maʼlumoti shu qurilmada qoladi, lekin boshqa qurilmalar bilan birlashmaydi.' : 'Doʻkon maʼlumoti shu qurilmadan oʻchadi, serverda qoladi.') + '</p>' + (h.navbat ? '<div class="e">' + h.navbat + ' ta ish hali yuborilmagan. ' + (h.ega ? 'Ular shu qurilmada qoladi, lekin boshqa qurilmalarga bormaydi va shu doʻkonga qayta ulansangiz ham qoʻshilmaydi. Iloji boʻlsa, avval aloqa tiklanib, ular yuborilishini kuting.' : 'Uzsangiz, ular yoʻqoladi.') + '</div>' : '') + btn('uzishha', h.navbat ? 'Baribir uzish' : 'Uzish', { c: 'y' }) + btn('orqa', 'Qoldirish', { c: 'q' }) }; },
     chiqdi(x) { return { t: 'Qurilma uzildi', h: '<div class="st wr">' + ic('ogoh', 26) + '<div><b>' + e(x.matn) + '</b></div></div>' + btn('yop', 'Tushunarli') }; },
     matn(x) { return { t: 'Havolani qoʻyish', h: '<form class="m" style="padding:0"><label class="f">Telegram yoki SMS da kelgan havola<input type="text" name="havola" value="' + e(x.havola || '') + '" autocapitalize="off" spellcheck="false"></label>' + btn('havolaok', 'Ochish', { ok: 1 }) + '</form>' }; }
   };
@@ -6042,8 +6390,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   }
   const tushunar = (m) => { const x = Q.oqiMatn(m); return x.tur ? (x.tur === 'eski' ? 'Bu eski versiyadagi taklif. Yangi QR kod soʻrang.' : true) : 'Bu «Raqamli ombor» kodi emas.'; };
 
-  // kompyuterdagi serverga buyruq (yoq, egasi, devor)
-  async function uy(a, x) { const r = await HS[a](x); if (!r || r.xato) throw new Q.Xato('server', (r && r.xato) || 'Kompyuterdagi server ishga tushmadi.'); return r; }
+  // shu qurilmadagi serverga buyruq (yoq, egasi, devor)
+  async function uy(a, x) { const r = await HS[a](x); if (!r || r.xato) throw new Q.Xato('server', (r && r.xato) || (PC ? 'Kompyuterdagi server ishga tushmadi.' : 'Server ishga tushmadi. Ilovani yopib, qayta oching.')); return r; }
 
   // ------------------------------------------------------------ tugmalar
   const AM = {
@@ -6052,11 +6400,12 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     havolaok: async (v, x) => { await matnni(x.havola, true); },
     kodkir: () => och('kodkir'), kodkor: async (v, x) => { const k = String(x.kod || '').replace(/\D/g, ''); if (k.length !== 6) throw new Q.Xato('kod', 'Kod 6 ta raqamdan iborat.'); const m = { tur: 'kod', kod: k }; const r = await Q.taklifKor(m); och('taklif', { m, k: r }); },
     async mahalliy() {
+      if (HT && !W.qoUy.telefon().bildirish) W.qoUy.bildirishSora(1);          // doimiy bildirishnoma koʻrinib tursin
       const s = await uy('yoq'), d = W.qoDB ? W.qoDB.load() : {}, r = await uy('egasi', { ism: d.me || '', qur: Q.qurilma() });
       Q.kir.tayyor({ urls: ['http://127.0.0.1:' + s.port], pub: s.pub, rejim: 'mahalliy' }, r);
       och('dokonlar', { mah: 1 }, { almash: 1 });
     },
-    kirish: () => { const h = Q.holat(); if (h.server && h.server.rejim !== 'mahalliy') { och('kirish', { tur: 'tel' }); return; } if (h.server && h.qayta && HS) return AM.qaytamah(); och('server', { url: W.QO_SERVER || '' }); },
+    kirish: () => { const h = Q.holat(); if (h.server && h.server.rejim !== 'mahalliy') { och('kirish', { tur: 'tel' }); return; } if (h.uy && h.qayta) return AM.qaytamah(); och('server', { url: W.QO_SERVER || '' }); },
     async qaytamah() { const s = await uy('yoq'), r = await uy('egasi', { qur: Q.qurilma() }); Q.kir.tayyor({ urls: ['http://127.0.0.1:' + s.port], pub: s.pub, rejim: 'mahalliy' }, r); },
     serverok: async (v, x) => { if (!x.url) throw new Q.Xato('url', 'Server manzilini yozing.'); await Q.kir.server(x.url); och('kirish', { tur: 'tel' }, { almash: 1 }); },
     pochtabilan: (v, x) => { x.tur = x.tur === 'pochta' ? 'tel' : 'pochta'; x.manzil = ''; chiz(true); }, qrkir: () => och('qr'),
@@ -6067,7 +6416,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     ismok: async (v, x) => { if (!String(x.ism || '').trim()) throw new Q.Xato('ism', 'Ismingizni yozing.'); await Q.kir.ism(x.ism); och(x.key || 'dokonlar', { avto: 1 }, { almash: 1 }); },
     dokonlar: () => och('dokonlar', {}), dokonqayta: (v, x) => { xato = ''; EF.dokonlar(x); }, yangidokon: (v, x) => { x.yangi = 1; if (Q.holat().tiklandi && !x.nom && x.L.length === 1) x.nom = x.L[0].nom; chiz(true); },
     dokontanla: (v, x) => ochDokon(x.L.find((k) => k.id === v)),
-    dokonoch: async (v, x) => { const n = String(x.nom || '').trim(); if (!n) throw new Q.Xato('nom', 'Doʻkon nomini yozing.'); const eski = (x.L || []).length; await Q.dokonOch(n); tarix = []; och('tayyor', { t: 'Doʻkon ochildi', ulash: 1, m: eski ? 'Oldingi doʻkonga ulangan telefonlar boʻlsa, ularni shu doʻkonga qayta ulang: oʻzingiznikini QR kod bilan, xodimlarnikini «Xodimlar» oynasidagi taklif bilan. Ulanmaguncha ularning savdosi bu yerda koʻrinmaydi.' : '' }, { almash: 1 }); },
+    dokonoch: async (v, x) => { const n = String(x.nom || '').trim(); if (!n) throw new Q.Xato('nom', 'Doʻkon nomini yozing.'); const eski = (x.L || []).length; await Q.dokonOch(n); tarix = []; och(HT && Q.holat().uy ? 'uyhol' : 'tayyor', { t: 'Doʻkon ochildi', yangi: 1, ulash: 1, m: eski ? 'Oldingi doʻkonga ulangan telefonlar boʻlsa, ularni shu doʻkonga qayta ulang: oʻzingiznikini QR kod bilan, xodimlarnikini «Xodimlar» oynasidagi taklif bilan. Ulanmaguncha ularning savdosi bu yerda koʻrinmaydi.' : '' }, { almash: 1 }); },
     otish: async (v) => { const L = (V.x.dokonlar || []).find((k) => k.id === v); await Q.dokonKir(v, L ? L.nom : '', L ? L.staff : '', L ? L.egasi : 0); tarix = []; och('tayyor', { t: 'Doʻkon almashdi', m: 'Oldingi doʻkon maʼlumoti shu qurilmada saqlab turibdi.' }, { almash: 1 }); },
     yordam: () => och('yordam'), devor: async (v, x) => { await uy('devor'); x.devor = 1; },
     topish: () => och('topish'), topqayta: () => och('topish', {}, { almash: 1 }), topildi: (v, x) => topildi(x.L[+v]),
@@ -6085,12 +6434,13 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
       if (r.st === 'ok') { tarix = []; och('tayyor', { t: '«' + r.nom + '» ga ulandingiz', m: 'Ekran sizning lavozimingizga moslashdi.' }, { almash: 1 }); return; }
       och('kutish', { f: async (signal, ochiq) => { for (;;) { const z = await Q.taklifKut(r, { signal }); if (!ochiq()) return; if (z.st === 'ok') { tarix = []; och('tayyor', { t: '«' + z.nom + '» ga ulandingiz', m: 'Ekran sizning lavozimingizga moslashdi.' }, { almash: 1 }); return; } if (z.st === 'rad' || z.st === 'bekor') throw new Q.Xato('rad', 'Egasi soʻrovni rad etdi.'); if (z.st === 'muddat') throw new Q.Xato('muddat', 'Vaqt tugadi. Egasidan yangi taklif soʻrang.'); } } }, { almash: 1 });
     },
-    radlar: () => och('radlar'), radtoza: () => { Q.radTozala(); orqa(); }, uzish: () => och('uzish'), uzishha: async () => { await Q.chiq({ majbur: true }); tarix = []; och('bosh', {}, { almash: 1 }); }
+    radlar: () => och('radlar'), radtoza: () => { Q.radTozala(); orqa(); }, uzish: () => och('uzish'), uzishha: async () => { const uyda = HT && Q.holat().uy; await Q.chiq({ majbur: true }); if (uyda) await HT.toxtat(); tarix = []; och('bosh', {}, { almash: 1 }); }
   };
 
   // ------------------------------------------------------------ pilot kodi bilan qoʻshilayotgan qurilma: qarorni egasi qabul qiladi
   const QX = () => { try { return W.__qoX ? W.__qoX() : null; } catch (z) { return null; } };
-  const egaOzi = () => { const x = QX(); return !!Q.holat().ega && (!x || (x.owner() && !x.locked())); };
+  const egasi = () => { const x = QX(); return !x || (x.owner() && !x.locked()); };          // shu qurilmada hozir egasi ishlayapti
+  const egaOzi = () => !!Q.holat().ega && egasi();
   const soʻrov = (id) => (Q.holat().qosh || []).find((q) => q.id === id);
   KOR.qosh = (x) => {
     const q = soʻrov(x.id) || x.q;
@@ -6158,8 +6508,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   Q.och = (m, o) => { mount(); if (V) yop(); return matnni(m, o && o.tashqi).catch((x) => toast(matnX(x), '', null, 9000)); };
   Q.toast = toast;
   // boshqa modullar (qo-mobil.js) shu oynada oʻz koʻrinishini chizadi: KOR[nom](x) → {t, h}, AM[tugma](v, x), KI[nom](x) — yozilganda, UZ[nom]() — yopilganda, OR[nom](x) → true — «orqaga» ni oʻzi bajardi
-  // koʻrinish {t, h, qulf, keng, toliq, ust, past, keyin(el)}: qulf — yopilmaydi, keng — katta oyna, ust va past — suriladigan qismning ustida va ostida turadi
-  Q.oyna = { KOR, AM, KI, UZ, OR, FK, EF, I, ic, e, btn, kart, och, yop, orqa, chiz, toast, css: (t) => { mount(); const s = D.createElement('style'); s.textContent = t; root.appendChild(s); }, holat: () => V, ildiz: () => { mount(); return root; }, vaqt, telK, matnX, xatoKor: (t) => { xato = t; chiz(); }, xato: (kod, t) => { throw new Q.Xato(kod, t); } };
+  // koʻrinish {t, h, qulf, keng, toliq, ust, past, keyin(el)}: qulf — yopilmaydi, keng — katta oyna, ust va past — suriladigan qismning ustida va ostida turadi. yigin() — ochiq turgan oynalar [nom, x], pastdagisi birinchi
+  Q.oyna = { KOR, AM, KI, UZ, OR, FK, EF, I, ic, e, btn, kart, och, yop, orqa, chiz, toast, tosiq: (f) => { TQ = f; }, css: (t) => { mount(); const s = D.createElement('style'); s.textContent = t; root.appendChild(s); }, holat: () => V, yigin: () => (V ? tarix.concat([V]) : []).map((v) => [v.n, v.x]), ildiz: () => { mount(); return root; }, vaqt, telK, matnX, xatoKor: (t) => { xato = t; chiz(); }, xato: (kod, t) => { throw new Q.Xato(kod, t); } };
   let chizT = 0;
   Q.on((x) => {
     if (x.t === 'chiqdi') { tarix = []; if (V) yop(); och('chiqdi', x); tarix = []; return; }
@@ -6175,8 +6525,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
 
 /*qo-narx:begin v1 — narx turlari: mijoz turi, toʻlov shakli, miqdor, chegirma*/
 /* db.cfg.narx = {usta, ulg: mijoz turiga chegirma foizi, karta, nasiya: toʻlovga ustama foizi (manfiy ham boʻladi), yax: yaxlitlash qadami, nom: {usta, ulg}}
-   cu.nd = '' | 'usta' | 'ulg'. p.cp[mijoz] — bitta mijozning narxi; p.cp['@usta'|'@ulg'|'@karta'|'@nasiya'] — shu tovarning aniq narxi; p.wq, p.wp — miqdordan narx; p.chg — chegirma foizi.
-   QONarx.ol(db, p, {q, cust, pay, nd}) → {pr, asl, tur: ''|'mijoz'|'chegirma'|'usta'|'ulg'|'miqdor', tolov: ''|'karta'|'nasiya', izoh}; nd berilsa (boʻsh ham) — kassada qoʻlda tanlangan tur
+   cu.nd = '' | 'usta' | 'ulg'. cu.chg — shu mijozning shaxsiy chegirma foizi (qoʻlda yoziladi, hamma mahsulotga). p.cp[mijoz] — bitta mijozning narxi; p.cp['@usta'|'@ulg'|'@karta'|'@nasiya'] — shu tovarning aniq narxi; p.wq, p.wp — miqdordan narx; p.chg — chegirma foizi.
+   QONarx.ol(db, p, {q, cust, pay, nd}) → {pr, asl, tur: ''|'mijoz'|'chegirma'|'shaxsiy'|'usta'|'ulg'|'miqdor', tolov: ''|'karta'|'nasiya', izoh}; nd berilsa (boʻsh ham) — kassada qoʻlda tanlangan tur
    QONarx.jami(db, lines, {cust, pay, nd}) → roʻyxat summasi: qoʻlda yozilgan narx (pr) oʻzgarmaydi, qolgani qoida boʻyicha */
 (function (W) {
   'use strict';
@@ -6194,6 +6544,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   // mijoz turi: kassada qoʻlda tanlangani, boʻlmasa mijozning oʻziniki
   const turi = (db, cust, nd) => tur1(nd === undefined || nd === null ? (((db && db.cu) || {})[cust] || {}).nd : nd);
   const chegirma = (p) => { const c = +p.chg; return c > 0 && c <= 99 ? c : 0; };
+  // mijozning shaxsiy chegirmasi: kartasiga qoʻlda yozilgan foiz
+  const shaxsiy = (db, cust) => { const c = cust && String(cust)[0] !== '@' ? ((db && db.cu) || {})[cust] : null; return c && !c.del ? chegirma(c) : 0; };
   // kichik narx yaxlitlanmaydi; natija hech qachon 1 soʻmdan past emas
   const yaxla = (x, yax) => { const s = yax > 1 && x >= 10 * yax ? yax : 1; return Math.max(1, Math.round((x + 1e-6) / s) * s); };
 
@@ -6211,7 +6563,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     o = o || {};
     const asl = +(p && p.price) || 0;
     if (!(asl > 0)) return { pr: 0, asl, tur: '', tolov: '', izoh: '' };
-    const Q = qoida(db), cp = p.cp || {}, q = o.q === undefined ? 1 : +o.q || 0, cust = String(o.cust || ''), chg = chegirma(p);
+    const Q = qoida(db), cp = p.cp || {}, q = o.q === undefined ? 1 : +o.q || 0, cust = String(o.cust || ''), chg = chegirma(p), mc = shaxsiy(db, cust);
     const aniq = (k) => (+cp[k] > 0 ? +cp[k] : 0);
     let pr = asl, tur = '', tolov = '';
     const oz = cust && cust[0] !== '@' ? aniq(cust) : 0;
@@ -6219,6 +6571,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     else {          // eng arzoni; teng boʻlsa oldingisi qoladi
       const taklif = (x, t) => { if (x > 0 && x < pr) { pr = x; tur = t; } };
       if (chg) taklif(yaxla(asl * (100 - chg) / 100, Q.yax), 'chegirma');
+      if (mc) taklif(yaxla(asl * (100 - mc) / 100, Q.yax), 'shaxsiy');
       const d = turi(db, cust, o.nd);
       if (d) taklif(aniq('@' + d) || (Q[d] > 0 ? yaxla(asl * (100 - Q[d]) / 100, Q.yax) : 0), d);
       if (+p.wq > 0 && +p.wp > 0 && q >= +p.wq) taklif(+p.wp, 'miqdor');
@@ -6232,7 +6585,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
         else { const n = yaxla(pr * f, Q.yax); pr = f > 1 ? Math.max(n, pr) : Math.min(n, pr); }          // yaxlitlash ustamani chegirmaga aylantirmasin (va aksincha)
       }
     }
-    const M = { mijoz: 'Maxsus narx', chegirma: 'Chegirma ' + sonT(chg) + '%', usta: Q.nom.usta + ' narxi', ulg: Q.nom.ulg + ' narxi', miqdor: sonT(p.wq) + ' ' + (p.unit || 'dona') + 'dan narxi' };
+    const M = { mijoz: 'Maxsus narx', chegirma: 'Chegirma ' + sonT(chg) + '%', shaxsiy: 'Mijoz chegirmasi ' + sonT(mc) + '%', usta: Q.nom.usta + ' narxi', ulg: Q.nom.ulg + ' narxi', miqdor: sonT(p.wq) + ' ' + (p.unit || 'dona') + 'dan narxi' };
     const izoh = tur ? M[tur] + (tolov ? ', ' + tolov : '') : tolov === 'karta' ? 'Karta narxi' : tolov ? 'Nasiya narxi' : '';
     return { pr, asl, tur, tolov, izoh };
   }
@@ -6244,7 +6597,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     return Math.round(L.reduce((a, x) => a + x.q * (x.pr || ol(db, db.p[x.k], { q: n[x.k], cust: o.cust, pay: o.pay, nd: o.nd }).pr), 0));
   }
 
-  W.QONarx = { v: 1, DAR, QADAM, nomi, qoida, bor, turi, ol, jami };
+  W.QONarx = { v: 1, DAR, QADAM, nomi, qoida, bor, turi, shaxsiy, ol, jami };
 })(typeof window !== 'undefined' ? window : globalThis);
 /*qo-narx:end*/
 
@@ -6688,15 +7041,30 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   // sotuv, qaytarish va toʻlov shu qurilmada darrov koʻrinishi uchun; aniq hisobni server yuritadi
   function hisobga(db, e, yangi) { const c = e.cust && db.cu && db.cu[e.cust]; if (c) Y().cuQosh(c, e, yangi); if (Y()) Y().xarYoz(db, e); }
   const telF = (t) => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 9) d = '998' + d; return d.length === 12 && d.indexOf('998') === 0 ? '+998 ' + d.slice(3, 5) + ' ' + d.slice(5, 8) + ' ' + d.slice(8, 10) + ' ' + d.slice(10) : String(t || '').trim().slice(0, 24); };
-  const koz = (c, t) => ({ id: c.id, name: c.name || 'Nomsiz mijoz', typ: c.typ || 'Xaridor', tel: c.tel || '', phone: c.tel || '', st: Y().cuHol(c, t), debt: Math.max(0, +c.qarz || 0), av: Math.max(0, -(+c.qarz || 0)), limit: +c.limit || 0, nx: +c.nx || 0, tl: +c.tl || 0, ol: +c.ol || 0, eng: c.ns && c.ns[0] ? c.ns[0][0] : 0, nd: c.nd || '' });
+  /* Mijoz statusi (toʻlov intizomi): nomi, belgisi, darajasi (yuz ifodasi) va rangi HAMMA joyda shu jadvaldan yoki shu bilan bir xil.
+     Sahifalardagi STS, FLST va MJS jadvallari ham aynan shu qiymatlarda (test/toplam/holat.js tekshiradi). Statusning oʻzini yadro.js cuHol() hisoblaydi.
+     Koʻrinishi — kanvasdagi «Mijoz statuslari» panelidagidek: rangli yorliqda belgi va nom, yonida yuz (dastur egasi, 28-dekabr 2026: «status iconi» hamma joyda shunday boʻlsin).
+     [nomi, daraja 0–5, yozuv rangi, fon, halqa, tungi: yozuv, fon, halqa, belgi (24 px li chizma yoʻli)] */
+  const HOLAT = {
+    naqd: ['Doimo naqd', 5, '#0B6644', '#E8F7EF', '#1F9D69', '#22E0A1', 'rgba(34, 224, 161, 0.16)', '#22E0A1', 'M19 14V6c0-1.1-.9-2-2-2H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zm-9-1c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-6v11c0 1.1-.9 2-2 2H4v-2h17V7h2z'],
+    vaqtida: ['Oʻz vaqtida toʻlaydi', 4, '#8A1F62', '#FDEEF6', '#CC4C97', '#FF5DB1', 'rgba(255, 93, 177, 0.16)', '#FF5DB1', 'M19 3h-1V1h-2v2H8V1H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-8.5 15.5L6.5 14.5l1.4-1.4 2.6 2.6 5.6-5.6 1.4 1.4z'],
+    kech: ['Kechiktirib toʻlaydi', 2, '#8A4B00', '#FFF3E0', '#E08A00', '#FFC11F', 'rgba(255, 193, 31, 0.16)', '#FFC11F', 'M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm4.2 14.2L11 13V7h1.5v5.2l4.5 2.7-.8 1.3z'],
+    qarz: ['Muddati oʻtgan qarz', 1, '#A8261F', '#FDECEA', '#D93A33', '#FF6464', 'rgba(255, 100, 100, 0.16)', '#FF6464', 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z'],
+    yangi: ['Yangi mijoz', 0, '#4A5463', '#F4F5F7', '#9AA5B9', '#C5CCD5', '#2E343C', '#7D8793', 'M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z']
+  };
+  // yuzning ogʻzi: 5 — kulib turgan, 2 — toʻgʻri chiziq, 1 — xafa, 0 — hali baholanmagan (halqasi punktir)
+  const OGIZ = { 5: 'M7 13.6 Q12 19.6 17 13.6', 4: 'M8 14.6 Q12 17.8 16 14.6', 3: 'M8.2 15.2 Q12 16.8 15.8 15.2', 2: 'M8.4 15.6 H15.6', 1: 'M8 17.2 Q12 13.4 16 17.2', 0: 'M10 15.6 H14' };
+  const holat = (st) => { const k = HOLAT[st] ? st : 'yangi', h = HOLAT[k]; return { k, nom: h[0], lvl: h[1], fg: h[2], bg: h[3], dot: h[4], tfg: h[5], tbg: h[6], tdot: h[7], ic: h[8], ogiz: OGIZ[h[1]], uzuq: h[1] ? 'none' : '2.2 2', izoh: h[1] ? 'Toʻlov intizomi: ' + h[1] + ' / 5' : 'Toʻlov intizomi: hali baholanmagan' }; };
+  const koz = (c, t) => ({ id: c.id, name: c.name || 'Nomsiz mijoz', typ: c.typ || 'Xaridor', tel: c.tel || '', phone: c.tel || '', st: Y().cuHol(c, t), debt: Math.max(0, +c.qarz || 0), av: Math.max(0, -(+c.qarz || 0)), limit: +c.limit || 0, nx: +c.nx || 0, tl: +c.tl || 0, ol: +c.ol || 0, eng: c.ns && c.ns[0] ? c.ns[0][0] : 0, nd: c.nd || '', chg: QN() && QN().shaxsiy ? QN().shaxsiy({ cu: { x: c } }, 'x') : 0 });
   function mijozlar(q) {
     if (!ulangan()) return B().CU.slice();
-    const db = B().load(), t = vaqt(), N = B().norm, S = N(q || '').split(' ').filter(Boolean), D = String(q || '').replace(/\D/g, '');
-    return Object.keys(db.cu || {}).map((k) => db.cu[k]).filter((c) => c && !c.del && (!S.length || S.every((w) => N([c.name, c.typ].join(' ')).indexOf(w) >= 0) || (D.length > 2 && String(c.tel || '').replace(/\D/g, '').indexOf(D) >= 0)))
+    const db = B().load(), t = vaqt(), N = B().norm, S = N(q || '').split(' ').filter(Boolean), D = String(q || '').replace(/\D/g, ''), T = W.QOTil, bor = (c, w) => N([c.name, c.typ].join(' ')).indexOf(w) >= 0 || !!(T && T.odam && (T.odam(N(c.name), w) || T.mos(w, c.typ || '')));          // «Бекзод» → Bekzod
+    return Object.keys(db.cu || {}).map((k) => db.cu[k]).filter((c) => c && !c.del && (!S.length || S.every((w) => bor(c, w)) || (D.length > 2 && String(c.tel || '').replace(/\D/g, '').indexOf(D) >= 0)))
       .sort((a, b) => (+b.ol || +b.at || 0) - (+a.ol || +a.at || 0)).map((c) => koz(c, t));
   }
   const cuBor = (id) => { const c = (B().load().cu || {})[id]; return c ? koz(c, vaqt()) : B().CU.find((x) => x.id === id) || null; };
-  /* o: {id?, name, tel, typ, limit?}; id yoʻq — yangi mijoz. Shu telefon bilan mijoz bor boʻlsa, oʻsha qaytadi (bor: 1) */
+  /* o: {id?, name, tel, typ, limit?, nd?, chg?}; id yoʻq — yangi mijoz. Shu telefon bilan mijoz bor boʻlsa, oʻsha qaytadi (bor: 1).
+     chg — mijozning shaxsiy chegirma foizi (qoʻlda yoziladi: «7», «2,5»; boʻsh yoki 0 — yoʻq) */
   function mijoz(X, o) {
     const db = B().load(), R = mumkin(X, 'mijoz', ''), nom = String(o.name || '').trim().slice(0, 80), tel = telF(o.tel), c0 = o.id ? (db.cu || {})[o.id] : null;
     if (!R.ok) return R;
@@ -6710,6 +7078,13 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     if (o.limit !== undefined && (Math.round(+o.limit) || 0) !== ((c0 && +c0.limit) || 0)) { const L = mumkin(X, 'limit', ''); if (!L.ok) return L; F.limit = Math.max(0, Math.round(+o.limit) || 0); }
     // mijoz turi narxni oʻzgartiradi: huquqsiz odamda eskisi qoladi, qolgani saqlanadi
     if (o.nd !== undefined) { const nd = QN().turi(db, '', o.nd || ''); if (nd !== ((c0 && c0.nd) || '') && (mumkin(X, 'narx', '').ok || mumkin(X, 'limit', '').ok)) F.nd = nd; }
+    // shaxsiy chegirma ham narxni oʻzgartiradi: tur bilan bir xil huquq
+    if (o.chg !== undefined && (mumkin(X, 'narx', '').ok || mumkin(X, 'limit', '').ok)) {
+      const n = raqamT(o.chg);
+      if (!(n >= 0 && n <= 99)) return rad('Chegirma 0 dan 99 foizgacha boʻladi', { maydon: 'chg' });
+      const v = Math.round(n * 100) / 100;
+      if (v !== (c0 ? QN().shaxsiy({ cu: { x: c0 } }, 'x') : 0)) F.chg = v;
+    }
     if (c0) Object.assign(c0, F); else db.cu[id] = Object.assign({ id, at: vaqt() }, F);
     B().save(db, 'mijoz');
     royxatlar();
@@ -6876,9 +7251,730 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   try { royxatlar(); } catch (x) { /* baza hali yoʻq */ }
   try { if (ulangan() && Y()) Y().xarTayyor(B().load()); } catch (x) { /* baza hali yoʻq */ }          // eski bazada tarix hodisalar qisqarmasidan oldin yigʻiladi
 
-  W.QOAmal = { v: 1, ozimniki: (id) => !!OZ[id], nasiyasi: (pay, s, nas) => (Y() ? Y().nasiyasi(pay, s, nas) : 0), qarzTosiq: (id, q) => { const c = (B().load().cu || {})[id]; return c ? qarzTosiq(c, q) : ''; }, erkin: (k, br) => { const p = B().load().p[k]; return p ? erkin(p, br) : 0; }, royxatlar, mijozlar, mijoz, mijozi: cuBor, tolov, tarix, tarixJami, telF, taminotchilar, taminotchi, buyQaytar, raqam, kochir, jonat, qabulk, kochirrad, kochirlar, joy, bor: (k, br) => { const p = B().load().p[k]; return p ? bor(p, br) : 0; }, brNom: (br) => brNom(B().load(), br), kam, sotuv, hisob, jami, narxQoida, narxMah, kassaga, kutgan, roy, chek, qaytar, bekorMi, bekor, eskiServer: () => eskiServer(), kirim, buyQator, keldi, chiqim, sanoq, buyurtma, tasdiq, mumkin, pinli, pul, son, r3 };
+  W.QOAmal = { v: 1, ozimniki: (id) => !!OZ[id], nasiyasi: (pay, s, nas) => (Y() ? Y().nasiyasi(pay, s, nas) : 0), qarzTosiq: (id, q) => { const c = (B().load().cu || {})[id]; return c ? qarzTosiq(c, q) : ''; }, erkin: (k, br) => { const p = B().load().p[k]; return p ? erkin(p, br) : 0; }, royxatlar, mijozlar, mijoz, mijozi: cuBor, HOLAT, holat, tolov, tarix, tarixJami, telF, taminotchilar, taminotchi, buyQaytar, raqam, kochir, jonat, qabulk, kochirrad, kochirlar, joy, bor: (k, br) => { const p = B().load().p[k]; return p ? bor(p, br) : 0; }, brNom: (br) => brNom(B().load(), br), kam, sotuv, hisob, jami, narxQoida, narxMah, kassaga, kutgan, roy, chek, qaytar, bekorMi, bekor, eskiServer: () => eskiServer(), kirim, buyQator, keldi, chiqim, sanoq, buyurtma, tasdiq, mumkin, pinli, pul, son, r3 };
 })(typeof window !== 'undefined' ? window : globalThis);
 /*qo-amal:end*/
+
+/*qo-kommunal:begin v1 — doʻkonning kommunal hisoblari (svet, gaz, suv, ijara …): pul taxminan qachon tugaydi, toʻlov muddati qachon, egasiga nima deb eslatiladi.
+  Ilova pul OʻTKAZMAYDI va kabinet parolini SOʻRAMAYDI: hisob egasi yozgan toʻlov va oylik summadan chiqadi, aniq qoldiqni egasi rasmiy kabinetda koʻradi.
+  db.cfg['kom:<id>'] = {tur, nom, raqam, url, br, oy, pul, q, real, md, yop, esl, tl} — faqat egasiga koʻrinadi, faqat u yozadi (yadro.js talab, server koruvchi)
+    oy — oyiga oʻrtacha necha soʻm (0 — aytilmagan)          pul: 1 — pul qachon tugashi ham aytilsin
+    q = {k: kun, s: shu kundagi taxminiy pul}          real = {k, s} — kabinetda koʻrib yozilgan haqiqiy qoldiq (qarz boʻlsa manfiy)
+    md — toʻlov kunlari: 10 — har oyning 10-kuni, −1 — oyning oxirgi kuni, −5 — yangi oy boshlanishidan 5 kun oldin; [] — eslatilmaydi
+    yop — shu kungacha boʻlgan (uning oʻzi ham) muddatlar yopilgan          esl — necha kun oldin eslatiladi
+    tl = [{k, s, q0, y0}…] — oxirgi toʻlovlar, yangisi oldinda; q0, y0 — toʻlovdan oldingi q va yop (xato yozilganini qaytarish uchun)
+  Hamma kun 'YYYY-MM-DD', Toshkent vaqti bilan. n — kun raqami (1970-yildan beri).
+  QOKommunal.royxat() → [{id, h, R}] shoshilinchi oldinda · ol(id) · holat(h, n?) → R {kun, rang: ''|'ok'|'wr'|'bad', qol, tug, pk, md, mk, ulush, gap: [matn…]}
+    saqla(X, {id?, tur, nom, raqam, url, br, oy, pul, md, esl, tolov?: {k, s}}) → {ok, id} | {ok: false, err, maydon} · tayyorla(oʻsha) → {ok, h}: tekshiradi, yozmaydi
+    tola(X, id, {k, s, yop: 1|0}) · yopadi(h, n) → {n, ha} | null — toʻlov qaysi muddatni yopadi · keyin(h, {k, s, yop}) — toʻlovdan keyingi hisob (hali yozilmagan)
+    qoldiq(X, id, {k?, s}) → {taklif: oylik summaning yangi taxmini yoki 0} · oylik(X, id, summa) · bekor(X, id) — oxirgi toʻlovni qaytarish · ochir(X, id)
+    ishlar(X) → [{id, nom, kun, sabab, gap, qisqa}] — hozir eslatiladiganlari · vazifa(X) → «bugungi ishlar» uchun bitta qator yoki null
+    mumkin(X) — boʻlim shu odamga koʻrinadimi · tosiq(X) → '' yoki nega yozib boʻlmaydi*/
+(function (W) {
+  'use strict';
+  if (W.QOKommunal) return;
+  const B = () => W.qoDB || (typeof QDB !== 'undefined' ? QDB : null), H = () => W.QOHis, pul = (n) => W.QOAmal.pul(n), KUN = 864e5, OLD = 'kom:', KOP = 30;
+  // url — [nomi, manzili]: rasmiy kabinetlar. Manzil oʻzgarsa, egasi hisobning oʻzida almashtiradi
+  const TUR = [
+    { id: 'svet', nom: 'Svet', pul: 1, md: [-1], url: [['', 'https://cabinet.het.uz/']] },
+    { id: 'gaz', nom: 'Gaz', pul: 1, md: [-5], url: [['', 'https://cabinetaskug.hududgaz.uz/']] },
+    { id: 'suv', nom: 'Suv', pul: 0, md: [10], url: [['Korxona', 'https://cb.uzsuv.uz/login'], ['Uy', 'https://cabinet.uzsuv.uz/']] },
+    { id: 'ijara', nom: 'Ijara', pul: 0, md: [1], url: [] },
+    { id: 'internet', nom: 'Internet', pul: 0, md: [1], url: [] },
+    { id: 'issiqlik', nom: 'Issiqlik', pul: 0, md: [10], url: [] },
+    { id: 'chiqindi', nom: 'Chiqindi', pul: 0, md: [10], url: [] },
+    { id: 'boshqa', nom: 'Boshqa toʻlov', pul: 0, md: [1], url: [] }
+  ];
+  const ESL = [1, 3, 5, 7], ESKI = 10, ORQA = 62;          // ESKI — muddati oʻtgani shuncha kun bosh sahifada turadi, keyin faqat oʻz oynasida; ORQA — toʻlov sanasi shuncha kun orqaga yoziladi
+  const turi = (t) => TUR.find((x) => x.id === t) || TUR[TUR.length - 1];
+  const nomi = (h) => h.nom || turi(h.tur).nom;
+  const kunR = (k) => Math.round(Date.parse(String(k) + 'T00:00:00Z') / KUN), kunS = (n) => new Date(n * KUN).toISOString().slice(0, 10), kunOk = (k) => /^\d{4}-\d{2}-\d{2}$/.test(String(k)) && isFinite(kunR(k));
+  const bugun = () => H().kn(H().hozir()), sana = (n) => H().kunNomi(n);
+  const butun = (v) => { const n = Math.round(+v); return isFinite(n) ? n : 0; }, SUM = 1e11;
+
+  // ---------------------------------------------------------------- toʻlov kunlari
+  // a…z oraligʻidagi muddatlar, oʻsish tartibida. Oyda bunday kun boʻlmasa (30-fevral), oyning oxirgi kuni olinadi
+  function kunlari(md, a, z) {
+    const L = new Set(), d = new Date(a * KUN);
+    for (let y = d.getUTCFullYear(), m = d.getUTCMonth(); ; m++) {
+      const b = Math.round(Date.UTC(y, m, 1) / KUN), o = Math.round(Date.UTC(y, m + 1, 1) / KUN);
+      if (b > z) break;
+      md.forEach((k) => { const n = k > 0 ? Math.min(b + k - 1, o - 1) : o + k; if (n >= a && n <= z) L.add(n); });
+    }
+    return [...L].sort((x, y) => x - y);
+  }
+  const mdl = (h) => (Array.isArray(h.md) ? h.md : []), yopN = (h, n) => (h.yop && kunOk(h.yop) ? kunR(h.yop) : n);
+  // ochiq muddat: bir nechtasi oʻtib ketgan boʻlsa, eslatma kuni kelgan eng yangisi
+  function muddat(h, b) {
+    if (!mdl(h).length) return null;
+    const y = yopN(h, b - 1), L = kunlari(h.md, y + 1, Math.max(b, y) + ORQA), o = L.filter((n) => n <= b + eslat(h));
+    return o.length ? o[o.length - 1] : L.length ? L[0] : null;
+  }
+  const eslat = (h) => (ESL.indexOf(+h.esl) >= 0 ? +h.esl : 3);
+  /* n kunidagi toʻlov qaysi muddatni yopadi: oʻtib ketgani boʻlsa — oʻshani, boʻlmasa keyingisini. ha: 1 — odatda yopiladi (keyingisigacha yarim davr yoki undan kam qolgan) */
+  function yopadi(h, n) {
+    if (!mdl(h).length) return null;
+    const y = yopN(h, n - 1), L = kunlari(h.md, Math.min(y, n) - ORQA, Math.max(y, n) + ORQA), O = L.filter((k) => k > y), otgan = O.filter((k) => k <= n);
+    if (otgan.length) return { n: otgan[otgan.length - 1], ha: 1 };
+    if (!O.length) return null;
+    const i = L.indexOf(O[0]), old = i > 0 ? L[i - 1] : O[0] - 30;
+    return { n: O[0], ha: (O[0] - n) * 2 <= O[0] - old ? 1 : 0 };
+  }
+
+  // ---------------------------------------------------------------- pul: oylik summa 30 kunga boʻlinadi, hamma son taxminiy
+  const pulli = (h) => !!(h.pul && +h.oy > 0 && h.q && kunOk(h.q.k));
+  const qolgan = (h, n) => Math.round((+h.q.s || 0) - ((+h.oy || 0) / 30) * Math.max(0, n - kunR(h.q.k)));
+  const tugaydi = (h) => kunR(h.q.k) + Math.floor((Math.max(0, +h.q.s || 0) * 30) / +h.oy + 1e-9);
+
+  // ---------------------------------------------------------------- hisobning holati
+  const pulGap = (R) => (R.qarz ? 'Kabinetda qarz yozilgan: ' + pul(R.qarz) + ' soʻm' : R.pk > 300 ? 'Pul 10 oydan koʻproqqa yetadi' : R.pk > 1 ? 'Pul taxminan ' + sana(R.tug) + 'da tugaydi' : R.pk === 1 ? 'Pul taxminan ertaga tugaydi' : R.pk === 0 ? 'Pul taxminan bugun tugaydi' : 'Pul tugagan boʻlishi mumkin. Kabinetni tekshiring');
+  const mudGap = (R) => (R.mk > 1 ? 'Toʻlov muddati: ' + sana(R.md) : R.mk === 1 ? 'Toʻlov muddati ertaga' : R.mk === 0 ? 'Toʻlov muddati bugun' : 'Toʻlov muddati ' + sana(R.md) + 'da oʻtgan');
+  function holat(h, b) {
+    if (b === undefined) b = bugun();
+    const R = { b, qol: null, tug: null, pk: null, qarz: 0, md: null, mk: null, kun: null, rang: '', ulush: 0, gap: [] };
+    if (pulli(h)) {
+      R.tug = tugaydi(h); R.pk = R.tug - b; R.qol = Math.max(0, qolgan(h, b)); R.ulush = Math.min(1, R.qol / +h.oy);
+      if (+h.q.s < 0) R.qarz = -qolgan(h, b);
+      R.gap.push(pulGap(R));
+    }
+    R.md = muddat(h, b);
+    if (R.md !== null) { R.mk = R.md - b; R.gap.push(mudGap(R)); }
+    const K = [R.pk, R.mk].filter((x) => x !== null);
+    if (K.length) { R.kun = Math.min.apply(null, K); R.rang = (R.pk !== null && R.pk <= 0) || (R.mk !== null && R.mk < 0) ? 'bad' : R.kun <= eslat(h) ? 'wr' : 'ok'; }
+    return R;
+  }
+
+  // ---------------------------------------------------------------- bazadagi hisoblar
+  function ol(id) { const h = (B().load().cfg || {})[OLD + id]; return h && typeof h === 'object' ? h : null; }
+  function royxat() {
+    const c = B().load().cfg || {}, b = bugun();
+    return Object.keys(c).filter((k) => k.indexOf(OLD) === 0 && c[k] && typeof c[k] === 'object').map((k) => ({ id: k.slice(OLD.length), h: c[k], R: holat(c[k], b) }))
+      .sort((x, y) => (x.R.kun === null ? 1e6 : x.R.kun) - (y.R.kun === null ? 1e6 : y.R.kun) || nomi(x.h).localeCompare(nomi(y.h)) || (x.id < y.id ? -1 : 1));
+  }
+
+  // ---------------------------------------------------------------- huquq: faqat egasi. Asosiy qurilma 1.3.8 dan eski boʻlsa, u yozuvni xodimlarning telefoniga ham yuborardi, shuning uchun avval oʻsha yangilanadi
+  const egasi = (X) => !X || X.owner();
+  const mumkin = (X) => { try { return egasi(X); } catch (e) { return false; } };
+  const eskiServer = () => { const q = W.QSync; return !!(q && q.ulangan && q.ulangan()) && !(+((B().load().cfg || {}).srv) >= 138); };
+  const eskiGap = () => { let t = 0; try { t = W.QSync.holat().hubTel; } catch (e) { /* holat yoʻq */ } return t ? 'Asosiy qurilmadagi dastur hali eski. Avval uni yangilang' : 'Asosiy kompyuterdagi dastur hali eski. Avval uni yangilang'; };
+  const tosiq = (X) => (!egasi(X) ? 'Kommunal toʻlovlarni faqat doʻkon egasi yuritadi' : eskiServer() ? eskiGap() : '');
+  const rad = (err, maydon) => ({ ok: false, err, txt: err, maydon: maydon || '' }), ha = (o) => Object.assign({ ok: true, err: '', txt: '' }, o);
+  function yoz(id, h) {          // sozlama obyektining oʻzi oʻzgartirilmaydi: yangisi qoʻyiladi, sinxron farqni shundan topadi
+    const db = B().load(), c = Object.assign({}, db.cfg);
+    if (h) c[OLD + id] = h; else delete c[OLD + id];
+    db.cfg = c; B().save(db, 'sozlama');
+  }
+
+  // ---------------------------------------------------------------- yozish
+  const qisqart = (v, n) => String(v === undefined || v === null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+  // kabinet manzili: faqat https (telefon ilovasi boshqasini ochmaydi). '' — yozilmagan, null — notoʻgʻri
+  function manzil(v) {
+    let s = String(v === undefined || v === null ? '' : v).trim();
+    if (!s) return '';
+    s = 'https://' + s.replace(/^https?:\/\//i, '');
+    if (s.length > 300 || !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?([/?#][^\s"'<>\\]*)?$/i.test(s)) return null;
+    return s;
+  }
+  const kunlarOk = (L) => [...new Set((Array.isArray(L) ? L : []).map(butun).filter((n) => (n >= 1 && n <= 31) || (n <= -1 && n >= -27)))].slice(0, 4).sort((a, b) => a - b);
+  const kunChek = (k, b) => (!kunOk(k) ? 'Toʻlov kunini tanlang' : kunR(k) > b ? 'Toʻlov kuni bugundan keyin boʻlmaydi' : kunR(k) < b - ORQA ? 'Toʻlov kuni juda eski' : '');
+
+  // yoziladigan hisobni tekshirib tayyorlaydi (hali yozilmaydi): shaklda natija oldindan koʻrinib turadi
+  function tayyorla(o) {
+    const db = B().load(), b = bugun(), a = o.id ? ol(o.id) : null, T = turi(o.tur);
+    if (o.id && !a) return rad('Bu hisob oʻchirilgan');
+    if (!o.id && royxat().length >= KOP) return rad('Koʻpi bilan ' + KOP + ' ta hisob qoʻshiladi');
+    const h = { tur: T.id, nom: qisqart(o.nom, 40), raqam: qisqart(o.raqam, 60), url: manzil(o.url), br: db.br.length > 1 && db.br.some((x) => x.id === o.br) ? o.br : '', oy: butun(o.oy), pul: o.pul ? 1 : 0, md: kunlarOk(o.md), esl: eslat(o), yop: '', tl: (a && a.tl) || [] };
+    if (T.id === 'boshqa' && !h.nom) return rad('Nima uchun toʻlashingizni yozing', 'nom');
+    if (h.nom === T.nom) h.nom = '';
+    if (h.oy < 0 || h.oy > SUM) return rad('Oylik summani tekshiring', 'oy');
+    if (h.pul && !h.oy) return rad('Oyiga oʻrtacha qancha toʻlashingizni yozing', 'oy');
+    if (h.url === null) return rad('Kabinet manzilini tekshiring. Masalan: cabinet.het.uz', 'url');
+    const p = o.tolov && butun(o.tolov.s) > 0 ? { k: o.tolov.k, s: butun(o.tolov.s) } : null;
+    if (h.pul && !(a && a.q) && !p) return rad('Oxirgi toʻlov summasini yozing', 'ts');
+    if (p) { const z = p.s > SUM ? 'Toʻlov summasini tekshiring' : kunChek(p.k, b); if (z) return rad(z, 'ts'); }
+    if (a && a.q) h.q = a.q;
+    if (a && a.real) h.real = a.real;
+    const oldY = kunS(b - 1);          // yangi hisobda (yoki toʻlov kuni oʻzgarsa) oʻtib ketgan muddatlar surishtirilmaydi
+    h.yop = a && JSON.stringify(kunlarOk(a.md)) === JSON.stringify(h.md) && a.yop ? a.yop : a && a.yop > oldY ? a.yop : oldY;
+    if (p && !(a && a.q)) {          // birinchi toʻlov: hisob shundan boshlanadi. U keyingi muddatdan 10 kungacha oldin boʻlsa, oʻsha muddat uchun toʻlangan
+      h.q = { k: p.k, s: p.s }; h.tl = [{ k: p.k, s: p.s }].concat(h.tl).slice(0, 12);
+      const y = yopadi(Object.assign({}, h, { yop: kunS(kunR(p.k) - 1) }), kunR(p.k));
+      if (y && y.n >= b && y.n - kunR(p.k) <= 10 && kunS(y.n) > h.yop) h.yop = kunS(y.n);
+    }
+    return ha({ h });
+  }
+  function saqla(X, o) {
+    const t = tosiq(X), r = t ? rad(t) : tayyorla(o); if (!r.ok) return r;
+    const id = o.id || yangiId(B().load());
+    yoz(id, r.h);
+    return ha({ id });
+  }
+  function yangiId(db) { const c = db.cfg || {}; let id; do { id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6); } while (c[OLD + id]); return id; }
+
+  // toʻlovdan keyingi hisob. o: {k, s, yop: 1 — muddat ham yopilsin}
+  function keyin(h, o) {
+    const n = Object.assign({}, h), K = kunR(o.k), y = o.yop ? yopadi(h, K) : null;
+    if (h.pul && o.s > 0) {
+      if (!h.q) n.q = { k: o.k, s: o.s };
+      else if (h.real && h.real.k > o.k) n.q = h.q;          // bu toʻlov keyinroq kabinetda koʻrilgan qoldiqning ichida
+      else if (K < kunR(h.q.k)) n.q = { k: h.q.k, s: h.q.s + o.s };
+      else { const z = qolgan(h, K); n.q = { k: o.k, s: (h.q.s < 0 ? z : Math.max(0, z)) + o.s }; }          // taxmin noldan pastga tushmaydi, kabinetda koʻrilgan qarz esa ayriladi
+    }
+    if (y && (!h.yop || kunS(y.n) > h.yop)) n.yop = kunS(y.n);
+    n.tl = [{ k: o.k, s: o.s, q0: h.q || null, y0: h.yop || '' }].concat(h.tl || []).slice(0, 12);
+    return n;
+  }
+  function tola(X, id, o) {
+    const t = tosiq(X), h = ol(id); if (t) return rad(t);
+    if (!h) return rad('Bu hisob oʻchirilgan');
+    const s = butun(o.s), z = kunChek(o.k, bugun());
+    if (z) return rad(z, 'k');
+    if (s < 0 || s > SUM || (!s && !(o.yop && yopadi(h, kunR(o.k))))) return rad('Toʻlov summasini yozing', 's');
+    const n = keyin(h, { k: o.k, s, yop: o.yop });
+    yoz(id, n);
+    return ha({ h: n });
+  }
+  /* kabinetda koʻrilgan haqiqiy qoldiq (qarz — manfiy): hisob shu sondan qayta boshlanadi. Oldingi haqiqiy qoldiqdan beri kamida 7 kun oʻtgan boʻlsa, oyiga qancha ketayotgani ham chiqadi */
+  function qoldiq(X, id, o) {
+    const t = tosiq(X), h = ol(id); if (t) return rad(t);
+    if (!h) return rad('Bu hisob oʻchirilgan');
+    const b = bugun(), k = o.k || kunS(b), s = butun(o.s), z = kunChek(k, b);
+    if (z) return rad(z, 's');
+    if (Math.abs(s) > SUM) return rad('Qoldiqni tekshiring', 's');
+    const n = Object.assign({}, h, { real: { k, s }, q: { k, s }, tl: (h.tl || []).map((x) => ({ k: x.k, s: x.s })) });
+    let taklif = 0;
+    if (h.real && kunR(k) - kunR(h.real.k) >= 7) {          // q0 bor toʻlovlar oʻsha qoldiqdan keyin yozilgan
+      const T = (h.tl || []).filter((x) => 'q0' in x), ket = h.real.s + T.reduce((a, x) => a + x.s, 0) - s, oy = yaxla((ket / (kunR(k) - kunR(h.real.k))) * 30);
+      if (ket > 0 && T.length < 12 && Math.abs(oy - (+h.oy || 0)) > 0.1 * (+h.oy || 0)) taklif = oy;
+    }
+    yoz(id, n);
+    return ha({ taklif });
+  }
+  const yaxla = (n) => { const q = n >= 1e6 ? 1e4 : 1e3; return Math.max(q, Math.round(n / q) * q); };
+  function oylik(X, id, s) {
+    const t = tosiq(X), h = ol(id); if (t) return rad(t);
+    if (!h) return rad('Bu hisob oʻchirilgan');
+    if (!(butun(s) > 0) || butun(s) > SUM) return rad('Oylik summani tekshiring', 'oy');
+    yoz(id, Object.assign({}, h, { oy: butun(s) }));
+    return ha();
+  }
+  const qaytadi = (h) => !!(h.tl && h.tl[0] && 'q0' in h.tl[0]);          // undan keyin haqiqiy qoldiq yozilmagan
+  function bekor(X, id) {
+    const t = tosiq(X), h = ol(id); if (t) return rad(t);
+    if (!h || !qaytadi(h)) return rad('Bekor qilinadigan toʻlov yoʻq');
+    const z = h.tl[0], n = Object.assign({}, h, { yop: z.y0 || '', tl: h.tl.slice(1) });
+    if (z.q0) n.q = z.q0; else delete n.q;
+    yoz(id, n);
+    return ha({ s: z.s });
+  }
+  function ochir(X, id) { const t = tosiq(X); if (t) return rad(t); if (!ol(id)) return rad('Bu hisob oʻchirilgan'); yoz(id, null); return ha(); }
+
+  // ---------------------------------------------------------------- eslatma: egasining «bugungi ishlar»i, qoʻngʻiroqchasi va kuniga bir martalik xabar
+  const PUL = (n, k) => (k > 1 ? n + ': pul taxminan ' + k + ' kunda tugaydi' : k === 1 ? n + ': pul taxminan ertaga tugaydi' : k === 0 ? n + ': pul taxminan bugun tugaydi' : n + ': pul tugagan boʻlishi mumkin');
+  const MUD = (n, k) => (k > 1 ? n + ': toʻlov muddatiga ' + k + ' kun qoldi' : k === 1 ? n + ': toʻlov muddati ertaga' : k === 0 ? n + ': toʻlov muddati bugun' : n + ': toʻlov muddati oʻtib ketdi');
+  const QIS = (k, p) => (k > 1 ? k + ' kun qoldi' : k === 1 ? 'ertaga' : k === 0 ? 'bugun' : p ? 'pul tugagan' : 'muddati oʻtgan');
+  function ishlar(X) {
+    if (!mumkin(X)) return [];
+    const L = [];
+    royxat().forEach(({ id, h, R }) => {
+      const S = [['pul', R.pk], ['muddat', R.mk]].filter((x) => x[1] !== null && x[1] >= -ESKI && x[1] <= eslat(h)).sort((a, b) => a[1] - b[1]);
+      if (!S.length) return;
+      const [sabab, kun] = S[0], p = sabab === 'pul', n = nomi(h), qarz = p && R.qarz > 0;
+      const ikki = p ? (R.md !== null ? mudGap(R) : '') : R.pk !== null ? pulGap(R) : '';
+      L.push({ id, nom: n, kun, sabab, gap: qarz ? n + ': kabinetda qarz yozilgan' : (p ? PUL : MUD)(n, kun), izoh: ikki || (+h.oy > 0 ? 'Oyiga oʻrtacha ' + pul(h.oy) + ' soʻm' : 'Kabinetni tekshirib, toʻlovni yozib qoʻying'), qisqa: qarz ? 'qarz' : QIS(kun, p) });
+    });
+    return L.sort((a, b) => a.kun - b.kun);
+  }
+  function vazifa(X) {
+    const L = ishlar(X), n = L.length; if (!n) return null;
+    const x = L[0], o = { id: 'kom', prio: x.kun <= 1 ? 'y' : 'o', c: x.kun <= 0 ? 'r' : 'a', icon: 'wallet', oyna: 'kommunal', page: 'Sozlama', roles: ['dir'] };
+    return Object.assign(o, n === 1 ? { title: x.gap, sub: x.izoh, btn: 'Ochish', kom: x.id } : { title: n + ' ta kommunal toʻlov vaqti yaqin', sub: L.slice(0, 2).map((z) => z.nom + ': ' + z.qisqa).join(', ') + (n > 2 ? ' va yana ' + (n - 2) + ' ta' : ''), btn: 'Koʻrish' });
+  }
+
+  W.QOKommunal = { v: 1, TUR, ESL, ORQA, turi, nomi, bugun, kunR, kunS, holat, royxat, ol, yopadi, keyin, tayyorla, saqla, tola, qoldiq, oylik, bekor, qaytadi, ochir, manzil, ishlar, vazifa, mumkin, tosiq };
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-kommunal:end*/
+
+/*qo-gap-til:begin v1 — ilova ruscha yoki inglizcha ishlaganda roʻyxat gapini ajratuvchi (kirish/ovoz/qo-ovoz.js) biladigan soʻzlarga oʻgiradi:
+    «Бекзоду 3 мешка цемента» → «⟦Бекзод⟧ 3 qop sement», «10 lamps for Akmal» → «⟦Akmal⟧ 10 lampa», «удали последнее» → «oxirgisini ochir».
+  Miqdor, birlik, oʻxshash nomlar va xaridor haqidagi hamma qoida ajratuvchining oʻzida qoladi. Oʻzbekchada bu modul hech narsa qilmaydi.
+    QOGapTil.bor()     ilova tili ruscha yoki inglizchami
+    QOGapTil.nom(s)    mahsulot nomi → ajratuvchiga beriladigan nom (umumiy katalogdagi mahsulot boʻlsa, uning oʻzbekcha nomi)
+    QOGapTil.gap(s, X) → oʻgirilgan gap. ⟦…⟧ — xaridor: ismi yoki belgisi (qo-gap.js, belgilar()). X.ism(w) — shu soʻz odam ismimi, X.mijoz(w) — mijozlar nomida bormi, X.ismlar() — mijozlar nomi (yozilishi yoki eshitilishi boshqa ism ham topiladi)
+    QOGapTil.asl(s)    «tushunilmadi» xabari uchun: oʻgirilgan soʻzlar oʻrniga odam yozganini qaytaradi
+    QOGapTil.nutq()    telefonning nutq xizmatiga beriladigan til (qo-nutq.js)
+    QOGapTil.topil(h, q)  mahsulot qidirish: h — mahsulotning nomi, artikuli va belgilari (B().norm), q — odam yozgani (B().norm). Avval oddiy qidiruv,
+                       topilmasa boshqa alifboda va boshqa tilda: «цемент», «cement», «гвозди» → «Sement M400», «Mix 100 mm». Oʻzbekchada ham ishlaydi:
+                       ruscha nomli mahsulotni («Гвозди 100 мм») oʻzbekcha soʻz bilan topadi, lotincha nomda esa qidiruv avvalgidek
+    QOGapTil.isit(L)     katta doʻkonda birinchi qidiruv ham tez boʻlishi uchun nomlarni oldindan tayyorlaydi: L — [[h, nomi], …]
+    QOGapTil.odam(h, q)   odam ismi: alifbosi yoki yozilishi boshqa boʻlsa ham («Бекзод» → «Bekzod», «Уткир» → «Oʻtkir»). Sahifalar ikkalasini QOTil.top, QOTil.odam orqali chaqiradi (qo-til.js)*/
+(function (W) {
+  'use strict';
+  if (W.QOGapTil) return;
+  const til = () => (W.QOTil ? W.QOTil.til() : 'uz'), bor = () => til() !== 'uz' && !!(W.QOV && W.QOV.fold), F = (s) => W.QOV.fold(s);
+  const toplam = (s) => new Set(s.split(/\s+/)), KIR = /[А-Яа-яЁё]/;
+
+  // ---------------------------------------------------------------- ruscha soʻz oʻzagi (F dan keyingi lotincha yozuvda): «саморезов», «саморезы» → samorez, «розеток», «розетки» → rozetk
+  const OX = 'yami ami ogo ego omu emu imi yaya aya yuyu uyu ie oe ee iy oy ey ov ev ix im om em yam am yax ax yu ya a e i o u y'.split(' ').sort((a, b) => b.length - a.length);
+  function ozak(w) {
+    for (const o of OX) if (w.length - o.length >= 3 && w.slice(-o.length) === o) { w = w.slice(0, -o.length); break; }
+    return w.replace(/([aeiou])ek$/, '$1yk').replace(/([^aeiou])[oe]k$/, '$1k');
+  }
+  const yosiz = (w) => w.replace(/ё/g, 'е').replace(/Ё/g, 'Е');
+  const qattiq = (w) => w.toLowerCase().replace(/ё/g, 'е').replace(/ь/g, '');          // buyruq soʻzi: nutq modeli «исправь» ni «исправ» deb yozishi mumkin
+  // inglizcha birlik son: «boxes» → box, «batteries» → battery
+  const birlikda = (w) => (w.length < 4 || /(?:ss|us|is)$/.test(w) ? w : /(?:ch|sh|x|ss|zz)es$/.test(w) ? w.slice(0, -2) : w.replace(/(..)ies$/, '$1y').replace(/s$/, ''));
+
+  // ---------------------------------------------------------------- lugʻatlar: ajratuvchi biladigan soʻz ← aytilishi. Ruschaning koʻpi ajratuvchi lugʻatida (SYN) bor, bu yerda faqat unda yoʻqlari
+  // oʻlchov birliklari. Yulduzchalisi mahsulot ham boʻla oladi, shuning uchun faqat yonida son boʻlsa birlik
+  const BIR = {
+    ru: { '*qop': 'мешок', metr: 'метр', kilo: 'кило килограмм кг', gramm: 'грамм', dona: 'штука шт', litr: 'литр', '*list': 'лист', '*rulon': 'рулон моток', '*pachka': 'пачка упаковка уп коробка ящик', '*juft': 'пара', '*banka': 'банка бутылка баллон флакон тюбик туба канистра', '*baraban': 'барабан бухта катушка', kvadrat: 'квадрат' },
+    en: { '*qop': 'bag sack', metr: 'meter metre m', kilo: 'kilo kilogram kg kgs', gramm: 'gram g', dona: 'piece pc pcs item unit', litr: 'liter litre l', '*list': 'sheet', '*rulon': 'roll', '*pachka': 'pack packet package box carton', '*juft': 'pair', '*banka': 'can tin bottle tube canister', '*baraban': 'drum coil reel spool' }
+  };
+  const SOZ = {
+    ru: { qora: 'черный', kabel: 'кабельный', plyonka: 'пленка', tashqi: 'накладной наружный уличный', ichki: 'внутренний скрытый', kanalizatsiya: 'канализация канализационный', 'gofra truba': 'гофротруба', 'elektr hisoblagich': 'электросчетчик', chozinchoq: 'линейный', dush: 'душ душевой', jilvir: 'шлифовальный наждачный',
+      chuqur: 'глубокий', aerozol: 'аэрозольный', birikma: 'соединитель', burchak: 'угловой', gidroizolyatsiya: 'гидроизоляционный гидроизоляция', 'bug izolyatsiya': 'пароизоляционный', paxta: 'хлопковый хлопчатобумажный', rezinali: 'прорезиненный резиновый', togora: 'таз', arqon: 'шнур веревка', supurgi: 'метла',
+      daraja: 'уровень уровня', passatij: 'плоскогубцы пассатижи', chelak: 'ведро ведер', ohak: 'известь', shchit: 'щит щиток электрощит', orinli: 'место местный', klavishli: 'клавиша клавишный', modulli: 'модуль модульный', fazali: 'фаза фазный', qutbli: 'полюс полюсный', qutisi: 'коробка', gipsokarton: 'гкл', lampa: 'лампа лампочка', moyqalam: 'щетка', 'mineral paxta': 'минвата минплита', 'qum sement': 'пескобетон',
+      amper: 'ампер амперный', vatt: 'ватт ваттный вт', millimetr: 'миллиметр', santimetr: 'сантиметр', dyuym: 'дюйм дюймовый', gradus: 'градус', marka: 'марка', som: 'сум сумов', ming: 'тысяча тыс', yarim: 'половина', bir: 'одно одну одного', '700': 'семьсот', '800': 'восемьсот', '900': 'девятьсот',
+      '1 klavishli': 'одноклавишный', '2 klavishli': 'двухклавишный', '3 klavishli': 'трехклавишный', '1 orinli': 'одноместный одинарный', '2 orinli': 'двухместный двойной', '1 fazali': 'однофазный', '3 fazali': 'трехфазный', '1 qutbli': 'однополюсный', '2 qutbli': 'двухполюсный', '3 qutbli': 'трехполюсный', 'yarim kilo': 'полкило', 'yarim qop': 'полмешка', 'yarim metr': 'полметра', 'yarim litr': 'поллитра',
+      '': 'проникновения для под из на в во за с со к ко от же мне нам ему ей им еще также тоже потом всего итого пожалуйста запиши запишите добавь добавьте добавить дай дайте нужно нужен нужна нужны надо хочу возьму возьмите положи положите принеси выпиши выпишите отпусти отпустите пусть будет ладно хорошо список заказ отложи отложите собери соберите приготовь приготовьте посчитай посчитайте оформи оформите' },
+    en: { kabel: 'cable', sim: 'wire cord', 'internet kabel': 'ethernet network', rozetka: 'socket outlet', viklyuchatel: 'switch', tashqi: 'outdoor outside external surface exterior', ichki: 'indoor inside internal flush interior', qutisi: 'box', klemma: 'terminal', uzaytirgich: 'extension', vilka: 'plug', gofra: 'corrugated',
+      truba: 'pipe', 'gofra truba': 'conduit', pvx: 'pvc', styajka: 'tie', avtomat: 'breaker', uzo: 'rcd', difavtomat: 'rcbo', shchit: 'board', 'elektr hisoblagich': 'electricity', rele: 'relay', kuchlanish: 'voltage', lampa: 'bulb lamp', sham: 'candle', dumaloq: 'round', projektor: 'floodlight spotlight projector', lenta: 'strip tape', patron: 'holder', chiroq: 'light fixture', chozinchoq: 'linear',
+      datchikli: 'motion sensor', mufta: 'coupling', burchak: 'elbow corner angle bracket', troynik: 'tee', amerikanka: 'union', kran: 'valve', sharli: 'ball', rezbali: 'threaded', zaglushka: 'cap', aylanma: 'bypass', qisqich: 'clip clamp', smesitel: 'faucet tap mixer', rakovina: 'basin sink washbasin', oshxona: 'kitchen', vanna: 'bath bathtub bathroom', dush: 'shower',
+      shlang: 'hose', egiluvchan: 'flexible', sifon: 'siphon trap', unitaz: 'toilet', bachok: 'cistern', armatura: 'fitting', zigir: 'flax hemp', kanalizatsiya: 'drain drainage sewer sewage', reviziya: 'inspection', samorez: 'screw', qora: 'black', oq: 'white', jigarrang: 'brown', shaffof: 'clear transparent', tom: 'roofing roof', metall: 'metal steel', yogoch: 'wood wooden',
+      dyubel: 'anchor rawlplug', mix: 'nail', bolt: 'bolt', gayka: 'nut', shpilka: 'rod', kimyoviy: 'chemical', perforirlangan: 'perforated', bolga: 'hammer', ruletka: 'ruler', daraja: 'level', otvertka: 'screwdriver', toplam: 'set kit', passatij: 'plier', kusachka: 'cutter nipper', pichoq: 'knife knive', qurilish: 'construction building', shpatel: 'spatula', kelma: 'trowel',
+      kalit: 'wrench spanner', indikator: 'tester', kesish: 'cutting', disk: 'disc disk wheel', olmos: 'diamond', beton: 'concrete', jilvir: 'sanding sandpaper', burgu: 'drill', bita: 'bit', koronka: 'core', mikser: 'mixing', nasadka: 'paddle', boyoq: 'paint', emulsiya: 'emulsion', fasad: 'facade', emal: 'enamel', parket: 'parquet', lak: 'varnish lacquer', gruntovka: 'primer',
+      chuqur: 'deep', kolor: 'tint colorant pigment', erituvchi: 'solvent thinner', valik: 'roller', moyqalam: 'brush paintbrush', malyar: 'masking painter', aerozol: 'spray aerosol', sement: 'cement', kafel: 'tile', kley: 'glue adhesive', shpaklyovka: 'putty filler', start: 'base', gips: 'gypsum', suvoq: 'plaster', alebastr: 'alabaster', qum: 'sand', aralashma: 'mix mixture',
+      fuga: 'grout', ohak: 'lime', montaj: 'expanding mounting', kopik: 'foam', pistolet: 'gun', silikon: 'silicone', germetik: 'sealant caulk', akril: 'acrylic', tozalagich: 'cleaner', gipsokarton: 'drywall plasterboard', profil: 'profile', 'profil cw': 'stud', 'profil uw': 'track', osma: 'hanger', togri: 'direct', birikma: 'connector', krab: 'crab', serpyanka: 'mesh', penoplast: 'polystyrene styrofoam',
+      mineral: 'mineral rock', paxta: 'cotton wool', penofol: 'foil', izolyatsiya: 'insulation', gidroizolyatsiya: 'waterproofing', mastika: 'mastic', plyonka: 'film sheeting', qolqop: 'glove', rezinali: 'rubber coated', himoya: 'safety protective', kozoynak: 'glass goggle', respirator: 'respirator mask', kaska: 'helmet hardhat', jilet: 'vest', chelak: 'bucket pail',
+      togora: 'tub', supurgi: 'broom', sugorish: 'garden watering', arqon: 'rope', n: 'no', zambil: 'wheelbarrow', gaz: 'gas', suv: 'water', universal: 'universal', orinli: 'gang way', modulli: 'module', fazali: 'phase', qutbli: 'pole', tomirli: 'core', amper: 'amp ampere a', vatt: 'watt w', mm: 'mm millimeter millimetre', santimetr: 'cm centimeter centimetre', dyuym: 'inch', gradus: 'degree', ml: 'ml milliliter',
+      som: 'sum uzs som', va: 'and plus', bilan: 'with', uchun: 'for', '': 'of the some please to on in at from by need needs want wants give take put write down add get him her me us them also then i we he she they will would like have more another total list order reserve prepare my this' }
+  };
+  // ikki-uch soʻzli atamalar
+  const IBORA = {
+    ru: { 'х б': 'paxta', 'под пистолет': 'pistoletli' },
+    en: { 'light bulb': 'lampa', 'light switch': 'viklyuchatel', 'circuit breaker': 'avtomat', 'extension cord': 'uzaytirgich', 'extension lead': 'uzaytirgich', 'power strip': 'uzaytirgich', 'junction box': 'taqsimlash qutisi', 'mounting box': 'podrozetnik', 'back box': 'podrozetnik', 'flush mounting box': 'podrozetnik', 'cable tie': 'styajka', 'zip tie': 'styajka', 'wire connector': 'klemma', 'wago connector': 'klemma wago', 'surface mounted': 'tashqi', 'flush mounted': 'ichki', 'wall mounted': 'tashqi', 'corrugated conduit': 'gofra truba',
+      'cable trunking': 'kabel kanal', 'electrical tape': 'izolenta', 'insulating tape': 'izolenta', 'insulation tape': 'izolenta', 'distribution board': 'shchit', 'electricity meter': 'elektr hisoblagich', 'power meter': 'elektr hisoblagich', 'lamp holder': 'patron', 'bulb holder': 'patron', 'led strip': 'led lenta', 'led tube': 'led trubka', 'motion sensor': 'datchikli', 'light fixture': 'chiroq',
+      'end cap': 'zaglushka', 'bypass bend': 'aylanma', 'pipe clip': 'qisqich', 'pipe insulation': 'truba izolyatsiyasi', 'ball valve': 'sharli kran', 'flush fitting': 'bachok armatura', 'floor drain': 'trap', 'shower drain': 'dush trap', 'shower floor drain': 'dush trap', 'drain pipe': 'kanalizatsiya truba', 'sewer pipe': 'kanalizatsiya truba', 'ptfe tape': 'fum lenta', 'teflon tape': 'fum lenta', 'ptfe thread seal tape': 'fum lenta',
+      'plumbers flax': 'zigir tola', 'plumber flax': 'zigir tola', 'roofing screw': 'tom samorez', 'dry wall': 'gipsokarton', 'dry wool': 'gipsokarton', 'drywall screw': 'samorez', 'drywall hanger': 'togri osma', 'direct hanger': 'togri osma', 'nail anchor': 'dyubel mix', 'hammer anchor': 'dyubel mix', 'wall anchor': 'dyubel', 'wall plug': 'dyubel', 'anchor bolt': 'anker bolt', 'expansion bolt': 'anker bolt', 'chemical anchor': 'kimyoviy anker', 'threaded rod': 'shpilka',
+      'tape measure': 'ruletka', 'measuring tape': 'ruletka', 'spirit level': 'daraja', 'putty knife': 'shpatel', 'side cutter': 'kusachka', 'wire cutter': 'kusachka', 'combination plier': 'passatij', 'utility knife': 'qurilish pichoq', 'voltage tester': 'indikator otvertka', 'tester screwdriver': 'indikator otvertka', 'drill bit': 'burgu', 'core bit': 'koronka', 'hole saw': 'koronka', 'screwdriver bit': 'bita',
+      'mixing paddle': 'mikser nasadka', 'emulsion paint': 'suv emulsiya', 'spray paint': 'aerozol boyoq', 'paint roller': 'valik', 'paint brush': 'moyqalam', 'masking tape': 'malyar lenta', 'tile adhesive': 'kafel kley', 'drywall adhesive': 'gipsokarton kley', 'base coat': 'start', 'finish coat': 'finish', 'finishing coat': 'finish', 'self leveling': 'quyma', 'self leveling floor': 'quyma pol', 'floor': 'pol',
+      'sand cement': 'qum sement', 'expanding foam': 'montaj kopik', 'spray foam': 'montaj kopik', 'foam cleaner': 'kopik tozalagich', 'gun grade': 'pistoletli', 'caulking gun': 'germetik pistolet', 'caulk gun': 'germetik pistolet', 'construction adhesive': 'suyuq mix', 'liquid nail': 'suyuq mix', 'all purpose': 'universal', 'moisture resistant': 'namga chidamli', 'water resistant': 'namga chidamli', 'gypsum board': 'gipsokarton', 'cross connector': 'krab birikma',
+      'joint tape': 'serpyanka', 'mesh tape': 'serpyanka', 'mesh joint tape': 'serpyanka', 'corner bead': 'burchak profil', 'mineral wool': 'mineral paxta', 'glass wool': 'mineral paxta', 'foil insulation': 'penofol', 'roofing felt': 'rubiroid', 'vapor barrier': 'bug izolyatsiya', 'vapor barrier film': 'bug izolyatsiya plyonka', 'plastic sheeting': 'plyonka', 'plastic film': 'plyonka', 'hard hat': 'kaska', 'safety glass': 'himoya kozoynak',
+      'safety goggle': 'himoya kozoynak', 'dust mask': 'respirator', 'hi vis': 'signal', 'mason line': 'qurilish arqon', 'masons line': 'qurilish arqon', 'string line': 'arqon', 'garden hose': 'sugorish shlang', 'bottle trap': 'sifon', 'sink trap': 'sifon', 'basin trap': 'rakovina sifon', 'inspection tee': 'reviziya', 'inspection pipe': 'reviziya', 'pipe wrench': 'gaz kalit', 'tile grout': 'fuga', 'polystyrene foam': 'penoplast', 'mixing tub': 'qurilish togora', 'construction tub': 'qurilish togora', 'pan head': 'klop', 'bonding primer': 'betonokontakt', 'plastic bag': 'qop', 'sack': 'qopcha', 'angle bracket': 'burchak' }
+  };
+  // buyruqlar
+  const AMAL = {
+    ru: { och: 'удали удалить удалите удари ударь убери убрать уберите вычеркни вычеркнуть вычеркните сотри стереть отмени отменить', toz: 'очисти очистить очистите сбрось сбросить', qil: 'сделай сделайте исправь исправить исправьте измени изменить измените поменяй поменяйте поставь поставьте замени замените', oxir: 'последний последнее последнюю последняя последнего последние последних', ham: 'все весь список списка корзину корзина корзины заказ заказа', xar: 'клиент клиенту клиента покупатель покупателю покупателя список списку списке корзина корзину корзине заказ заказу заказе', yangi: 'новый новому нового новую новая новой новом следующий следующему следующего следующую следующей следующем другой другому другую другом', tashla: 'позицию позиция товар строку строка' },
+    en: { och: 'remove delete erase cancel drop', toz: 'clear reset empty', qil: 'make change set correct', oxir: 'last', ham: 'all everything list cart basket order', xar: 'customer client buyer list cart basket order', yangi: 'new next another', tashla: 'the one item line product it' }
+  };
+  // faqat qidiruvda (topil): keng maʼnoli soʻzning qoʻshimcha muqobillari
+  const YANA = {
+    ru: { краска: 'emulsiya emal', провод: 'simli', клей: 'suyuq+mix', дрель: 'parma burgu', сверло: 'burgu', бур: 'parma', отвод: 'burchak', угол: 'burchak', тройник: 'troynik', удлинитель: 'uzaytirgich', упаковка: 'paket', инструмент: 'bolga otvertka passatij kalit kusachka pichoq shpatel kelma ruletka daraja', очки: 'kozoynak', лента: 'izolenta', изоляция: 'penofol gidroizolyatsiya' },
+    en: { paint: 'emulsiya emal', wire: 'simli', adhesive: 'suyuq+mix', drill: 'parma', bit: 'burgu parma', insulation: 'penofol gidroizolyatsiya', tool: 'bolga otvertka passatij kalit kusachka pichoq shpatel kelma ruletka daraja', tape: 'izolenta', switch: 'viklyuchatel', gang: 'klavishli', way: 'klavishli' }
+  };
+  const TARTIB = { ru: 'перв втор трет четверт пят', en: 'first second third fourth fifth' }, TARTIBU = ['birinchi', 'ikkinchi', 'uchinchi', 'tortinchi', 'beshinchi'];
+  // odam nomiga qoʻshiladigan soʻzlar
+  const QARIN = { ака: 'aka', аке: 'aka', опа: 'opa', опе: 'opa', уста: 'usta', усте: 'usta', мастер: 'usta', мастеру: 'usta', мастера: 'usta', aka: 'aka', opa: 'opa', usta: 'usta' };
+  const RANG = { ru: 'красн бел черн син зелен желт сер коричнев', en: 'red white black blue green yellow gray grey brown' };
+  // sonlar
+  const SON = {}; 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ').forEach((w, i) => { SON[w] = i; }); 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ').forEach((w, i) => { SON[w] = (i + 2) * 10; });
+  const SONR = {}; [[0, 'ноль нуль'], [1, 'один одна одно одну одного'], [2, 'два две двух'], [3, 'три трех'], [4, 'четыре четырех'], [5, 'пять'], [6, 'шесть'], [7, 'семь'], [8, 'восемь'], [9, 'девять'], [40, 'сорок'], [90, 'девяносто'], [100, 'сто'], [200, 'двести'], [300, 'триста'], [400, 'четыреста']].forEach(([n, w]) => w.split(' ').forEach((x) => { SONR[x] = n; }));
+  'десять одиннадцать двенадцать тринадцать четырнадцать пятнадцать шестнадцать семнадцать восемнадцать девятнадцать'.split(' ').forEach((w, i) => { SONR[w] = 10 + i; }); [['двадцать', 20], ['тридцать', 30], ['пятьдесят', 50], ['шестьдесят', 60], ['семьдесят', 70], ['восемьдесят', 80], ['пятьсот', 500], ['шестьсот', 600], ['семьсот', 700], ['восемьсот', 800], ['девятьсот', 900]].forEach(([w, n]) => { SONR[w] = n; });
+
+  // ---------------------------------------------------------------- lugʻatlarni bir marta tayyorlash
+  const TAY = {}; let SH = null, PS = new Map(); const ASL = new Map();
+  function tayyor(l) {
+    if (TAY[l]) return TAY[l];
+    const kal = l === 'ru' ? (w) => ozak(F(yosiz(w))) : (w) => birlikda(w.toLowerCase()), T = TAY[l] = { kal, B: new Map(), S: new Map(), I: new Map(), I0: new Set(), A: {}, R: new Set() };
+    Object.keys(BIR[l]).forEach((k) => BIR[l][k].split(' ').forEach((w) => T.B.set(kal(w), k)));
+    Object.keys(SOZ[l]).forEach((k) => SOZ[l][k].split(' ').forEach((w) => { const x = kal(w); if (!T.S.has(x)) T.S.set(x, k); }));
+    Object.keys(IBORA[l]).forEach((k) => { const w = k.split(' ').map((x) => (/\d/.test(x) ? x : kal(x))); T.I.set(w.join(' '), IBORA[l][k]); T.I0.add(w[0]); });
+    Object.keys(AMAL[l]).forEach((k) => { T.A[k] = new Set(AMAL[l][k].split(' ').map(qattiq)); });
+    T.IS = new Map(); T.I.forEach((v, k) => k.split(' ').forEach((w) => { if (!T.IS.has(w)) T.IS.set(w, new Set()); T.IS.get(w).add(v); }));          // atamaning bitta soʻzi: tape → izolenta, ruletka …
+    T.Y = new Map(); Object.keys(YANA[l]).forEach((k) => T.Y.set(kal(k), YANA[l][k].split(' ').map((v) => v.replace('+', ' '))));
+    RANG[l].split(' ').forEach((w) => T.R.add(l === 'ru' ? F(w) : w));
+    return T;
+  }
+  // ajratuvchi lugʻatidagi soʻzlarning oʻzagi: «саморезов» → «samorez»
+  function shakllar() { if (!SH) { SH = new Map(); Object.keys(W.QOV.SYN || {}).forEach((f) => { const s = ozak(f); if (f.length > 2 && !SH.has(s)) SH.set(s, f); }); } return SH; }
+  // ajratuvchida bitta soʻz boʻlib turadigan qoʻshma nomlar: mahsulot nomida ham, gapda ham boʻlaklab beriladi
+  const QISQA = { amper: 'a', vatt: 'w', santimetr: 'sm', millimetr: 'mm', metr: 'm', kilo: 'kg', litr: 'l', gramm: 'g' };          // mahsulot nomida oʻlcham qisqa yoziladi: «16A», «60 sm»
+  const QOSHMA = { namgachidamli: 'namga chidamli', minvata: 'mineral paxta', suvemulsiya: 'suv emulsiya', qumsement: 'qum sement', dyubelmix: 'dyubel mix', suyuqmix: 'suyuq mix', fumlenta: 'fum lenta', zigirtola: 'zigir tola', fantruba: 'kanalizatsiya truba', almazniydisk: 'olmos disk', setkabeli: 'internet kabel', kabelkanal: 'kabel kanal', raspredkorobka: 'taqsimlash qutisi', togriosma: 'togri osma', bugizolyatsiya: 'bug izolyatsiya', gibkiyshlang: 'egiluvchan shlang' };
+  const yoyiq = (f) => { const c = W.QOV.SYN && W.QOV.SYN[f] && W.QOV.SYN[f][0]; return QOSHMA[c] || f; };
+  const tanish = (f) => !!((W.QOV.SYN && W.QOV.SYN[f]) || W.QOV.UN[f] || W.QOV.numTok(f));
+
+  const sonmi = (x) => !!x && (x.t === 's' || (KIR.test(x.w) && !!W.QOV.numTok(F(x.w))));
+  // bitta soʻz → ajratuvchi biladigani; '' — tashlab ketiladi; null — notanish. yon — yonida son bormi
+  function soz(l, T, w, yon, nomda) {
+    if (l === 'ru' && !KIR.test(w)) return null;          // lotincha yozilgani oʻzbekcha yoki model nomi
+    const x = T.kal(w), f = tanish(F(w)) ? F(w) : F(yosiz(w)), b = T.B.get(x);
+    if (b && (b[0] !== '*' || yon)) return b.replace('*', '');
+    if (T.S.has(x)) { const s = T.S.get(x); if (!(nomda && (s === 'som' || s === ''))) return s; if (s === '') return ''; }
+    if (b === '*qop') return 'qopcha';          // yonida son yoʻq: birlik emas, mahsulot
+    if (l === 'ru') { if (tanish(f)) return yoyiq(f); if (shakllar().has(x)) return yoyiq(SH.get(x)); if (PS.has(x)) return PS.get(x); return null; }
+    if (b) return b === '*list' || b === '*rulon' ? b.slice(1) : b === '*juft' ? 'juft' : b === '*pachka' ? 'qutisi' : f;
+    return PS.has(x) ? PS.get(x) : null;
+  }
+
+  // son bilan aytiladigan oʻlcham: «2-gang switch» → «2 klavishli viklyuchatel», «3-wire» → «3 simli», «на 3 провода» → «3 simli»
+  const OLCHAM = toplam('amper vatt millimetr santimetr mm dyuym gradus ml marka som somdan ming x klavishli orinli modulli fazali qutbli simli tomirli va bilan uchun');
+  const SIFAT = { wire: 'simli', core: 'tomirli', gang: 'orinli', way: 'orinli', pole: 'qutbli', phase: 'fazali', module: 'modulli', socket: 'orinli' };
+  function sifat(l, T, L, i) {
+    const x = T.kal(L[i].w);
+    if (l === 'en' && (x === 'stud' || x === 'track') && L.some((y) => /^[cu]w$/i.test(y.w))) return 'profil';
+    let j = i - 1, ch = ''; while (j >= 0 && L[j].t === 'b') { ch = L[j].w + ch; j--; } if (j < 0 || !sonmi(L[j])) return '';
+    // «клемма, 3 провода», «удлинитель на 4 розетки»: son shu tovarning oʻlchami, alohida tovar emas
+    const oldi = (r) => [L, L.old || []].some((A) => A.some((y) => y.t === 'h' && r.test(y.w)));
+    if ((x === 'provod' && oldi(/^клемм/i)) || (x === 'wire' && oldi(/^(?:connector|terminal|wago)/i))) return 'simli';
+    if ((x === 'rozetk' && oldi(/^(?:удлинител|переноск)/i)) || (/^(?:socket|outlet)$/.test(x) && oldi(/^(?:extension|strip)/i))) return 'orinli';
+    const vikl = L.some((y) => y.t === 'h' && (l === 'ru' ? /^выключател/i : /^switch/i).test(y.w));
+    if (l === 'en') return SIFAT[x] && (ch === '-' || x === 'gang' || x === 'way') ? (vikl && SIFAT[x] === 'orinli' ? 'klavishli' : SIFAT[x]) : '';
+    let k = j - 1; while (k >= 0 && L[k].t === 'b') k--; return k >= 0 && /^(?:на|в)$/i.test(L[k].w) && x === 'provod' ? 'simli' : '';
+  }
+
+  // ---------------------------------------------------------------- mahsulot nomi
+  let KAT = null, KATN = null;
+  function katalogdan(s) {          // umumiy katalogdagi mahsulot: ajratuvchi uning oʻzbekcha nomi bilan sinalgan
+    try { const L = W.QKatalog && W.QKatalog.hammasi ? W.QKatalog.hammasi() : null; if (!L) return ''; if (KATN !== L.length) { KATN = L.length; KAT = new Map(); L.forEach((m) => (m.nomlar || []).forEach((n) => KAT.set(F(n), m.nomlar[0]))); } return KAT.get(F(s)) || ''; } catch (e) { return ''; }
+  }
+  const BOL = /(\d[\d.,\/]*)|(\p{L}[\p{L}\p{M}ʻʼ’'‘`]*)|([^\p{L}\d]+)/gu;
+  const egalik = (l, s) => (l === 'en' ? s.replace(/(^|\s)(?:(?:to|into|in|from)\s+)?(\p{L}{3,})[’'ʼ]s\s+(?:list|order|cart|basket)\b/giu, (z, a, n) => (/^(?:customer|client|today|shop|store)$/i.test(n) ? z : a + 'for ' + n)).replace(/[’'ʼ]s(?![a-z])/gi, '') : s);          // «mason’s line»
+  const ajrat = (s) => { const O = []; let m; BOL.lastIndex = 0; while ((m = BOL.exec(s))) O.push({ w: m[0], t: m[1] ? 's' : m[2] ? 'h' : 'b' }); return O; };          // s — son, h — soʻz, b — oraliq
+  function nom(s) {
+    s = String(s || ''); if (!bor() || !s) return s;
+    olchamlar(s); const k = katalogdan(s); if (k) return k;
+    const l = til(), T = tayyor(l), L = ajrat(egalik(l, s)), H = L.filter((x) => x.t !== 'b'); let o = '', kor = 0;
+    for (let i = 0; i < L.length; i++) {
+      const x = L[i]; if (x.t !== 'h') { o += x.w; continue; }
+      const b = ibora(T, L, i); if (b) { o += b.v; i = b.j; kor++; continue; }
+      const oldin = H[H.indexOf(x) - 1], y = sifat(l, T, L, i) || soz(l, T, x.w, sonmi(oldin), true);
+      if (y === null && (l !== 'ru' || KIR.test(x.w)) && x.w.length > 2) PS.set(T.kal(x.w), F(x.w));          // shu doʻkonning oʻz soʻzi: gapdagi boshqa shakli ham taniladi
+      o += y === null ? x.w : QISQA[y] || y; if (y) kor++;
+    }
+    o = o.replace(/\s{2,}/g, ' ').trim(); if (/^(?:qopcha|qop|meshok)$/.test(o)) return 'qop meshok'; return kor && /\p{L}/u.test(o) ? o : s;
+  }
+  // L[i] dan boshlanadigan ikki-toʻrt soʻzli atama
+  function ibora(T, L, i) {
+    if (!T.I0.has(T.kal(L[i].w))) return null;
+    let k = '', j = i, n = 0, topildi = null;
+    for (; j < L.length && n < 4; j++) { if (L[j].t === 'b') { if (!/^[\s\-–/]+$/.test(L[j].w)) break; continue; } n++; k += (k ? ' ' : '') + (L[j].t === 's' ? L[j].w : T.kal(L[j].w)); if (T.I.has(k)) topildi = { v: T.I.get(k), j }; }
+    return topildi;
+  }
+
+  /* ---------------------------------------------------------------- ismlar
+     Ruscha yozuvda oʻzbekcha oʻ — «у», a/o — «а» boʻladi: Уткир = Oʻtkir, Юлдаш = Yoʻldosh, Кадыр = Qodir. Pasportdagi lotinchada ham shunday: Utkir. Nutq modeli esa ismni eshitganicha yozadi: бекзот, bexod */
+  const kesh = (f) => { const M = new Map(); return (w) => { let r = M.get(w); if (r === undefined) { if (M.size > 2e4) M.clear(); M.set(w, r = f(w)); } return r; }; };
+  const KIT = kesh((w) => W.QOV.key(F(w))), harf = (c, z) => c === z || (z === 'o' && (c === 'u' || c === 'a')), boshMos = (c, z, n) => { for (let i = 0; i < n; i++) if (!harf(c[i], z[i])) return false; return true; };
+  // c — ruscha (yoki pasportdagi) yozilishi, z — oʻzbekchasi; ikkalasi ham talaffuz kalitida
+  const yozMos = (c, z) => c.length === z.length && c.length > 1 && boshMos(c, z, c.length);
+  // u yoki a oʻrnida o turgan koʻrinishlari: utkir → utkir, otkir
+  function oVar(f) { const J = []; for (let i = 0; i < f.length && J.length < 5; i++) if (f[i] === 'u' || f[i] === 'a') J.push(i); const O = []; for (let b = 0; b < 1 << J.length; b++) { const c = f.split(''); J.forEach((j, q) => { if (b >> q & 1) c[j] = 'o'; }); O.push(c.join('')); } return O; }
+  // eshitilishi: unlilar ikki guruh, jarangli va jarangsiz undosh bitta (bekzod, бикзот, beksod → piksat). Inglizcha x — ks
+  const TV = { o: 'a', u: 'a', e: 'i', y: 'i', b: 'p', d: 't', g: 'k', z: 's', v: 'f', j: 'C' };
+  const tovush = kesh((w) => KIT(w).replace(/[^ ]/g, (h) => TV[h] || h).replace(/(.)\1+/g, '$1')), tovushEn = kesh((w) => tovush(w.toLowerCase().replace(/x/g, 'ks').replace(/ck|c(?!h)/g, 'k').replace(/qu?/g, 'k').replace(/w/g, 'v')));
+  const birXato = (a, b) => { if (Math.abs(a.length - b.length) > 1) return false; let i = 0; while (i < a.length && a[i] === b[i]) i++; let q = 0; while (q < a.length - i && q < b.length - i && a[a.length - 1 - q] === b[b.length - 1 - q]) q++; return Math.max(a.length, b.length) - i - q <= 1; };
+  const LAQAB = toplam('usta aka opa uka xon jon hoji domla prorab master'), ozSozi = (nm) => { const A = String(nm).split(/\s+/).filter(Boolean); return A.find((x) => !LAQAB.has(F(x))) || A[0] || ''; };
+  // doʻkondagi mijozning ismi shunday eshitilishi mumkinmi: S — soʻzning kelishiksiz koʻrinishlari; aniq — ism kutilgan joy («для …», «клиент …»), bitta tovush farqi ham boʻladi. Qaytaradi: bazadagi yozilishi
+  let NR = null, NN = [];
+  function mijozdan(l, S, R, aniq) {
+    if (!R || !R.length) return ''; if (NR !== R) { NR = R; NN = [...new Set(R.map(ozSozi))].filter((x) => x.length > 2); }
+    S = S.filter((x) => x.length > 2); const N = NN;
+    const bitta = (m) => { const O = N.filter(m), K = new Set(O.map(KIT)); return K.size === 1 ? O[0] : ''; };
+    return bitta((x) => S.some((z) => { const a = KIT(z), b = KIT(x); return a.length > 2 && (yozMos(a, b) || yozMos(b, a)); }))
+      || bitta((x) => S.some((z) => { const b = tovush(x); return b.length > 3 && (tovush(z) === b || (l === 'en' && tovushEn(z) === b)); }))
+      || (aniq ? bitta((x) => S.some((z) => { const b = tovush(x), a = l === 'en' ? tovushEn(z) : tovush(z); return b.length > 5 && a[0] === b[0] && birXato(a, b); })) : '');
+  }
+
+  // ---------------------------------------------------------------- gap
+  // «для Бекзода», «Бекзоду», «Лоле» → bosh kelishikdagi ismi. J: 'r' — «для» dan keyin
+  function boshi(w, dlya) {
+    const O = [w], q = (r, y) => { if (r.test(w)) y.forEach((z) => O.push(w.replace(r, z))); };
+    if (dlya) { q(/а$/i, ['']); q(/я$/i, ['й', 'ь', '']); q(/ы$/i, ['а']); q(/и$/i, ['а', 'я', 'ь']); q(/ой$/i, ['а']); } else { q(/у$/i, ['']); q(/ю$/i, ['й', 'ь', '']); q(/е$/i, ['а', 'я']); q(/и$/i, ['я', 'ь', 'а']); q(/ой$/i, ['а']); }
+    return O.slice(1);
+  }
+  const katta = (w) => /^\p{Lu}/u.test(w), bosh = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  // belgi: «для красной машины» → «Красная машина»
+  const otBosh = (w) => w.replace(/(?:ой|ей)$/, 'ая').replace(/ого$/, 'ый').replace(/его$/, 'ий'), otOxir = (w) => w.replace(/[ыи]$/, 'а').replace(/([^аеиоуыэюя])а$/, (z, a, i, s) => (/[ыи]$/.test(w) ? z : a));
+
+  const yopishiq = (x) => x.t === 'b' && /^[\s\-–]+$/.test(x.w), kasrli = (v, w) => +(v + '.' + w), yax = (v) => String(Math.round(v * 1000) / 1000);
+  // L[k] dan keyingi soʻz yoki son (oradagi boʻshliq va chiziqcha bilan); vergul yoki nuqta boʻlsa — null
+  const keyin = (L, k) => { let j = k + 1; while (j < L.length && yopishiq(L[j])) j++; return j < L.length && L[j].t !== 'b' ? { j, s: L[j].t === 's', w: yosiz(L[j].w.toLowerCase()) } : null; };
+  function sonlar(L) {          // «twenty five», «one and a half», «two hundred», «a dozen», «two point five», «5 dozen» → raqam. 1,000 → 1000
+    const O = [], KOP = { hundred: 100, thousand: 1000, dozen: 12 };
+    for (let i = 0; i < L.length; i++) {
+      const x = L[i]; if (x.t === 'b') { O.push(x); continue; }
+      let ming = 0, v = null, och = false, oxir = i, k = { j: i, s: x.t === 's', w: x.w.toLowerCase() };          // och — yuz yoki mingdan keyin: oʻnlik ham, birlik ham kelishi mumkin
+      if (k.s) { v = /^\d{1,3}(?:,\d{3})+$/.test(k.w) ? +k.w.replace(/,/g, '') : /^\d+(?:[.,]\d+)?$/.test(k.w) ? +k.w.replace(',', '.') : NaN; if (isNaN(v)) { O.push(x); continue; } k = keyin(L, i); if (k && !(KOP[k.w] || k.w === 'and' || k.w === 'point')) k = null; }
+      else if (/^(?:a|an)$/.test(k.w)) { if (i && L[i - 1].t === 's') { O.push(x); continue; }          // «25a» — amper
+        const y = keyin(L, i); if (y && (KOP[y.w] || /^(?:couple|half|quarter)$/.test(y.w))) k = y; else { O.push(y && y.s ? { w: '', t: 'b' } : { w: '1', t: 's', a: x.w }); continue; } }
+      for (; k && !k.s; k = keyin(L, k.j)) {
+        const w = k.w, n = SON[w];
+        if (n !== undefined) { if (!(v === null || och || (v % 100 >= 20 && v % 10 === 0 && n > 0 && n < 10))) break; v = (v || 0) + n; och = false; }
+        else if (w === 'hundred') { if (v !== null && (v < 1 || v > 99 || v % 1)) break; v = (v || 1) * 100; och = true; }
+        else if (w === 'thousand') { if (ming || (v !== null && !v)) break; ming = (v || 1) * 1000; v = 0; och = true; }
+        else if (w === 'dozen') { v = (v || 1) * 12; oxir = k.j; break; }
+        else if (w === 'couple') { if (v !== null) break; v = 2; oxir = k.j; break; }
+        else if (w === 'half' || w === 'quarter') { if (v !== null) break; v = w === 'half' ? 0.5 : 0.25; const y = keyin(L, k.j); oxir = y && /^(?:a|an)$/.test(y.w) ? y.j : k.j; break; }          // «half a bag»
+        else if (w === 'point') { let y = keyin(L, k.j), q = ''; const z = y; for (; y && (y.s ? /^\d+$/.test(y.w) && !q : SON[y.w] !== undefined && (q === '' || SON[y.w] < 10)); y = keyin(L, y.j)) { q = y.s ? y.w : /^[1-9]0$/.test(q) && SON[y.w] ? String(+q + SON[y.w]) : q + SON[y.w]; oxir = y.j; if (y.s) break; } if (!z || !q) break; v = kasrli(v || 0, q); break; }
+        else if (w === 'and' && (v !== null || ming)) { const y = keyin(L, k.j), z = y && /^(?:a|one)$/.test(y.w) ? keyin(L, y.j) : null; if (z && /^(?:half|quarter)$/.test(z.w)) { v = (v || 0) + (z.w === 'half' ? 0.5 : 0.25); oxir = z.j; const t = keyin(L, z.j); if (t && t.w === 'thousand' && !ming) { v *= 1000; oxir = t.j; } break; } if (och && y && SON[y.w] !== undefined) continue; break; }
+        else break;
+        oxir = k.j;
+      }
+      if (v === null && !ming) { O.push(x); continue; }
+      O.push({ w: yax(ming + (v || 0)), t: 's', a: L.slice(i, oxir + 1).map((y) => y.w).join('') }); i = oxir;
+    }
+    return O;
+  }
+  // ruscha: «двести три», «два с половиной», «ноль семьдесят пять», «пять целых две десятых», «полторы тысячи», «три десятка» → raqam. Ajratuvchining oʻzi «двести три» ni 3 deb oʻqir edi
+  const MINGR = /^(?:тысяч[аиу]?|тыщ[аиу]?|тыс)$/, KOPR = [[/^десят(?:ок|к[аи]|ков)$/, 10], [/^сот(?:ня|ню|ни|ен)$/, 100], [/^дюжин[аыу]?$/, 12]];
+  function sonlarRu(L) {
+    const O = [], butun = (k) => {          // yuzlik, oʻnlik, birlik: «двести двадцать пять»
+      let v = null, oxir = null;
+      for (; k && !k.s; k = keyin(L, k.j)) { const n = SONR[k.w]; if (n === undefined || (v !== null && (!n || !(v % 100 === 0 && v ? n < 100 : v % 100 >= 20 && v % 10 === 0 && n < 10)))) break; v = (v || 0) + n; oxir = k.j; }
+      return v === null ? null : { v, j: oxir };
+    };
+    for (let i = 0; i < L.length; i++) {
+      const x = L[i]; if (x.t === 'b') { O.push(x); continue; }
+      const k = { j: i, s: x.t === 's', w: yosiz(x.w.toLowerCase()) }; let v, j = i, soz = !k.s;
+      const kp = (y) => (y ? KOPR.find((z) => z[0].test(y.w)) : null);
+      if (k.s) { if (!/^\d+(?:[.,]\d+)?$/.test(k.w)) { O.push(x); continue; } v = +k.w.replace(',', '.'); }
+      else if (/^полтор[аы]$/.test(k.w)) v = 1.5; else if (k.w === 'полсотни') v = 50; else if (kp(k)) v = kp(k)[1]; else if (MINGR.test(k.w) && !/^тыс$/.test(k.w)) { v = 1; j = i - 1; soz = true; }          // «тысяча метров»
+      else { const b = butun(k); if (!b) { O.push(x); continue; } v = b.v; j = b.j; }
+      const y = keyin(L, j), z = y && keyin(L, y.j);
+      if (y && z && y.w === 'с' && z.w === 'половиной') { v += 0.5; j = z.j; soz = true; }
+      else if (y && z && /^цел(?:ых|ая|ые|ую)$/.test(y.w)) { const q = z.s ? { v: z.w, j: z.j } : butun(z), t = q && keyin(L, q.j), m = t && (/^десят(?:ых|ая|ые|ую)$/.test(t.w) ? 10 : /^сот(?:ых|ая|ые|ую)$/.test(t.w) ? 100 : 0); if (m) { v += q.v / m; j = t.j; soz = true; } }
+      else if (y && z && /^(?:точка|запятая)$/.test(y.w)) { const q = z.s ? { v: z.w, j: z.j } : butun(z); if (q) { v = kasrli(v, q.v); j = q.j; soz = true; } }
+      else if (y && v === 0 && soz) { const q = y.s ? null : butun(y); if (q && q.v) { v = kasrli(0, q.v); j = q.j; } }
+      else if (y && kp(y) && v < 100) { v *= kp(y)[1]; j = y.j; soz = true; }
+      const m = keyin(L, j);          // «12 тысяч», «сорок пять тысяч пятьсот». «По сорок пять тысяч три лампы»: 45 000 va 3 ta lampa, 45 003 emas
+      if (m && MINGR.test(m.w) && v < 1000) { const kop = v >= 10; v *= 1000; j = m.j; soz = true; const b = v % 1000 ? null : keyin(L, j), q = b && !b.s ? butun(b) : null; if (q && q.v >= (kop ? 100 : 1)) { v += q.v; j = q.j; } }
+      if (!soz) { O.push(x); continue; }
+      O.push({ w: yax(v), t: 's', a: L.slice(i, j + 1).map((y) => y.w).join('') }); i = j;
+    }
+    return O;
+  }
+  // aytilgan oʻlcham: «три на два и пять», «три пять на тридцать пять», «three by two five». Kasr qismi alohida son boʻlib eshitiladi, shuning uchun doʻkondagi mahsulotlar oʻlchamiga qaraladi
+  const OLCH = new Set(), olchamlar = (n) => { const r = /(\d+(?:[.,]\d+)?)\s*[xх×*]\s*(?=(\d+(?:[.,]\d+)?))/gi; let m; while ((m = r.exec(n))) OLCH.add((m[1] + 'x' + m[2]).replace(/,/g, '.')); };
+  function olcham(l, L) {
+    const KX = l === 'ru' ? 'на' : 'by', VA = l === 'ru' ? 'и' : 'and', T = tayyor(l), N = (y) => !!y && y.s && /^\d+(?:[.,]\d+)?$/.test(y.w), q = (y) => y.w.replace(',', '.'), bir = (y) => N(y) && /^\d{1,2}$/.test(y.w);
+    for (let i = 0; i < L.length; i++) {
+      if (L[i].t !== 's') continue;
+      const a = { j: i, s: true, w: L[i].w }, y1 = keyin(L, i); if (!y1) continue;
+      // chap tomoni: «три (и) пять на тридцать пять»
+      const c = y1.w === VA ? keyin(L, y1.j) : y1, x1 = bir(a) && bir(c) ? keyin(L, c.j) : null, d = x1 && x1.w === KX ? keyin(L, x1.j) : null;
+      if (N(d) && OLCH.has(a.w + '.' + c.w + 'x' + q(d))) { L.splice(i, c.j - i + 1, { w: a.w + '.' + c.w, t: 's', a: L.slice(i, c.j + 1).map((y) => y.w).join('') }); i--; continue; }
+      // oʻng tomoni: «три на два (и) пять»
+      const b = y1.w === KX ? keyin(L, y1.j) : null; if (!bir(b)) continue;
+      const v = keyin(L, b.j), e = v && v.w === VA ? keyin(L, v.j) : v; if (!bir(e) || !OLCH.has(q(a) + 'x' + b.w + '.' + e.w)) continue;
+      const t = keyin(L, e.j), birlik = t && !t.s && T.B.has(T.kal(t.w)), t2 = birlik ? keyin(L, t.j) : null;
+      if (OLCH.has(q(a) + 'x' + b.w) && t && !t.s) continue;          // «лист 2 на 3 и 5 метров кабеля»: 2×3 ham bor
+      if (birlik && !N(t2)) continue;          // «три на два, пять метров»: bu miqdor
+      L.splice(b.j, e.j - b.j + 1, { w: b.w + '.' + e.w, t: 's', a: L.slice(b.j, e.j + 1).map((y) => y.w).join('') });
+    }
+    return L;
+  }
+
+  /* «лампы и розетки по 5 штук», «5 each» → «… 5 tadan»: miqdor hamma tovarga birday (ajratuvchi faqat «tadan» ni biladi). «По 45 000», «за 45 тысяч», «at 45000» esa narx: soni belgilab qoʻyiladi */
+  function barobar(l, T, L) {
+    const w = (y) => (y && !y.s ? y.w : ''), N = (y) => (!y ? NaN : y.s ? (/^\d+(?:[.,]\d+)?$/.test(y.w) ? +y.w.replace(',', '.') : NaN) : /^(?:одному|одной)$/.test(y.w) ? 1 : NaN);
+    const birlikmi = (y) => !!w(y) && T.B.has(T.kal(y.w)), pul = (y) => !!w(y) && T.S.get(T.kal(y.w)) === 'som', kes = (a, b, n) => { const O = L.slice(0, a).concat(L.slice(b + 1)); O.sep = L.sep; O.old = L.old; return { L: O, oxir: ' ' + yax(n) + ' tadan' }; };
+    for (let i = 0; i < L.length; i++) {
+      if (L[i].t !== 'h') continue; const x = yosiz(L[i].w.toLowerCase());
+      if (l === 'ru' ? x === 'по' || x === 'за' : x === 'at' || x === 'for') {
+        const n = keyin(L, i), k = n && keyin(L, n.j), v = N(n); if (!(v > 0)) continue;
+        if (v >= 1000 || pul(k)) { if (n.s) { L[i] = { w: '', t: 'b' }; L[n.j] = { w: L[n.j].w, t: 's', a: L[n.j].a, narx: 1 }; if (pul(k)) L[k.j] = { w: '', t: 'b' }; } continue; }
+        if (x !== 'по') continue;
+        return kes(i, birlikmi(k) ? k.j : n.j, v);
+      }
+      if (l === 'en' && /^(?:each|apiece)$/.test(x)) {          // «5 each», «5 of each», «2 bags each of …», «5 lamps and sockets each»
+        let a = i - 1, bor = -1; for (; a >= 0; a--) if (L[a].t === 's' && N({ s: true, w: L[a].w }) > 0) { bor = a; break; }
+        if (bor < 0) { const n = keyin(L, i), v = N(n); if (v > 0) { const k = keyin(L, n.j); return kes(i, birlikmi(k) ? k.j : n.j, v); } continue; }
+        const v = N({ s: true, w: L[bor].w }), k = keyin(L, bor), O = L.filter((y, q) => q !== i && q !== bor && !(birlikmi(k) && q === k.j)); O.sep = L.sep; O.old = L.old; return { L: O, oxir: ' ' + yax(v) + ' tadan' };
+      }
+    }
+    return null;
+  }
+
+  // boʻlak ichidagi buyruq: «убери лампу», «сделай ламп 8», «remove the last one»
+  function buyruq(l, T, L, yagona) {
+    const w = (x) => qattiq(x.w), H = L.filter((x) => x.t === 'h'), bormi = (k) => H.some((x) => T.A[k].has(w(x))), bosh1 = H.length ? w(H[0]) : '';
+    const boshda = (k) => (l === 'ru' ? bormi(k) : T.A[k].has(bosh1)), qolgan = () => L.filter((x) => !(x.t === 'h' && (T.A.och.has(w(x)) || T.A.qil.has(w(x)) || T.A.tashla.has(w(x)) || (l === 'en' && w(x) === 'to') || (l === 'ru' && w(x) === 'на'))));
+    // «silicone sealant, clear, 280 ml» — buyruq emas: yolgʻiz yoki roʻyxat haqida aytilgan boʻlsa
+    if (boshda('toz') && (bormi('ham') || (yagona && H.length === 1))) return { hammasi: 'hammasini tozala' };
+    if (boshda('och')) { if (bormi('oxir')) { const n = L.find((x) => x.t === 's'), k = n ? +n.w : 1; if (k >= 1 && k <= 9 && k % 1 === 0) return { hammasi: Array(k).fill('oxirgisini ochir').join(', ') }; } const Q = qolgan(), h = Q.filter((x) => x.t === 'h' && !T.A.ham.has(w(x))); return !h.length && bormi('ham') ? { hammasi: 'hammasini tozala' } : { L: Q, oxir: ' ochir' }; }
+    if (boshda('qil') && L.some(sonmi) && (bosh1 !== 'set' || H.some((x) => w(x) === 'to'))) { const Q = qolgan().filter((x) => !(x.t === 'h' && T.A.oxir.has(w(x)))); return { L: Q, oxir: ' ta qil', son: 1 }; }
+    if (bormi('xar')) {
+      const i = H.findIndex((x) => T.A.xar.has(w(x))), y = i ? w(H[i - 1]) : '', n = TARTIB[l].split(' ').findIndex((z) => (l === 'ru' ? new RegExp('^' + z + '(?:ый|ой|ий|ому|ему|ого|его|ую|ю|ая|я|ом|ем)$').test(y) : y === z)), a = T.A.yangi.has(y) ? 'yangi xaridorga' : n >= 0 ? TARTIBU[n] + ' xaridorga' : '';
+      if (a) { const S = L.indexOf(H[i - 1]), E = L.indexOf(H[i]); return { bosh: a + ' ', L: L.slice(0, S).concat(L.slice(E + 1)) }; }
+    }
+    return null;
+  }
+
+  function gap(s, X) {
+    s = String(s || ''); if (!bor() || !s.trim()) return s;
+    X = X || {}; const l = til(), T = tayyor(l), ism = X.ism || (() => false), mijoz = X.mijoz || (() => false), ismlar = X.ismlar ? X.ismlar() : []; if (ASL.size > 3000) ASL.clear();
+    s = egalik(l, s.normalize('NFC')).replace(/(\d) (?=\d{3}(?!\d))/g, '$1').replace(/(\d)(?=\p{L}{2})/gu, '$1 ');
+    // boʻlaklar: vergul, nuqta-vergul, qator. Sonning ichidagi vergul («2,5») ajratmaydi
+    const D = olcham(l, l === 'en' ? sonlar(ajrat(s)) : sonlarRu(ajrat(s)));
+    const Q = [[]]; D.forEach((x) => { if (x.t === 'b' && /[,;\n!?]|\.(?:\s|$)/.test(x.w)) { Q[Q.length - 1].sep = x.w; Q.push([]); } else Q[Q.length - 1].push(x); });
+    const N = [];          // {odam: nom} | {m: matn}
+    Q.forEach((L, n) => {
+      const old = Q[n - 1]; L.old = old;
+      const B = buyruq(l, T, L, Q.length === 1); let oldin = '';
+      if (B && B.hammasi) { L.forEach((x) => { if (x.t === 'h') eslab(B.hammasi, x.w); }); N.push({ m: B.hammasi + (L.sep || '') }); return; }
+      if (B) { if (B.bosh) oldin = B.bosh; L = Object.assign(B.L, { sep: L.sep, old }); }
+      const HM = barobar(l, T, L); if (HM) L = HM.L;
+      // «10 ламп две розетки»: son boshda aytilsa, soʻzdan oldingi son — miqdor («10 ta lampa»). Mahsulotdan boshlansa («труба 20 5 штук»), buni ajratuvchi hal qiladi
+      let o = oldin, sn = false, miqdor = null, tov = true; const H = L.filter((x) => x.t !== 'b'), qosh = (z) => { o += z; };
+      for (let i = 0; i < L.length; i++) {
+        const x = L[i]; if (x.narx) { qosh(x.w + ' somdan '); sn = false; tov = true; continue; }
+        if (x.t !== 'h') { if (x.a) eslab(x.w, x.a); if (x.t === 's') { sn = tov || !miqdor ? 1 : 2; if (miqdor === null) miqdor = true; } else if (/-/.test(x.w)) tov = false; qosh(x.w === '-' && i && L[i - 1].t === 's' ? ' ' : x.w); continue; }
+        const od = odam(l, T, L, i, ism, mijoz, !!oldin, ismlar); if (od) { if (oldin && o.indexOf(oldin) === 0) o = o.slice(oldin.length); N.push({ m: o }); N.push({ odam: od.nom, uchun: od.uchun }); o = ' '; i = od.j; sn = false; miqdor = null; tov = true; continue; }
+        const ta = (y) => { const z = y.split(' ')[0]; if (sn === 1 && miqdor && !/^\d/.test(z) && !(W.QOV.ADJ && W.QOV.ADJ[z]) && !W.QOV.UN[z] && !OLCHAM.has(z)) o = o.replace(/\s*$/, ' ta '); if (miqdor === null) miqdor = false; sn = false; tov = z.length > 3 && !W.QOV.UN[z] && !(W.QOV.ADJ && W.QOV.ADJ[z]) && !OLCHAM.has(z); return y; };          // tov — oldingi soʻz tovarning oʻzi: keyingi son yangi tovarniki («PF-115 enamel» da esa markasi)
+        const b = ibora(T, L, i); if (b) { eslab(b.v, L.slice(i, b.j + 1).map((y) => y.w).join('')); qosh(ta(b.v)); i = b.j; continue; }
+        const n = H.indexOf(x), a = H[n - 1], k = H[n + 1], w = x.w.toLowerCase();
+        if (royxatmi(l, w, a ? a.w : '')) { eslab(F(x.w), x.w); continue; }
+        if (w === (l === 'ru' ? 'на' : 'by') && a && k && a.t === 's' && k.t === 's') { qosh('x'); continue; }          // «3 на 2,5», «3 by 2.5»
+        if (l === 'ru' && w === 'пару' && !sonmi(a)) { const g = k && soz(l, T, k.w, false); qosh(g && W.QOV.SYN && (W.QOV.SYN[g] || []).indexOf('qolqop') >= 0 ? 'juft' : '2'); eslab('juft', x.w); continue; }
+        const q = sifat(l, T, L, i), y = q || soz(l, T, x.w, sn || (l === 'ru' && sonmi(k) && !!a));
+        if (y === '' || y === 'va') { eslab(F(x.w), x.w); qosh(y); if (y) { sn = false; tov = true; } continue; }
+        if (KIR.test(x.w) && W.QOV.numTok(F(x.w))) { sn = tov || !miqdor ? 1 : 2; if (miqdor === null) miqdor = true; eslab(y || F(x.w), x.w); qosh(y || x.w); continue; }
+        eslab(y || F(x.w), x.w); qosh(q ? q : y === null ? (sn = false, tov = false, x.w) : ta(y)); if (q) { sn = false; tov = false; }
+      }
+      if (HM) o = o.replace(/\s+$/, '') + HM.oxir;
+      if (B && B.oxir) o = o.replace(/\s+$/, '') + (B.son && !/\d\s*$/.test(o) ? ' qil' : B.oxir);
+      N.push({ m: o + (L.sep || '') });
+    });
+    // xaridor oxirida aytilgan boʻlsa («10 lamps for Akmal, 3 bags of cement for Bekzod»), oʻz boʻlagining boshiga oʻtadi
+    // «300 meters cable Akmal 5 kilos screws» da esa ism keyingisiniki: oldida «for» yoʻq va gap ism bilan tugamagan
+    const birinchi = N.findIndex((x) => x.odam), bormi = (A) => A.some((x) => /[\p{L}\d]/u.test(x.m || '')), oxirgi = N.reduce((a, x, i) => (x.odam ? i : a), -1), qat = (a) => a.map((x) => (x.odam ? '⟦' + x.odam + '⟧ ' : x.m)).join('');
+    if (birinchi > 0 && bormi(N.slice(0, birinchi)) && (N[birinchi].uchun || !bormi(N.slice(oxirgi + 1)))) { const O = []; let q = []; N.forEach((x) => { if (x.odam) { O.push(x, ...q); q = []; } else q.push(x); }); return qat(O.concat(q)).replace(/\s{2,}/g, ' ').trim(); }
+    return qat(N).replace(/\s{2,}/g, ' ').trim();
+  }
+  const eslab = (y, w) => F(y).split(' ').forEach((k) => { if (k && k !== '|' && !/^\d/.test(k)) ASL.set(k, w); });
+  // «tushunilmadi: meshkov» emas, «мешков»
+  const asl = (s) => { if (!bor()) return s; const O = []; F(s).split(' ').forEach((k) => { if (k === '|') return; const a = ASL.get(k) || k; if (O[O.length - 1] !== a) O.push(a); }); return O.join(' '); };
+
+  // roʻyxatning oʻzi aytilgan: «в список», «в корзину», «to the cart». Korzina tovar ham boʻla oladi, shuning uchun faqat koʻmakchi bilan
+  const royxatmi = (l, w, a) => (l === 'ru' ? /^(?:спис(?:ок|ка|ку|ке|ком)|заказ[аеу]?)$/.test(w) || (/^корзин[ауеы]$/.test(w) && /^(?:в|во|из|к)$/i.test(a)) : /^(?:list|order)$/.test(w) || (/^(?:cart|basket)$/.test(w) && /^(?:the|my|this|to|in|into|from)$/i.test(a)));
+  // L[i] odammi: «для Бекзода», «Бекзоду», «for Akmal», «для красной машины», «в список Бекзода»
+  const FE = /(?:ит|ет|ёт|ют|ут|ят|ил|ел|ял|ла|ли|ть|ся|им|ем|ём)$/, EGASIZ = toplam('покупок покупки товаров товара материалов продуктов дел заказов продаж цен остатков сегодня завтра вчера today tomorrow shopping price sale');          // «список покупок», «клиент просит»: ism emas
+  function odam(l, T, L, i, ism, mijoz, yangi, R) {          // yangi — «новый список Акмал»: ism bosh kelishikda ham boʻla oladi; R — doʻkondagi mijozlarning ismi
+    const w = L[i].w, kich = w.toLowerCase(), keyingi = (k) => { let j = k + 1; while (j < L.length && L[j].t === 'b' && /^[\s-]*$/.test(L[j].w)) j++; return j < L.length && L[j].t === 'h' ? j : -1; };
+    const oldi = (k) => { let j = k - 1; while (j >= 0 && L[j].t === 'b') j--; return j >= 0 ? L[j].w : ''; }, royx = l === 'ru' && royxatmi(l, kich, oldi(i));
+    const uchun = l === 'ru' ? kich === 'для' || royx : kich === 'for' || kich === 'to'; let j = uchun ? keyingi(i) : i; if (j < 0) return null;
+    const begona = (z) => soz(l, T, z, false) === null && !tanish(F(z)) && !W.QOV.numTok(F(z)) && !Object.keys(T.A).some((k) => T.A[k].has(qattiq(z)));          // lugʻatda yoʻq soʻz
+    const ismmi = (n) => ism(F(n)) || (KIR.test(n) && n.length > 3 && begona(n) && oVar(F(n)).some((v) => ism(v)));          // «Уткир» — «otkir»
+    const topib = (z, dl) => { const S = l === 'ru' && KIR.test(z) ? (yangi ? [z] : []).concat(boshi(z, dl)) : [z], n = S.find((x) => x.length > 1 && ismmi(x)); if (n) { const m = !ism(F(n)) && mijozdan(l, [n], R, false); return m || n; } return begona(z) && !ismmi(z) ? mijozdan(l, S.concat(z), R, dl || !!yangi || i === 0) : ''; }, qar = (z) => QARIN[z.toLowerCase()];
+    // ismdan keyin son, «:», roʻyxat haqidagi soʻz yoki gap oxiri keladi
+    const tugadimi = (k) => { let q = k + 1; while (q < L.length && L[q].t === 'b' && !/[:;,]/.test(L[q].w)) q++; if (q >= L.length || L[q].t !== 'h') return true; if (sonmi(L[q])) return true; if (l === 'en' && /^(?:to|on|in|into)$/i.test(L[q].w)) { const y = keyingi(q), t = y >= 0 && /^(?:the|my)$/i.test(L[y].w) ? keyingi(y) : y; return t >= 0 && royxatmi(l, L[t].w.toLowerCase(), 'to'); } return royxatmi(l, L[q].w.toLowerCase(), oldi(q)) || (l === 'ru' && /^(?:в|во|на)$/i.test(L[q].w) && keyingi(q) >= 0 && royxatmi(l, L[keyingi(q)].w.toLowerCase(), 'в')); };
+    const O = []; let k = j, bosh1 = '';
+    if (qar(L[k].w) && keyingi(k) >= 0) { const z = L[keyingi(k)].w, n = topib(z, uchun) || (uchun && ism(F(z)) ? z : ''); if (n) { bosh1 = KIR.test(L[k].w) ? 'Уста' : 'Usta'; if (qar(L[k].w) !== 'usta') bosh1 = ''; k = keyingi(k); } }
+    const z = L[k].w; let n = topib(z, uchun) || (royx ? topib(z, false) : '');
+    if (!n && l === 'en' && !uchun && !yangi) return null;
+    if (!n && uchun && katta(z) && begona(z)) n = l === 'ru' ? (boshi(z, true)[0] || z) : z;          // notanish, lekin bosh harf bilan: «для Джахонгира»
+    // nutq modeli hammasini kichik harf bilan yozadi: «в список джахонгира», «новый клиент джахонгир», «next customer john»
+    if (!n && (royx || yangi) && z.length > 2 && begona(z) && !EGASIZ.has(kich) && !EGASIZ.has(z.toLowerCase()) && tugadimi(k) && !(l === 'ru' && FE.test(z))) n = royx ? boshi(z, true)[0] || z : z;
+    // «Лампу»: ism emas, mahsulot. Ismga oʻxshash boʻlsa ham katalogdagi soʻz boʻlsa va bosh harfda boʻlmasa, tovar
+    if (n && !uchun && !katta(z) && i > 0 && soz(l, T, z, false) !== null) return null;
+    if (n) {
+      if (bosh1) O.push(bosh1); O.push(bosh(n));
+      const oz = (R || []).filter((c) => KIT(ozSozi(c)) === KIT(n)).map((c) => c.split(/\s+/)), davom = (S) => { for (const c of oz) { const m = c.find((x) => S.some((r) => r.length > 2 && x.length > 2 && KIT(x) !== KIT(n) && (yozMos(KIT(r), KIT(x)) || tovush(r) === tovush(x)))); if (m) return m; } return ''; };
+      for (let e = keyingi(k), c = 0; e >= 0 && c < 2; e = keyingi(e), c++) {
+        const u = L[e].w, q = qar(u); if (q) { O.push(KIR.test(u) ? { aka: 'ака', opa: 'опа', usta: 'уста' }[q] : q); k = e; continue; }
+        const S = l === 'ru' ? boshi(u, uchun).concat([u]) : [u], fam = l === 'ru' ? /(?:[оеё]в|[иы]н)(?:у|а|ой)?$/i : /(?:[oe]v|in)a?$/i;          // familiya kichik harf bilan ham: «кариму ташматову»
+        const m = S.find((r) => mijoz(F(r))) || (begona(u) ? davom(S) || (katta(u) || (u.length > 4 && fam.test(u)) ? S[0] : '') : ''); if (!m) break; O.push(bosh(m)); k = e;
+      }
+      return { nom: O.join(' '), j: k, uchun };
+    }
+    if (!uchun || royx) return null;
+    // «для красной машины 3 мешка цемента»: ism yoʻq, belgisi. Hech bir soʻzi tovar boʻlmasa va undan keyin son, «:» yoki gap oxiri kelsa
+    const M = []; let e = j; for (; e >= 0 && M.length < 4; e = keyingi(e)) { const u = L[e].w, f = l === 'ru' ? F(u) : u.toLowerCase(), rang = [...T.R].some((r) => f.indexOf(r) === 0), q = rang ? null : soz(l, T, u, false); if (q || ibora(T, L, e) || royxatmi(l, u.toLowerCase(), oldi(e))) return null; if (q === null) M.push(u); k = e; if (keyingi(e) < 0 || (M.length && tugadimi(e))) break; }
+    if (!M.length || M.length > 3) return null;
+    if (l === 'ru') { const A = M.map((u, q) => (q === M.length - 1 ? otOxir(u) : otBosh(u))); return { nom: bosh(A.join(' ')), j: k, uchun }; }
+    return { nom: bosh(M.join(' ')), j: k, uchun };
+  }
+
+  // ---------------------------------------------------------------- mahsulot qidirish
+  const raqam = (x) => x.charCodeAt(0) < 58, kalit = (x) => (x.length < 3 || raqam(x) ? x : W.QOV.key(x)), kalitlar = (v) => F(v).split(' ').filter((x) => x && x !== '|').map(kalit), MT = new Map(), CHET = new Map();
+  let KN = null, KNL = 0, SV = null;
+  // bir maʼnoli soʻzlar bitta oʻzbekcha soʻzga keladi: gvozdi, gvozdey → mix
+  const kanon = (f) => { const S = W.QOV.SYN || {}, z = f.length > 3 && !S[f] && !raqam(f) ? shakllar().get(ozak(f)) : ''; return S[f] || (z ? S[z] : null) || []; };
+  // umumiy katalogdagi mahsulotning uchala tildagi nomi: [oʻzbekcha, ruscha, inglizcha]
+  function nomlari(n) {
+    try {
+      const L = W.QKatalog && W.QKatalog.hammasi ? W.QKatalog.hammasi() : null; if (!L || !n) return null;
+      if (!KN || KNL !== L.length) { KNL = L.length; KN = new Map(); CHET.clear(); MT.clear(); L.forEach((m) => { if ((m.nomlar || []).length > 1) m.nomlar.forEach((x) => KN.set(F(x), m.nomlar)); }); }
+      let r = CHET.get(n); if (r === undefined) { if (CHET.size > 3e4) CHET.clear(); CHET.set(n, r = KN.get(F(n)) || null); } return r;
+    } catch (e) { return null; }
+  }
+  // nomdagi bitta soʻz (boʻshliqqacha): f — F() dan keyingi boʻlaklari, k — talaffuz kaliti, c — maʼnosi. Bir marta hisoblanadi: nomlarda soʻzlar takrorlanadi, shuning uchun katta doʻkonda ham birinchi qidiruv tez
+  const bolak = kesh((w) => {
+    const f = F(w).split(' ').filter((x) => x && x !== '|'), c = new Set(), mano = (l, x) => { const T = tayyor(l), v = l === 'en' && kanon(F(x)).length ? '' : T.S.get(T.kal(x)); if (v) kalitlar(v).forEach((z) => c.add(z)); };
+    (w.match(/[а-яё]{3,}/g) || []).forEach((x) => mano('ru', x));          // «чёрный» → qora
+    (w.match(/[a-z]{4,}/g) || []).forEach((x) => mano('en', x));          // inglizcha yozilgan nom: «Cement» → sement
+    f.forEach((x) => kanon(x).forEach((z) => c.add(raqam(x) ? z : W.QOV.key(z)))); return { f, k: f.map(kalit), c: [...c] };
+  });
+  // mahsulotning soʻzlari: k — oʻzi (talaffuz kaliti: x/h, q/k, ts/s bir xil), c — maʼnosi
+  function matni(h, n) {
+    const B = nomlari(n), kl = h + '\n' + (n || ''); let r = MT.get(kl); if (r) return r;
+    r = { k: [], c: new Set() }; const S = W.QOV.SYN || {}, qosh = (z) => r.c.add(z);
+    [h].concat(B || []).forEach((t) => {
+      const f = []; (/["″“”«»]/.test(t) ? [t.toLowerCase()] : t.toLowerCase().split(/\s+/)).forEach((w) => { if (!w) return; if (/^\d+$/.test(w) && !S[w]) { f.push(w); r.k.push(w); return; } const q = bolak(w); for (const x of q.f) f.push(x); for (const x of q.k) r.k.push(x); q.c.forEach(qosh); });
+      for (let i = 0; i < f.length - 1; i++) for (let j = i + 1, z = f[i]; j < f.length && j < i + 3; j++) { z += f[j]; const v = S[z]; if (v) v.forEach((y) => qosh(W.QOV.key(y))); }          // «suv emulsiya», «1 klavishli» lugʻatda qoʻshib yozilgan
+    });
+    if (MT.size > 3e4) MT.clear(); MT.set(kl, r); return r;
+  }
+  // yozilgan bitta soʻz: k — oʻzi, m — oʻzbekcha muqobillari. Maʼnosi aniq soʻz («кран») faqat oʻz maʼnosini, oxirigacha yozilmagani («ламп», «lam») shu harflardan boshlanadigan hammasini topadi.
+  // yon — oldida son bor: «60 cm», «25 кг». bosh — yordamchi soʻz («для», «of»): boshqa soʻz ham boʻlsa, talab qilinmaydi
+  function izlangan(l, T, x, yon) {
+    const O = new Set(), qosh = (v) => { if (!v) return; v = v.replace('*', ''); O.add(v); if (yon && QISQA[v]) O.add(QISQA[v]); }, r = { k: kalitlar(x.w), m: [], aniq: false, bosh: false }; r.birlik = yon && r.k.length === 1 && r.k[0].length < 3;
+    if (x.t === 'h') {
+      const S = W.QOV.SYN || {}, f = F(yosiz(x.w)).replace(/ /g, ''), uzun = f.length > 2, o = T && (l === 'ru') === KIR.test(x.w) ? T.kal(x.w) : '', A = o ? [T.S, yon ? T.B : null, T.IS, T.Y].filter(Boolean) : [], hammasi = (v) => (typeof v === 'string' ? [v] : [...v]).forEach(qosh);
+      kanon(f).forEach(qosh); if (o) { r.bosh = T.S.get(o) === '' || /^(?:по|и|или|and|or)$/i.test(x.w); A.forEach((M) => { if (M.has(o)) hammasi(M.get(o)); }); }
+      r.aniq = O.size > 0;
+      if (o && !yon && !r.aniq && T.B.has(o) && T.B.get(o)[0] === '*') { qosh(T.B.get(o)); r.aniq = true; }          // yonida son yoʻq «мешок», «roll»: mahsulotning oʻzi
+      if (!r.aniq && uzun) { Object.keys(S).forEach((y) => { if (y.indexOf(f) === 0) S[y].forEach(qosh); }); if (o) A.forEach((M) => M.forEach((v, y) => { if (y.indexOf(f) === 0) hammasi(v); })); }
+    }
+    r.m = [...O].map(kalitlar).filter((v) => v.length); return r;
+  }
+  // savol → talqinlari. Talqinning hamma soʻzi topilsa, mahsulot mos
+  function savol(q) {
+    const l = til(), kl = l + '\n' + q; if (SV && SV.kl === kl) return SV.v;
+    const T = l !== 'uz' ? tayyor(l) : null, L = ajrat(egalik(l, q)).filter((x) => x.t !== 'b'), A = L.map((x, i) => izlangan(l, T, x, i > 0 && L[i - 1].t === 's')), R = [A];
+    if (T) {          // «cable tie» → styajka: soʻzma-soʻz emas, birga
+      const I = []; let bormi = false;
+      for (let i = 0; i < L.length; i++) { const b = L[i].t === 'h' ? ibora(T, L, i) : null; if (b) { I.push({ k: [], m: [kalitlar(b.v)] }); i = b.j; bormi = true; } else I.push(A[i]); }
+      if (bormi) R.push(I);
+      if (L.length > 1 && L.every((x) => x.t === 'h')) {          // oxirgi soʻzi hali yozilmoqda: «cable t»
+        const t = L.map((x, i) => (i < L.length - 1 ? T.kal(x.w) : l === 'ru' ? F(yosiz(x.w)) : x.w.toLowerCase())).join(' '), m = []; T.I.forEach((v, y) => { if (y.indexOf(t) === 0) m.push(kalitlar(v)); }); if (m.length) R.push([{ k: [], m }]);
+      }
+    }
+    SV = { kl, v: R.map((M) => { const Q = M.filter((x) => x.k.length || x.m.length), Z = Q.filter((x) => !x.bosh); return Z.length ? Z : Q; }).filter((M) => M.length) }; return SV.v;
+  }
+  function topil(h, q, n) {
+    if (!q || h.indexOf(q) >= 0) return true;
+    if (!W.QOV || !W.QOV.fold) return false;
+    if (til() === 'uz' && !KIR.test(q) && !KIR.test(h)) { const B = nomlari(n); if (!B || B[0] === n) return false; }          // hammasi lotincha va nomi oʻzbekcha: avvalgi qidiruvning oʻzi
+    const P = matni(h, n), teng = (w) => P.c.has(w) || P.k.some((x) => (w.length > 3 ? x.indexOf(w) === 0 : x === w)), ichida = (w) => P.k.some((x) => { const i = x.indexOf(w); return i === 0 || (i > 0 && w.length > 3); });
+    const birlik = (w) => P.k.some((x) => (x.length < 3 || W.QOV.UN[x]) && x.indexOf(w) === 0);          // «100 мм», «25 kg»: oʻlcham birligi, soʻzning boshi emas
+    return savol(q).some((M) => M.every((s) => (s.k.length && (s.birlik ? birlik(s.k[0]) : s.k.every((w) => teng(w) || (!(s.aniq && w.length < 4) && ichida(w))))) || s.m.some((v) => v.every(teng))));
+  }
+
+  // qidiruv oynasi ochilganda nomlar boʻlaklab oldindan tayyorlanadi (L — [h, nomi]): katta doʻkonda ham birinchi harfda kutib qolinmaydi
+  function isit(L) { let i = 0; const yur = () => { const t = Date.now(); while (i < L.length && Date.now() - t < 8) { matni(L[i][0], L[i][1]); i++; } if (i < L.length) setTimeout(yur, 16); }; if (W.QOV && W.QOV.fold) setTimeout(yur, 30); }
+
+  // odam ismi: «Бекзод» → «Bekzod Karimov», «bekzod» → «Бекзод». Lotincha yozilgani lotincha ismdan avvalgidek qidiriladi
+  function odamTop(h, q) {
+    if (!W.QOV || !W.QOV.fold) return false; const kq = KIR.test(q), kh = KIR.test(h); if (!kq && !kh && til() === 'uz') return false;
+    const S = kalitlar(q), I = kalitlar(h), mos = (c, z, n) => c.length >= n && z.length >= n && boshMos(c, z, n);          // yozuvi har xil boʻlsa: у va а oʻrnida o turishi mumkin
+    return S.length > 0 && S.every((w) => I.some((x) => x.indexOf(w) === 0 || (kq !== kh ? (kq ? mos(w, x, w.length) : mos(x, w, w.length)) : !kq && w.length > 2 && (mos(w, x, w.length) || mos(x, w, w.length)))));
+  }
+
+  W.QOGapTil = { v: 1, bor, nom, gap, asl, topil, isit, odam: odamTop, nutq: () => ({ ru: 'ru-RU', en: 'en-US' }[til()] || 'uz-UZ') };
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-gap-til:end*/
 
 /*qo-gap:begin v1 — bir qator gapdan xaridorlar roʻyxatiga: «Bekzodga 50 metr kabel va 10 ta lampa, Akmalga 5 kilo samorez», «lampani 8 ta qil», «oxirgisini oʻchir».
   Gapni ajratish QOV da (kirish/ovoz/qo-ovoz.js, ovozli roʻyxat sinovidagi modul): matn klaviaturadanmi, nutqdanmi, farqi yoʻq.
@@ -6897,12 +7993,14 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   const B = () => W.qoDB, r3 = (x) => Math.round((+x || 0) * 1000) / 1000, LK = 'qo-gap-v1';
   const son = (n) => String(r3(n)).replace('.', ','), raqamli = (n) => /^(Xaridor|\d+-xaridor)\b/.test(n || '') && !/[^\d\sA-Za-z-]/.test(n);
   let E = null, kM = '', kC = '';
+  // ilova ruscha yoki inglizcha boʻlsa, gap va nomlar ajratuvchi biladigan soʻzlarga oʻgiriladi (qo-gap-til.js)
+  const GT = () => (W.QOGapTil && W.QOGapTil.bor() ? W.QOGapTil : null), ogir = (t) => { const T = GT(); return T ? T.gap(t, { ism, mijoz: (w) => B().CU.some((c) => Nz(c.name).split(' ').indexOf(Nz(w)) >= 0), ismlar: () => B().CU.map((c) => c.name) }) : t; }, asl = (s) => { const T = GT(); return T ? T.asl(s) : s; };
   const xotira = () => { try { return JSON.parse(W.localStorage.getItem(LK) || '{}') || {}; } catch (x) { return {}; } };
   function dvijok() {
     if (!W.QOV) return null;
-    const db = B().load(), P = B().list(db), m = P.map((p) => p.id + p.name + p.unit + p.price + (p.tags || []).join()).join('|'), C = B().CU, c = C.map((x) => x.id + x.name).join('|');
+    const T = GT(), db = B().load(), P = B().list(db), m = (T ? T.nutq() : '') + P.map((p) => p.id + p.name + p.unit + p.price + (p.tags || []).join()).join('|'), C = B().CU, c = C.map((x) => x.id + x.name).join('|');
     if (!E || m !== kM) {
-      E = W.QOV.build(P.map((p) => ({ id: p.id, name: p.name, cat: p.cat, unit: p.unit, price: p.price || 0, tags: p.tags || [], pack: p.pack || '', d: db.br.reduce((a, b) => a + (+((p.s[b.id] || {}).d) || 0), 0) / 30 })), C.map((x) => ({ id: x.id, name: x.name })), { cats: B().CA.map((x) => x[0]), learned: xotira() });
+      E = W.QOV.build(P.map((p) => ({ id: p.id, name: T ? T.nom(p.name) : p.name, cat: p.cat, unit: p.unit, price: p.price || 0, tags: p.tags || [], pack: p.pack || '', d: db.br.reduce((a, b) => a + (+((p.s[b.id] || {}).d) || 0), 0) / 30 })), C.map((x) => ({ id: x.id, name: x.name })), { cats: B().CA.map((x) => x[0]), learned: xotira() });
       kM = m; kC = c; xs.clear();
     } else if (c !== kC) { E.setCustomers(C.map((x) => ({ id: x.id, name: x.name }))); kC = c; xs.clear(); }
     return E;
@@ -6921,6 +8019,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   const XARIDOR = toplam('xaridor haridor mijoz klient kliyent odam kishi savat zakaz korzina');
   function belgilar(e, t) {
     const S = [], L = [], re = /[^\s,;]+|[,;\n]/g; let m;
+    if (t.indexOf('⟦') >= 0) { const r = /⟦([^⟧]+)⟧/g; while ((m = r.exec(t))) L.push({ n: L.length, i: m.index, j: m.index + m[0].length, nom: m[1] }); return L; }          // qo-gap-til.js xaridorni oʻzi topgan
     while ((m = re.exec(t))) S.push({ w: m[0], i: m.index, j: m.index + m[0].length, sep: /^[,;\n]$/.test(m[0]) });
     S.forEach((x, n) => {
       if (x.sep) return;
@@ -6940,7 +8039,12 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   const QARIN = toplam('aka uka opa singil usta xon jon boy bek hoji domla amaki toga xola bobo prorab');
   // belgi bazadagi mijozga mosmi: toʻliq ismi yoki yagona bir xil ismli
   function kim(nom) {
-    const n = Nz(nom), C = B().CU, t = C.find((c) => Nz(c.name) === n); if (t) return { k: 'id', id: t.id, name: t.name };
+    const C = B().CU; let n = Nz(nom);
+    if (/[А-Яа-яЁё]/.test(nom)) {          // «Бекзод» — bazadagi «Bekzod zavod»: kirillcha yozilgan ism lotinchasiga oʻqilishi boʻyicha solishtiriladi
+      const q = (s) => W.QOV.fold(s).split(' ').filter((x, i) => !i || !QARIN.has(x)).map(W.QOV.key), a = q(nom), L = C.filter((c) => { const m = q(c.name); return m[0] === a[0] && a.every((x) => m.indexOf(x) >= 0); }), t = L.find((c) => q(c.name).length === a.length) || (L.length === 1 ? L[0] : null);
+      return t ? { k: 'id', id: t.id, name: t.name } : { k: 'name', name: nom };
+    }
+    const t = C.find((c) => Nz(c.name) === n); if (t) return { k: 'id', id: t.id, name: t.name };
     const w = n.split(' ').filter((x, i) => !i || !QARIN.has(x)), L = ism(w[0]) ? C.filter((c) => { const m = Nz(c.name).split(' '); return m[0] === w[0] && w.every((x) => m.indexOf(x) >= 0); }) : [];
     return L.length === 1 ? { k: 'id', id: L[0].id, name: L[0].name } : { k: 'name', name: nom };
   }
@@ -6989,7 +8093,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     });
     const bosh = ops.some((o) => o.op === 'cust'), kimga = (l) => xar(l) || (J[l.id] === undefined ? 'Yangi xaridor' : l.name), T = Object.keys(oz).map((k) => oz[k]).filter((g) => g.L.length).map((g) => (bosh ? kimga(g.l) + ': ' : '') + g.L.join(', '));
     if (!T.length && bosh && (ovoz || !yoq.length)) T.push(kimga(S.lists.find((y) => y.id === S.cur)) + ' roʻyxati ochildi');
-    return { ok: T.length > 0, R: N, i: T0.findIndex((l) => l.id === S.cur), t: T.join(' · '), yoq: yoq.filter(Boolean), tash, narx: Object.keys(narx).map((k) => ({ k, pr: narx[k] })) };
+    return { ok: T.length > 0, R: N, i: T0.findIndex((l) => l.id === S.cur), t: T.join(' · '), yoq: yoq.filter(Boolean).map(asl), tash: tash.map(asl), narx: Object.keys(narx).map((k) => ({ k, pr: narx[k] })) };
   }
 
   let OV = null;          // ovozli gap yozilyapti (suhbat): yoz() matnni oʻzi ajratmaydi
@@ -6997,7 +8101,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     const e = dvijok(), t = String(matn || '').trim();
     if (!e || !t) return null;
     if (OV) return OV(e, R, i);
-    const H = holat(R, i), X = ajrat(e, t, oxirgi(H.S));
+    const H = holat(R, i), X = ajrat(e, ogir(t), oxirgi(H.S));
     return natija(H, R, W.QOV.apply(H.S, X, null), X.ops, X.tash);
   }
 
@@ -7043,7 +8147,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     }
     return {
       ayt(alts, f, now) {
-        const A = (alts || []).filter((x) => x && String(x.t || '').trim()); let z = null; if (!A.length) return null;
+        const A = (alts || []).filter((x) => x && String(x.t || '').trim()).map((x) => (GT() ? Object.assign({}, x, { t: ogir(x.t) }) : x)); let z = null; if (!A.length) return null;
         OV = (e, R, i) => (z = z || yur(e, R, i, A, now || Date.now()));          // sahifa ikki marta chaqirsa ham gap bir marta yoziladi
         try { f(); } finally { OV = null; }
         return z;
@@ -7055,7 +8159,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   function oqi(matn) {
     const e = dvijok(); if (!e || !String(matn || '').trim()) return [];
     let xar = '';
-    return ajrat(e, String(matn), '').ops.map((o) => { if (o.op === 'cust') { xar = (o.c && o.c.name) || (o.c && o.c.k === 'new' ? 'Yangi xaridor' : xar); return null; } return o.pid && (o.op === 'add' || o.op === 'set') ? { k: o.pid, q: o.qty, u: birl(o.pid), nom: nomi(o.pid), xar, alt: o.conf === 'amb' ? o.alts : [] } : null; }).filter(Boolean);
+    return ajrat(e, ogir(String(matn)), '').ops.map((o) => { if (o.op === 'cust') { xar = (o.c && o.c.name) || (o.c && o.c.k === 'new' ? 'Yangi xaridor' : xar); return null; } return o.pid && (o.op === 'add' || o.op === 'set') ? { k: o.pid, q: o.qty, u: birl(o.pid), nom: nomi(o.pid), xar, alt: o.conf === 'amb' ? o.alts : [] } : null; }).filter(Boolean);
   }
   function togri(gk, k) { if (!gk || !k) return; const e = dvijok(); if (e) { e.learn(gk, k); try { W.localStorage.setItem(LK, JSON.stringify(e.learned)); } catch (x) { /* joy yoʻq */ } } }
 
@@ -7112,7 +8216,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   function qidir(q, n) {
     const db = B().load(), N = B().norm, S = N(q).split(' ').filter(Boolean), bir = S.join(' ');
     if (!S.length) return [];
-    return B().list(db).map((p) => { const t = N([p.name, p.art, p.bc, p.brand].concat(p.tags || []).join(' ')); return S.every((w) => t.indexOf(w) >= 0) ? [N(p.name).indexOf(bir) === 0 ? 0 : t.indexOf(bir) >= 0 ? 1 : 2, p] : null; }).filter(Boolean).sort((a, b) => a[0] - b[0]).slice(0, n || 6).map((x) => x[1]);
+    return B().list(db).map((p) => { const t = N([p.name, p.art, p.bc, p.brand].concat(p.tags || []).join(' ')); return S.every((w) => t.indexOf(w) >= 0) ? [N(p.name).indexOf(bir) === 0 ? 0 : t.indexOf(bir) >= 0 ? 1 : 2, p] : W.QOTil && W.QOTil.top(t, bir, p.name) ? [3, p] : null; }).filter(Boolean).sort((a, b) => a[0] - b[0]).slice(0, n || 6).map((x) => x[1]);
   }
   function kodTop(kod) {
     const db = B().load(), s = String(kod).trim(), k = s.replace(/\s/g, ''), f = (c) => B().findBarcode(db, c);
@@ -7128,6 +8232,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   function notanish(kod, keyin) {
     const K = W.QOQosh, k = String(kod).replace(/\s/g, ''), m = W.QKatalog && W.QKatalog.shtrix(k);
     if (!K || !/^\d{6,14}$/.test(k) || !K.mumkin()) return { ok: false, t: 'Bu kod katalogda yoʻq', s: k + (K && !K.mumkin() ? '. Qoʻshish uchun egasiga ayting.' : '') };
+    if (W.QOBulut && W.QOBulut.tosiq && W.QOBulut.tosiq('mahsulot', 1)) return { ok: false, t: 'Bu kod katalogda yoʻq', s: k + '. Yangi mahsulot roʻyxatdan oʻtgach qoʻshiladi.' };
     return { ok: false, t: m ? m.nom : 'Yangi mahsulot', s: m ? 'Umumiy katalogda bor, narxini yozsangiz boʻldi' : k + '. Nomi va narxini yozing', amal: { t: 'Qoʻshish', f: (y) => K.kod(k, (p) => y(keyin(p))) } };
   }
 
@@ -7244,6 +8349,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     const db = B().load(), y = o.id ? (db.kochir || {})[o.id] : null, br = y ? y.br : o.br || A.joy(o.X, db), T = TUR[o.tur];
     const x = { tur: o.tur, X: o.X, br, dan: y ? y.dan : o.dan || '', id: o.id || '', kim: o.kim, buy: o.buy, sup: o.sup, tugadi: o.tugadi, L: [], why: SABAB[0], qidir: '' }, s = qoralama(x), R = A.mumkin(o.X, T.huq, joyi(x));
     if (!R.ok) { O.toast(R.txt); return false; }
+    // pilot kodisiz doʻkon uch kundan keyin roʻyxatdan oʻtmagan boʻlsa, kirim kutadi (sababini QOBulut.tosiq oʻzi aytadi)
+    if ((o.tur === 'kirim' || o.tur === 'keldi') && W.QOBulut && W.QOBulut.tosiq && W.QOBulut.tosiq('kirim')) return false;
     if (SANA[o.tur]) x.L = (y ? y.lines.filter((l) => db.p[l.k]) : A.buyQator(o.buy, o.sup)).map((l) => ({ k: l.k, b: l.q, q: s && (s.L.find((z) => z.k === l.k) || {}).q !== undefined ? s.L.find((z) => z.k === l.k).q : null }));
     else if (s) { x.L = s.L; x.why = s.why || x.why; }
     O.och('itov', x);
@@ -7377,10 +8484,12 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     const C0 = (B().load().cu || {})[C.cust], qr = C0 ? Math.min(Math.max(0, +C0.qarz || 0), A.nasiyasi(C.pay, jami)) : 0;      // nasiyaga olingan boʻlsa, avval qarzidan ayiriladi
     const K = C.bk, banner = K ? '<div class="ck-bek" role="status">' + ic('ogoh', 24) + '<div><b>Bekor qilingan</b><small>' + e(vaqtY(K.at) + (K.by ? ', ' + K.by : '') + (K.why ? '. Sababi: ' + K.why : '') + (xodimNomi(K.okBy) ? '. Ruxsat: ' + xodimNomi(K.okBy) : '')) + '</small></div></div>' : '';
     return { t: 'Chek №' + C.no, h: banner + '<p>' + e((cu ? cu.name : 'Mijozsiz') + ', ' + B().when(C.at) + ', ' + (PAY[C.pay] || C.pay) + (C.rs && (B().load().staff[C.rs] || {}).name ? '. Sotuvchi: ' + B().load().staff[C.rs].name + ', kassir: ' + C.by : C.by ? '. Sotuvchi: ' + C.by : '')) + '</p><div class="c" style="padding:4px 14px;gap:0">' + C.L.map((l) => '<div class="tv"><div><b>' + e(l.nom) + '</b><small>' + e(son_(l.sot) + ' ' + l.u + ' × ' + A.pul(l.pr) + ' = ' + A.pul(l.sot * l.pr) + ' soʻm') + '</small>' + (l.qayt && !K ? '<small class="w">' + e(son_(l.qayt) + ' ' + l.u + ' qaytarilgan') + '</small>' : '') + '</div>' + (qay && l.q > 0 ? '<div class="mq"><button type="button" data-a="iqkam" data-v="' + e(qk(l)) + '" aria-label="Kamaytirish">' + ic('minus', 18) + '</button><button type="button" class="n" data-a="iqyoz" data-v="' + e(qk(l)) + '">' + e(son_(x.son[qk(l)] || 0)) + '</button><button type="button" data-a="iqkop" data-v="' + e(qk(l)) + '" aria-label="Koʻpaytirish">' + ic('plus', 18) + '</button></div>' : '') + '</div>').join('') + '</div>'
-      + (qay ? '<div class="ft">' + (qr ? '<div class="jm"><span>Qarzidan ayiriladi</span><b>' + A.pul(qr) + ' soʻm</b></div>' : '') + '<div class="jm"><span>Mijozga qaytariladi</span><b>' + A.pul(jami - qr) + ' soʻm</b></div>' + (jami ? O.btn('iqayt', 'Qaytarib olish') : O.btn('iqham', 'Hammasini qaytarish', { c: 'q' })) + '</div>' : '<div class="jm"><span>' + (K ? 'Bekor qilingan summa' : 'Jami') + '</span><b>' + A.pul(C.L.reduce((a, l) => a + l.sot * l.pr, 0)) + ' soʻm</b></div>' + (qaytaradi ? O.btn('iqboshla', 'Tovarni qaytarish', { c: 'q' }) : bor && qR.why === 'joyida' ? '<p class="ck-iz">' + e(qR.err) + '</p>' : '') + (K ? '' : bekorQism(x))) };
+      + (qay ? '<div class="ft">' + (qr ? '<div class="jm"><span>Qarzidan ayiriladi</span><b>' + A.pul(qr) + ' soʻm</b></div>' : '') + '<div class="jm"><span>Mijozga qaytariladi</span><b>' + A.pul(jami - qr) + ' soʻm</b></div>' + (jami ? O.btn('iqayt', 'Qaytarib olish') : O.btn('iqham', 'Hammasini qaytarish', { c: 'q' })) + '</div>' : '<div class="jm"><span>' + (K ? 'Bekor qilingan summa' : 'Jami') + '</span><b>' + A.pul(C.L.reduce((a, l) => a + l.sot * l.pr, 0)) + ' soʻm</b></div>' + '<div class="v">' + (W.QOIsh.chopBor() ? O.btn('ichop', 'Chop etish', { c: 'k q', i: 'chop' }) : '') + O.btn('ichyub', cu && cu.tel ? 'Telegramda yuborish' : W.QOSinx ? 'Yuborish' : 'Telegram uchun nusxa', { c: 'k q', i: 'tg' }) + '</div>' + (qaytaradi ? O.btn('iqboshla', 'Tovarni qaytarish', { c: 'q' }) : bor && qR.why === 'joyida' ? '<p class="ck-iz">' + e(qR.err) + '</p>' : '') + (K ? '' : bekorQism(x))) };
   };
   AM.ichektop = (v, x) => { x.C = A.chek(x.no); x.sorov = 1; x.qay = 1; };
   AM.iqboshla = (v, x) => { x.qay = 1; };
+  AM.ichop = (v, x) => { W.QOIsh.chekChop(W.QOIsh.chekM(x.C.no, x.X)); return 'joyida'; };
+  AM.ichyub = (v, x) => { const r = W.QOIsh.chekM(x.C.no, x.X); W.QOIsh.chekYubor(r, r.tel); return 'joyida'; };
   const qL = (x, v) => x.C.L.find((l) => qk(l) === v);
   AM.iqkop = (v, x) => { x.son[v] = Math.min(qL(x, v).q, A.r3((x.son[v] || 0) + 1)); };
   AM.iqkam = (v, x) => { x.son[v] = Math.max(0, A.r3((x.son[v] || 0) - 1)); };
@@ -7487,7 +8596,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
 /*qo-ish2:begin v1 — ish oynalari, 2-qism (PC va mobil bir xil): buyurtma va uni taʼminotchiga yuborish, taʼminotchi, mijozlar va qarz toʻlovi, xaridorlarning tez roʻyxati.
   QOIsh.buyurtma({X, ids: [buyurtma id]}) · QOIsh.taminotchi({X, id?, ok(r)}) · QOIsh.mijozlar({X, br, tanla(mijoz|null, belgi?)?, nomla?: 1 — «Qizil mashina» kabi belgi ham qoʻysa boʻladi}) · QOIsh.mijoz({X, id, br}) · QOIsh.mijozT({X, id?, name?, ok(r)}) · QOIsh.tolov({X, id, br, ok(r)})
   QOIsh.royxat({X, br, ochish(id)?}) — bir nechta xaridorning roʻyxati yonma-yon: qidiruv, skaner, miqdor, «Kassaga berish». QOIsh.royxatga(kod, son, xaridor?) — tashqaridan (masalan ovozdan) qoʻshish
-  QOIsh.telegram(matn, tel) · QOIsh.nusxa(matn) · QOIsh.chop(sarlavha, html) · QOIsh.fayl(nom, matn) — yuborish, nusxa, chop etish, faylga saqlash*/
+  QOIsh.telegram(matn, tel) · QOIsh.nusxa(matn) · QOIsh.fayl(nom, matn) — yuborish, nusxa, faylga saqlash (chop etish — qo-chop.js)*/
 (function (W) {
   'use strict';
   const Q = W.QSync, O = Q && Q.oyna, A = W.QOAmal, S = W.QOIsh, D = W.document;
@@ -7506,7 +8615,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
 .bdg{display:inline-block;padding:3px 9px;border-radius:9px;font-size:12.5px;line-height:17px;font-weight:700;background:var(--priT);color:var(--priI)}.bdg.ok{background:var(--okT);color:var(--ok)}.bdg.wr{background:var(--wrT);color:var(--wr)}.bdg.bad{background:var(--badT);color:var(--bad)}
 .nq{padding:0 0 12px}.nb{display:flex;align-items:center;gap:8px}.nb span{flex:1;font-size:13px;color:var(--wr);font-weight:700}.hv{font-weight:700;font-size:13.5px;color:var(--priI);text-decoration:underline;text-underline-offset:3px;min-height:40px;padding:0 6px}.nq .chs button{flex:0 1 auto;font-size:14px;min-height:40px;padding:4px 12px}.ks{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.ks div{padding:12px 14px;border-radius:15px;background:var(--card);border:1px solid var(--line)}.ks small{display:block;font-size:13px;line-height:18px;color:var(--mut)}.ks b{display:block;margin-top:2px;font-size:18px;line-height:24px;font-weight:800;overflow-wrap:anywhere}`);
 
-  // ---------------------------------------------------------------- yuborish, nusxa, chop etish, fayl
+  // ---------------------------------------------------------------- yuborish, nusxa, fayl
+  const til = (s) => (W.QOTil ? W.QOTil.matn(s) : s);          // odamga ketadigan xabar va fayl ham ilova tilida; mahsulot va mijoz nomlari oʻzgarmaydi
   function nusxa(t) {
     const eski = () => { const a = D.createElement('textarea'); a.value = t; a.style.cssText = 'position:fixed;left:-99px;top:0;opacity:0'; D.body.appendChild(a); a.select(); let ok = false; try { ok = D.execCommand('copy'); } catch (x) { ok = false; } a.remove(); return ok; };
     const n = W.navigator;
@@ -7515,6 +8625,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   /* telefon raqami boʻlsa, shu odamning Telegram suhbati matn bilan ochiladi (t.me/+raqam?text=…). Windows havolasi 2 000 belgidan uzun boʻlmasligi kerak: uzun roʻyxatda faqat suhbat ochiladi, matn nusxalangan boʻladi.
      Raqam yoʻq: telefonda tizimning «Ulashish» oynasi, kompyuterda nusxa */
   async function telegram(matn, tel) {
+    matn = til(matn);
     const d = String(tel || '').replace(/\D/g, ''), ol = await nusxa(matn), jt = W.qoHost ? ' (Ctrl+V)' : '';
     if (d.length >= 11) {
       const u = 'https://t.me/+' + d, t = u + '?text=' + encodeURIComponent(matn), sig = !W.qoHost || t.length < 2000;
@@ -7525,20 +8636,9 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     if (W.QOSinx && W.QOSinx.ulash) { W.QOSinx.ulash(matn); return; }
     O.toast(ol ? 'Nusxa olindi. Telegramda kerakli suhbatga joylang' + jt : 'Nusxa olib boʻlmadi', '', null, 9000);
   }
-  const chopBor = () => !W.QOSinx && typeof W.print === 'function';
-  function chop(sar, html) {
-    const f = D.createElement('iframe');
-    f.setAttribute('aria-hidden', 'true'); f.id = 'qo-chop'; f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
-    const eski = D.getElementById('qo-chop'); if (eski) eski.remove();
-    D.body.appendChild(f);
-    const d = f.contentDocument;
-    const tor = !!W.QOShaxsiy && W.QOShaxsiy.ol('qogoz') === 58 && html.indexOf('class="chek"') >= 0;          // 58 mm qogʻozli chek printeri
-    d.open(); d.write('<!doctype html><html lang="uz"><head><meta charset="utf-8"><title>' + e(sar) + '</title><style>@page{margin:' + (tor ? '2mm' : '10mm') + '}body{font:12pt/1.4 Inter,system-ui,sans-serif;color:black;margin:0}h1{font-size:15pt;margin:0 0 2mm}h2{font-size:12.5pt;margin:5mm 0 1mm}p{margin:0 0 1mm}table{width:100%;border-collapse:collapse}td,th{padding:1.4mm 2mm;border-bottom:.3mm solid silver;text-align:left;vertical-align:top}.r{text-align:right;white-space:nowrap}.chek{width:' + (tor ? '48mm;font-size:9pt' : '72mm;font-size:10pt') + '}.chek td{padding:.8mm 0}</style></head><body>' + html + '</body></html>'); d.close();
-    const el = D.activeElement, qayt = () => { try { W.focus(); if (el && D.contains(el) && el !== D.body && el.focus) el.focus({ preventScroll: true }); else if (D.activeElement === f) f.blur(); } catch (x) { /* oyna yopilgan */ } };          // chop oynasi yopilgach klaviatura (F9, Esc) sahifaga qaytadi
-    setTimeout(() => { try { f.contentWindow.addEventListener('afterprint', qayt); f.contentWindow.focus(); f.contentWindow.print(); } catch (x) { O.toast('Chop etib boʻlmadi'); } qayt(); setTimeout(() => f.remove(), 120000); }, 80);
-  }
-  // Excel ochadigan CSV (nuqta-vergul bilan, oʻzbekcha harflar buzilmaydi)
-  const csv = (qator) => '\ufeff' + qator.map((q) => q.map((x) => { const s = typeof x === 'number' ? String(x).replace('.', ',') : String(x === undefined || x === null ? '' : x); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(';')).join('\r\n');
+  /* Excel ochadigan CSV (nuqta-vergul bilan, oʻzbekcha harflar buzilmaydi). Birinchi qatori — sarlavha, u ilova tilida chiqadi.
+     Kataklardan faqat `tar` dagi ustunlar (birlik, toʻlov turi …) tarjima qilinadi, tovar va odam nomlari oʻzgarmaydi */
+  const csv = (qator, tar) => '\ufeff' + qator.map((q, y) => q.map((v, i) => { const T = W.QOTil, x = !T || typeof v !== 'string' ? v : !y ? T.tk('fayl', v) : tar && tar.indexOf(qator[0][i]) >= 0 ? T.t(v) : T.nom(v), s = typeof x === 'number' ? String(x).replace('.', ',') : String(x === undefined || x === null ? '' : x); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(';')).join('\r\n');
   function fayl(nom, matn) {
     const a = D.createElement('a'), u = W.URL.createObjectURL(new W.Blob([matn], { type: 'text/csv;charset=utf-8' }));
     a.href = u; a.download = nom; D.body.appendChild(a); a.click(); a.remove(); setTimeout(() => W.URL.revokeObjectURL(u), 60000);
@@ -7546,6 +8646,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
 
   // ---------------------------------------------------------------- buyurtma: kimdan nima olinadi, tasdiqlash, yuborish, qabul qilish
   const HB = { kut: ['wr', 'sinx', 'Tasdiq kutmoqda'], ok: ['ok', 'ok', 'Tasdiqlangan'], yoq: ['bad', 'ogoh', 'Rad etilgan'], qaytdi: ['in', 'orqa', 'Qaytarib olingan'], keldi: ['ok', 'ok', 'Yuk toʻliq qabul qilingan'] };
+  const dokonim = () => B().dokon(B().load()).nom || 'Doʻkonimiz';
   const kimsan = (id) => { const s = (B().load().staff || {})[id]; return (s && s.name) || ''; };
   const supNomi = (k) => (B().SUP[k] || [k])[0], supTel = (k) => ((B().load().cfg || {})['sup:' + k] || {}).tel || '';
   const keladi = (at, kun) => H().kunNomi(Math.floor((at + 5 * 3600e3) / 864e5) + kun);
@@ -7566,14 +8667,14 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     return T.map((s) => Object.assign(G[s], { L: Object.keys(G[s].L).map((k) => G[s].L[k]), br: G[s].br.sort((a, b) => tr(a) - tr(b)) }));
   }
   function matni(g) {
-    const d = Q.holat().dokon, bir = g.br.length < 2;
-    let s = 'Assalomu alaykum! Buyurtma bermoqchimiz.\n' + ((d && d.nom) || 'Doʻkonimiz') + ', ' + keladi(g.at, 0) + '\n';
+    const bir = g.br.length < 2;
+    let s = 'Assalomu alaykum! Buyurtma bermoqchimiz.\n' + dokonim() + ', ' + keladi(g.at, 0) + '\n';
     g.br.forEach((b) => { s += '\n' + (bir && B().load().br.length < 2 ? '' : A.brNom(b) + ' uchun:\n'); let n = 0; g.L.forEach((l) => { if (l.br[b]) s += ++n + '. ' + l.nom + ': ' + son_(l.br[b]) + ' ' + l.u + '\n'; }); });
     return s + '\nNarxi va qachon olib kelishingizni yozib yuborsangiz.';
   }
   function chopH(g) {
-    const d = Q.holat().dokon, kop = g.br.length > 1;
-    return '<h1>Buyurtma: ' + e(g.nom) + '</h1><p>' + e(((d && d.nom) || '') + ', ' + keladi(g.at, 0) + (g.tel ? ', ' + g.tel : '')) + '</p><table><tr><th>№</th><th>Mahsulot</th>' + (kop ? g.br.map((b) => '<th class="r">' + e(A.brNom(b)) + '</th>').join('') : '') + '<th class="r">' + (kop ? 'Jami' : 'Miqdori') + '</th></tr>'
+    const kop = g.br.length > 1;
+    return '<h1>Buyurtma: ' + e(g.nom) + '</h1><p>' + e(dokonim() + ', ' + keladi(g.at, 0) + (g.tel ? ', ' + g.tel : '')) + '</p><table><tr><th>№</th><th>Mahsulot</th>' + (kop ? g.br.map((b) => '<th class="r">' + e(A.brNom(b)) + '</th>').join('') : '') + '<th class="r">' + (kop ? 'Jami' : 'Miqdori') + '</th></tr>'
       + g.L.map((l, i) => '<tr><td>' + (i + 1) + '</td><td>' + e(l.nom) + '</td>' + (kop ? g.br.map((b) => '<td class="r">' + (l.br[b] ? e(son_(l.br[b])) : '') + '</td>').join('') : '') + '<td class="r"><b>' + e(son_(l.q) + ' ' + l.u) + '</b></td></tr>').join('') + '</table>' + (kop ? '' : '<p style="margin-top:3mm">Qayerga: ' + e(A.brNom(g.br[0])) + '</p>');
   }
   function buyurtma(o) { O.och('ibuy', { X: o.X, ids: (o.ids || [o.id]).slice(), kim: o.kim }); }
@@ -7593,34 +8694,42 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
       h += '<div class="c"><div class="d" style="min-height:44px">' + ic('yuk', 26) + '<div><b>' + e(g.nom) + '</b><small>' + e(g.kun + ' kunda olib keladi' + (g.tel ? ', ' + g.tel : ', telefoni yozilmagan')) + '</small></div>' + (huq(x.X, 'taminot', '') || huq(x.X, 'sozlama', '') ? '<button type="button" class="xk" data-a="ibsup" data-v="' + e(g.sup) + '" aria-label="' + e(g.nom) + ' maʼlumotini tahrirlash">' + ic('qalam') + '</button>' : '') + '</div><div>'
         + g.L.map((l) => '<div class="tv"><div><b>' + e(l.nom) + '</b>' + (kop ? '<small>' + e(Object.keys(l.br).map((b) => A.brNom(b) + ' ' + son_(l.br[b])).join(', ')) + '</small>' : '') + '</div><div class="sm"><b>' + e(son_(l.q) + ' ' + l.u) + '</b></div></div>').join('') + '</div>'
         + (narx ? '<div class="jm"><span>Taxminan</span><b style="font-size:17px">' + pul(g.sum) + ' soʻm</b></div>' : '')
-        + (hammasi ? '<span class="bdg ok" style="align-self:flex-start">Qabul qilingan</span>' : olish.length ? '<div class="sq">' + btn('ibtg', g.tel ? 'Telegramda yuborish' : W.QOSinx ? 'Yuborish' : 'Telegram uchun nusxa', { v: g.sup, c: 'k kt', i: 'tg' }) + (g.tel && !W.QOSinx ? btn('ibnus', 'Nusxa', { v: g.sup, c: 'k q', i: 'nus' }) : '') + (chopBor() ? btn('ibchop', 'Chop etish', { v: g.sup, c: 'k q', i: 'chop' }) : '') + '</div>' + olish.filter((b) => huq(x.X, 'qabul', b.br)).map((b) => btn('ibkel', 'Yuk keldi' + (kop ? ', ' + A.brNom(b.br) : ''), { v: b.id + '|' + g.sup, c: 'k q', i: 'ok' })).join('') : '') + '</div>';
+        + (hammasi ? '<span class="bdg ok" style="align-self:flex-start">Qabul qilingan</span>' : olish.length ? '<div class="sq">' + btn('ibtg', g.tel ? 'Telegramda yuborish' : W.QOSinx ? 'Yuborish' : 'Telegram uchun nusxa', { v: g.sup, c: 'k kt', i: 'tg' }) + (g.tel && !W.QOSinx ? btn('ibnus', 'Nusxa', { v: g.sup, c: 'k q', i: 'nus' }) : '') + (S.chopBor() ? btn('ibchop', 'Chop etish', { v: g.sup, c: 'k q', i: 'chop' }) : '') + '</div>' + olish.filter((b) => huq(x.X, 'qabul', b.br)).map((b) => btn('ibkel', 'Yuk keldi' + (kop ? ', ' + A.brNom(b.br) : ''), { v: b.id + '|' + g.sup, c: 'k q', i: 'ok' })).join('') : '') + '</div>';
     });
     return { t: T.length > 1 ? 'Buyurtmalar' : 'Buyurtma', h };
   };
   const guruh = (x, s) => bolak(x.ids.filter((i) => { const b = (B().load().buy || {})[i]; return b && b.st === 'ok'; })).find((g) => g.sup === s);
   AM.ibtg = (v, x) => { const g = guruh(x, v); return telegram(matni(g), g.tel); };
-  AM.ibnus = (v, x) => nusxa(matni(guruh(x, v))).then((ok) => O.toast(ok ? 'Nusxa olindi' : 'Nusxa olib boʻlmadi'));
-  AM.ibchop = (v, x) => { const g = guruh(x, v); chop('Buyurtma ' + g.nom, chopH(g)); };
+  AM.ibnus = (v, x) => nusxa(til(matni(guruh(x, v)))).then((ok) => O.toast(ok ? 'Nusxa olindi' : 'Nusxa olib boʻlmadi'));
+  AM.ibchop = (v, x) => { const g = guruh(x, v); S.chop('Buyurtma ' + g.nom, chopH(g)); };
   AM.ibsup = (v, x) => taminotchi({ X: x.X, id: v });
   AM.ibkel = (v, x) => { const [id, sup] = v.split('|'); if (S.tovar({ tur: 'keldi', X: x.X, buy: id, sup, br: B().load().buy[id].br, kim: x.kim })) qara().royxat = 1; };
   AM.ibok = (v, x) => { const r = A.tasdiq(x.X, v, 1, '', x.kim); if (!r.ok) O.xato('amal', r.txt); O.toast('Buyurtma tasdiqlandi. Endi taʼminotchiga yuboring'); };
   AM.ibrad = (v, x) => { O.och('ibsab', { X: x.X, id: v, kim: x.kim, sabab: '' }); };
   AM.ibqay = (v, x) => { const r = A.buyQaytar(x.X, v); if (!r.ok) O.xato('amal', r.txt); O.toast('Buyurtma qaytarib olindi'); };
-  KOR.ibsab = (x) => ({ t: 'Nega rad etasiz?', h: '<form class="m" style="padding:0"><div class="chs">' + ['Hozir pul yoʻq', 'Omborda yetarli', 'Narxi qimmat', 'Miqdori koʻp'].map((s) => '<button type="button" data-a="ibsabt" data-v="' + e(s) + '" aria-pressed="' + (x.sabab === s) + '">' + e(s) + '</button>').join('') + '</div><label class="f">Boshqa sabab (ixtiyoriy)<input type="text" name="sabab" maxlength="80" autocomplete="off" value="' + e(x.sabab) + '" data-f0></label>' + btn('ibradok', 'Rad etish', { ok: 1, c: 'y' }) + '</form>' });
+  KOR.ibsab = (x) => ({ t: 'Nega rad etasiz?', h: '<form class="m" style="padding:0"><div class="chs">' + ['Hozir pul yoʻq', 'Omborda yetarli', 'Narxi qimmat', 'Miqdori koʻp'].map((s) => '<button type="button" data-a="ibsabt" data-v="' + e(s) + '" aria-pressed="' + (x.sabab === s) + '">' + e(s) + '</button>').join('') + '</div><label class="f">Boshqa sabab (ixtiyoriy)<input type="text" name="sabab" data-til-v maxlength="80" autocomplete="off" value="' + e(x.sabab) + '" data-f0></label>' + btn('ibradok', 'Rad etish', { ok: 1, c: 'y' }) + '</form>' });
   AM.ibsabt = (v, x) => { x.sabab = v; };
   AM.ibradok = (v, x) => { const r = A.tasdiq(x.X, x.id, 0, x.sabab, x.kim); if (!r.ok) O.xato('amal', r.txt); O.orqa(); O.toast('Buyurtma rad etildi'); };
 
   // ---------------------------------------------------------------- taʼminotchi
   function taminotchi(o) { const t = o.id ? A.taminotchilar().find((z) => z.id === o.id) : null, R = A.mumkin(o.X, 'taminot', ''); if (!R.ok && !huq(o.X, 'sozlama', '')) { O.toast(R.txt); return false; } O.och('isup', { X: o.X, id: o.id || '', nom: t ? t.nom : '', kun: t ? String(t.kun) : '', tel: t ? t.tel : '', ok: o.ok }); return true; }
-  KOR.isup = (x) => ({ t: x.id ? 'Taʼminotchi' : 'Yangi taʼminotchi', h: '<form class="m" style="padding:0"><label class="f">Nomi<input type="text" name="nom" maxlength="60" autocomplete="off" value="' + e(x.nom) + '"></label><label class="f">Necha kunda olib keladi<input type="text" name="kun" inputmode="numeric" autocomplete="off" value="' + e(x.kun) + '"></label><div class="chs">' + [1, 2, 3, 5, 7, 14].map((n) => '<button type="button" data-a="isupk" data-v="' + n + '" aria-pressed="' + (String(x.kun) === String(n)) + '">' + n + ' kun</button>').join('') + '</div><label class="f">Telegram ochilgan telefon raqami<input type="tel" name="tel" autocomplete="off" placeholder="+998 90 123 45 67" value="' + e(x.tel) + '"></label><p class="x">Yetkazish kuni buyurtma chegarasini hisoblashda ishlatiladi. Raqam yozilsa, buyurtma shu odamning Telegram suhbatida tayyor matn bilan ochiladi.</p>' + btn('isupok', 'Saqlash', { ok: 1 }) + '</form>' });
+  KOR.isup = (x) => ({ t: x.id ? 'Taʼminotchi' : 'Yangi taʼminotchi', h: '<form class="m" style="padding:0"><label class="f">Nomi<input type="text" name="nom" data-til-v maxlength="60" autocomplete="off" value="' + e(x.nom) + '"></label><label class="f">Necha kunda olib keladi<input type="text" name="kun" inputmode="numeric" autocomplete="off" value="' + e(x.kun) + '"></label><div class="chs">' + [1, 2, 3, 5, 7, 14].map((n) => '<button type="button" data-a="isupk" data-v="' + n + '" aria-pressed="' + (String(x.kun) === String(n)) + '">' + n + ' kun</button>').join('') + '</div><label class="f">Telegram ochilgan telefon raqami<input type="tel" name="tel" autocomplete="off" placeholder="+998 90 123 45 67" value="' + e(x.tel) + '"></label><p class="x">Yetkazish kuni buyurtma chegarasini hisoblashda ishlatiladi. Raqam yozilsa, buyurtma shu odamning Telegram suhbatida tayyor matn bilan ochiladi.</p>' + btn('isupok', 'Saqlash', { ok: 1 }) + '</form>' });
   AM.isupk = (v, x) => { x.kun = v; };
   AM.isupok = (v, x) => { const r = A.taminotchi(x.X, x); if (!r.ok) O.xato(r.maydon || 'nom', r.txt); O.orqa(); O.toast(r.nom + ' saqlandi'); if (x.ok) x.ok(r); };
 
   // ---------------------------------------------------------------- mijozlar
-  const HOLAT = { naqd: ['Doimo naqd', 'ok'], vaqtida: ['Vaqtida toʻlaydi', 'ok'], kech: ['Kechikib toʻlagan', 'wr'], qarz: ['Qarz muddati oʻtgan', 'bad'], yangi: ['Yangi mijoz', ''] };
+  // mijoz statusi: nomi, belgisi, rangi va yuzi hamma joyda bir xil (umumiy/qo-amal.js HOLAT; koʻrinishi — «Mijoz statuslari» paneli): rangli yorliqda belgi va nom, yonida yuz.
+  // Yuz — toʻlov intizomi: kulib turgan — ishonchli, xafa — muddati oʻtgan qarz, punktir halqa — hali baholanmagan
+  O.css('.hol{display:inline-flex;align-items:center;gap:6px;flex:none;vertical-align:middle}.hol .bdg{display:inline-flex;align-items:center;gap:4px;padding:3px 9px 3px 6px;white-space:nowrap;background:var(--hb);color:var(--hf)}.hol .bdg svg{flex:none}'
+    + '.yz{display:block;flex:none;overflow:visible}.yz circle{fill:var(--hb);stroke:var(--hd);stroke-width:1.8}.yz .k{fill:var(--hf);stroke:none}.yz path{fill:none;stroke:var(--hf);stroke-width:1.8;stroke-linecap:round}'
+    + Object.keys(A.HOLAT).map((k) => { const h = A.HOLAT[k]; return '.h-' + k + '{--hb:' + h[3] + ';--hf:' + h[2] + ';--hd:' + h[4] + '}.r.n .h-' + k + '{--hb:' + h[6] + ';--hf:' + h[5] + ';--hd:' + h[7] + '}'; }).join(''));
+  const yuzS = (h, n) => '<svg class="yz" width="' + n + '" height="' + n + '" viewBox="0 0 24 24" role="img" aria-label="' + e(h.izoh) + '"><circle cx="12" cy="12" r="10.2"' + (h.lvl ? '' : ' stroke-dasharray="2.2 2"') + '></circle><circle class="k" cx="8.6" cy="9.8" r="1.35"></circle><circle class="k" cx="15.4" cy="9.8" r="1.35"></circle><path d="' + h.ogiz + '"></path></svg>';
+  const holB = (st, px) => { const h = A.holat(st); return '<span class="hol h-' + h.k + '"><span class="bdg"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="' + h.ic + '"></path></svg>' + e(h.nom) + '</span>' + yuzS(h, px || 20) + '</span>'; };
   const sana = (t) => H().kunNomi(Math.floor((t + 5 * 3600e3) / 864e5));
   // mijoz turi (narxga taʼsir qiladi): «Oddiy» boʻlmasa nomi belgi boʻlib koʻrinadi; uni narx yoki limit huquqi borlar oʻzgartiradi (qo-amal.js mijoz)
   const NT = () => W.QONarx, ndT = (nd) => (nd && NT() ? NT().nomi(B().load(), nd) : ''), ndB = (nd) => (ndT(nd) ? ' <span class="bdg">' + e(ndT(nd)) + '</span>' : ''), ndOzg = (X) => huq(X, 'narx', '') || huq(X, 'limit', '');
+  // mijozning shaxsiy chegirmasi (kartasiga qoʻlda yozilgan foiz): ismi yonida belgi boʻlib koʻrinadi
+  const foizT = (n) => String(n).replace('.', ','), chB = (c) => (+c.chg > 0 ? ' <span class="bdg">−' + e(foizT(c.chg)) + '%</span>' : '');
   function mijozlar(o) { O.och('imij', { X: o.X, br: o.br, kim: o.kim, tanla: o.tanla, nomla: o.nomla ? 1 : 0, mq: o.q || '', f: '' }); }
   KOR.imij = (x) => {
     const hq = huq(x.X, 'mijoz', ''), L0 = A.mijozlar(x.mq), F = { '': () => true, qarz: (c) => c.debt > 0, otgan: (c) => c.st === 'qarz' }, L = L0.filter(F[x.f] || F['']), q = L0.reduce((a, c) => a + (c.debt || 0), 0), n = (f) => L0.filter(F[f]).length;
@@ -7628,7 +8737,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     if (hq) h += '<div class="chs" role="group" aria-label="Saralash">' + [['', 'Hammasi ' + L0.length], ['qarz', 'Qarzi bor ' + n('qarz')], ['otgan', 'Muddati oʻtgan ' + n('otgan')]].map((f) => '<button type="button" data-a="imf" data-v="' + f[0] + '" aria-pressed="' + (x.f === f[0]) + '">' + e(f[1]) + '</button>').join('') + '</div>' + (q && !x.mq ? '<div class="jm"><span>Jami qarz</span><b>' + pul(q) + ' soʻm</b></div>' : '');
     if (x.tanla && !x.mq) h += btn('imtan', 'Mijozsiz davom etish', { v: '-', c: 'k q' });
     if (x.nomla && x.mq.trim() && !/^[\d\s+()-]+$/.test(x.mq)) h += btn('imnom', 'Roʻyxatni «' + x.mq.trim().slice(0, 40) + '» deb belgilash', { c: 'k q', i: 'qalam' });
-    if (L.length) h += '<div class="c" style="padding:4px 14px;gap:0">' + L.slice(0, 60).map((c) => { const s = HOLAT[c.st] || HOLAT.yangi; return '<button type="button" class="tv" data-a="' + (x.tanla ? 'imtan' : 'imoch') + '" data-v="' + e(c.id) + '"><div><b>' + e(c.name) + ndB(c.nd) + '</b><small>' + e([c.typ, c.tel || (typeof c.phone === 'string' ? c.phone : '')].filter(Boolean).join(', ')) + '</small></div><div class="sm">' + (hq ? (c.debt ? '<b>' + pul(c.debt) + '</b>' : '') + '<small><span class="bdg ' + s[1] + '">' + e(s[0]) + '</span></small>' : '') + '</div></button>'; }).join('') + '</div>' + (L.length > 60 ? '<p class="x">Yana ' + (L.length - 60) + ' ta mijoz bor. Ismini yozib qidiring.</p>' : '');
+    if (L.length) h += '<div class="c" style="padding:4px 14px;gap:0">' + L.slice(0, 60).map((c) => { return '<button type="button" class="tv" data-a="' + (x.tanla ? 'imtan' : 'imoch') + '" data-v="' + e(c.id) + '"><div><b>' + e(c.name) + ndB(c.nd) + chB(c) + '</b><small>' + e([c.typ, c.tel || (typeof c.phone === 'string' ? c.phone : '')].filter(Boolean).join(', ')) + '</small></div><div class="sm">' + (hq ? (c.debt ? '<b>' + pul(c.debt) + '</b>' : '') + '<small>' + holB(c.st) + '</small>' : '') + '</div></button>'; }).join('') + '</div>' + (L.length > 60 ? '<p class="x">Yana ' + (L.length - 60) + ' ta mijoz bor. Ismini yozib qidiring.</p>' : '');
     else h += '<div class="bosh">' + (x.mq ? '«' + e(x.mq) + '» topilmadi.' : x.f ? 'Bunday mijoz yoʻq.' : 'Hali mijoz yozilmagan. Nasiyaga sotish uchun avval mijozni qoʻshing.') + '</div>';
     if (hq) h += btn('imyan', x.mq && !L.length ? '«' + x.mq.trim() + '» ni yangi mijoz qilib qoʻshish' : 'Yangi mijoz', { c: L.length ? 'q' : '', i: 'plus' });
     return { t: x.tanla ? 'Mijozni tanlash' : 'Mijozlar', h };
@@ -7693,8 +8802,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   KOR.imkar = (x) => {
     const c = A.mijozi(x.id);
     if (!c) return { t: 'Mijoz', h: '<div class="bosh">Mijoz topilmadi.</div>' };
-    const s = HOLAT[c.st] || HOLAT.yangi, ulan = Q.ulangan();
-    let h = '<div class="d" style="min-height:44px"><div><b style="font-size:17px">' + e(c.typ || 'Xaridor') + ndB(c.nd) + '</b><small>' + e(c.tel || 'Telefoni yozilmagan') + '</small></div><span class="bdg ' + s[1] + '">' + e(s[0]) + '</span></div>';
+    const ulan = Q.ulangan();
+    let h = '<div class="d" style="min-height:44px"><div><b style="font-size:17px">' + e(c.typ || 'Xaridor') + ndB(c.nd) + chB(c) + '</b><small>' + e(c.tel || 'Telefoni yozilmagan') + '</small></div>' + holB(c.st, 18) + '</div>';
     h += '<div class="ks"><div><small>' + (c.av ? 'Oldindan toʻlagan' : 'Qarzi') + '</small><b>' + pul(c.av || c.debt) + ' soʻm</b></div><div><small>Nasiya limiti</small><b>' + (c.limit ? pul(c.limit) + ' soʻm' : 'qoʻyilmagan') + '</b></div>' + '</div>';
     if (c.eng && c.debt) h += '<p class="x">Eng eski toʻlanmagan nasiyasi: ' + e(sana(c.eng)) + '. Muddati 30 kun.</p>';
     if (ulan && huq(x.X, 'qarz', x.br)) h += btn('imtol', c.debt ? 'Qarz toʻlovini olish' : 'Oldindan toʻlov olish', { i: 'pul', c: c.debt ? '' : 'q' });
@@ -7716,14 +8825,19 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   };
   AM.imtah = (v, x) => mijozT({ X: x.X, id: x.id });
   AM.imtol = (v, x) => tolov({ X: x.X, id: x.id, br: x.br, kim: x.kim });
-  AM.imtg = (v, x) => { const c = A.mijozi(x.id), d = Q.holat().dokon; return telegram('Assalomu alaykum, ' + c.name + '!\n' + (c.debt ? ((d && d.nom) || 'Doʻkonimiz') + 'dan nasiyangiz: ' + pul(c.debt) + ' soʻm. Qulay vaqtingizda toʻlab qoʻysangiz.' : ((d && d.nom) || 'Doʻkonimiz') + 'dan yozyapmiz.'), c.tel); };
+  AM.imtg = (v, x) => { const c = A.mijozi(x.id); return telegram('Assalomu alaykum, ' + c.name + '!\n' + (c.debt ? dokonim() + 'dan nasiyangiz: ' + pul(c.debt) + ' soʻm. Qulay vaqtingizda toʻlab qoʻysangiz.' : dokonim() + 'dan yozyapmiz.'), c.tel); };
 
-  function mijozT(o) { const c = o.id ? A.mijozi(o.id) : null; O.och('imtah', { X: o.X, id: o.id || '', name: c ? c.name : o.name || '', tel: c ? c.tel : o.tel || '', typ: c ? (c.typ === 'Xaridor' ? '' : c.typ) : '', limit: c && c.limit ? pul(c.limit) : '', nd: (c && c.nd) || '', ok: o.ok }); }
-  KOR.imtah = (x) => ({ t: x.id ? 'Mijozni tahrirlash' : 'Yangi mijoz', h: '<form class="m" style="padding:0"><label class="f">Ismi<input type="text" name="name" maxlength="80" autocomplete="off" value="' + e(x.name) + '"></label><label class="f">Telefon raqami<input type="tel" name="tel" autocomplete="off" placeholder="+998 90 123 45 67" value="' + e(x.tel) + '"></label><label class="f">Kasbi yoki belgisi<input type="text" name="typ" maxlength="40" autocomplete="off" value="' + e(x.typ) + '"></label><div class="chs">' + ['Elektrik usta', 'Santexnik usta', 'Prorab', 'Qurilish firmasi'].map((s) => '<button type="button" data-a="imtyp" data-v="' + e(s) + '" aria-pressed="' + (x.typ === s) + '">' + e(s) + '</button>').join('') + '</div>' + (!NT() || !(B().haq && B().haq()) ? '' : ndOzg(x.X) ? '<div class="nq" style="padding:0"><label class="f">Narx turi</label><div class="chs" role="group" aria-label="Narx turi" style="margin-top:6px">' + NT().DAR.map((d) => '<button type="button" data-a="imnd" data-v="' + d[0] + '" aria-pressed="' + (x.nd === d[0]) + '">' + e(NT().nomi(B().load(), d[0])) + '</button>').join('') + '</div></div>' : ndT(x.nd) ? '<p>Narx turi: <b>' + e(ndT(x.nd)) + '</b></p>' : '') + (huq(x.X, 'limit', '') ? '<label class="f">Nasiya limiti, soʻm (boʻsh boʻlsa cheklanmaydi)<input type="text" name="limit" inputmode="numeric" autocomplete="off" value="' + e(x.limit) + '"></label>' : '') + btn('imsaq', 'Saqlash', { ok: 1 }) + '</form>' });
+  function mijozT(o) { const c = o.id ? A.mijozi(o.id) : null; O.och('imtah', { X: o.X, id: o.id || '', name: c ? c.name : o.name || '', tel: c ? c.tel : o.tel || '', typ: c ? (c.typ === 'Xaridor' ? '' : c.typ) : '', limit: c && c.limit ? pul(c.limit) : '', nd: (c && c.nd) || '', chg: c && +c.chg > 0 ? foizT(c.chg) : '', ok: o.ok }); }
+  // narx turi (tanlov) va shaxsiy chegirma (qoʻlda yoziladigan foiz): ikkalasi ham narxni oʻzgartiradi, shuning uchun huquqi bir xil
+  const narxQ = (x) => (!NT() || !(B().haq && B().haq()) ? '' : ndOzg(x.X)
+    ? '<div class="nq" style="padding:0"><label class="f">Narx turi</label><div class="chs" role="group" aria-label="Narx turi" style="margin-top:6px">' + NT().DAR.map((d) => '<button type="button" data-a="imnd" data-v="' + d[0] + '" aria-pressed="' + (x.nd === d[0]) + '">' + e(NT().nomi(B().load(), d[0])) + '</button>').join('') + '</div></div>'
+      + '<label class="f">Shaxsiy chegirma, %<input type="text" name="chg" inputmode="decimal" autocomplete="off" maxlength="5" placeholder="0" value="' + e(x.chg) + '"></label><p class="x">Foizni oʻzingiz yozasiz, masalan 7 yoki 2,5. Kassada shu mijoz tanlansa, narx shu foizga arzon chiqadi.</p>'
+    : (ndT(x.nd) ? '<p>Narx turi: <b>' + e(ndT(x.nd)) + '</b></p>' : '') + (x.chg ? '<p>Shaxsiy chegirma: <b>' + e(x.chg) + '%</b></p>' : ''));
+  KOR.imtah = (x) => ({ t: x.id ? 'Mijozni tahrirlash' : 'Yangi mijoz', h: '<form class="m" style="padding:0"><label class="f">Ismi<input type="text" name="name" maxlength="80" autocomplete="off" value="' + e(x.name) + '"></label><label class="f">Telefon raqami<input type="tel" name="tel" autocomplete="off" placeholder="+998 90 123 45 67" value="' + e(x.tel) + '"></label><label class="f">Kasbi yoki belgisi<input type="text" name="typ" data-til-v maxlength="40" autocomplete="off" value="' + e(x.typ) + '"></label><div class="chs">' + ['Elektrik usta', 'Santexnik usta', 'Prorab', 'Qurilish firmasi'].map((s) => '<button type="button" data-a="imtyp" data-v="' + e(s) + '" aria-pressed="' + (x.typ === s) + '">' + e(s) + '</button>').join('') + '</div>' + narxQ(x) + (huq(x.X, 'limit', '') ? '<label class="f">Nasiya limiti, soʻm (boʻsh boʻlsa cheklanmaydi)<input type="text" name="limit" inputmode="numeric" autocomplete="off" value="' + e(x.limit) + '"></label>' : '') + btn('imsaq', 'Saqlash', { ok: 1 }) + '</form>' });
   AM.imtyp = (v, x) => { x.typ = x.typ === v ? '' : v; };
   AM.imnd = (v, x) => { x.nd = v; };
   AM.imsaq = (v, x) => {
-    const r = A.mijoz(x.X, Object.assign({ id: x.id, name: x.name, tel: x.tel, typ: x.typ }, NT() && ndOzg(x.X) ? { nd: x.nd } : {}, huq(x.X, 'limit', '') ? { limit: +String(x.limit).replace(/\D/g, '') || 0 } : {}));
+    const r = A.mijoz(x.X, Object.assign({ id: x.id, name: x.name, tel: x.tel, typ: x.typ }, NT() && ndOzg(x.X) ? { nd: x.nd, chg: x.chg } : {}, huq(x.X, 'limit', '') ? { limit: +String(x.limit).replace(/\D/g, '') || 0 } : {}));
     if (!r.ok) O.xato(r.maydon || 'name', r.txt);
     O.orqa(); O.toast(r.bor ? 'Bu raqam bilan «' + r.name + '» bor ekan, oʻsha tanlandi' : r.name + ' saqlandi'); if (x.ok) x.ok(r);
   };
@@ -7767,7 +8881,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   KOR.iroy = (x) => {
     const db = B().load(), r = jor(x), gap = x.rq.trim() ? gapmi(x.rq) : null, Z = x.rq.trim() && !gap ? izla(x.rq) : { L: [], q: 1 }, H1 = A.hisob(r.L, { cust: r.cu, pay: 'naqd' }), jami = H1.sum, cu = r.cu ? A.mijozi(r.cu) : null;
     let h = '<div class="rt" role="tablist" aria-label="Xaridorlar">' + x.R.L.map((y, i) => '<button type="button" role="tab" data-a="iyt" data-v="' + i + '" aria-selected="' + (i === x.R.i) + '"><span>' + e(y.nom || 'Xaridor') + '</span><i>' + y.L.length + '</i></button>').join('') + '<button type="button" class="yn" data-a="iyy" aria-label="Yangi xaridor">' + ic('plus', 20) + 'Yangi</button></div>';
-    h += '<div class="qd"><input type="text" name="rnom" value="' + e(r.nom) + '" placeholder="Xaridor ismi yoki belgisi" maxlength="60" autocomplete="off" aria-label="Xaridor nomi" data-f0><button type="button" data-a="iymij" aria-label="Doimiy mijozlardan tanlash" style="background:var(--priT);color:var(--priI)">' + ic('odam', 26) + '</button></div>' + (cu && cu.debt ? '<p class="x">' + e(cu.name) + ' qarzi: ' + pul(cu.debt) + ' soʻm</p>' : '');
+    h += '<div class="qd"><input type="text" name="rnom" data-til-v value="' + e(r.nom) + '" placeholder="Xaridor ismi yoki belgisi" maxlength="60" autocomplete="off" aria-label="Xaridor nomi" data-f0><button type="button" data-a="iymij" aria-label="Doimiy mijozlardan tanlash" style="background:var(--priT);color:var(--priI)">' + ic('odam', 26) + '</button></div>' + (cu && cu.debt ? '<p class="x">' + e(cu.name) + ' qarzi: ' + pul(cu.debt) + ' soʻm</p>' : '');
     h += '<form class="qd"><input type="text" name="rq" value="' + e(x.rq) + '" placeholder="Masalan: 10 lampa, 3 qop sement" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Tovar qidirish"' + (W.qoHost ? '' : ' data-f0') + '>' + (S.kamera() ? '<button type="button" data-a="iyskan" aria-label="Shtrix-kodni skanerlash">' + ic('shtrix', 26) + '</button>' : '') + '<button type="submit" data-ok="iyent" aria-label="Birinchi topilganini qoʻshish">' + ic('plus', 26) + '</button></form>';
     if (Z.L.length) h += '<div class="c" style="padding:4px 14px;gap:0">' + Z.L.map((p) => '<button type="button" class="tv" data-a="iyq" data-v="' + e(p.id + '|' + Z.q) + '"><div><b>' + e(p.name) + '</b><small>' + e(pul(birNarx(p, r.cu)) + ' soʻm, ' + son_(A.bor(p.id, x.br)) + ' ' + p.unit + ' bor') + '</small></div><span class="bdg">+' + e(son_(Z.q)) + '</span></button>').join('') + '</div>';
     else if (gap) h += '<div class="c" style="padding:12px 14px;gap:8px">' + gap.map((g, i) => (g.xar && (!i || gap[i - 1].xar !== g.xar) ? '<h3 style="margin:0">' + e(g.xar) + '</h3>' : '') + '<div style="display:flex;gap:10px"><b style="flex:1;min-width:0">' + e(g.nom) + '</b><span style="white-space:nowrap">' + e(son_(g.q) + ' ' + g.u) + '</span></div>').join('') + btn('iygap', gap.length > 1 ? 'Hammasini qoʻshish' : 'Qoʻshish', { c: 'k', i: 'plus' }) + '</div>';
@@ -7819,9 +8933,145 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   // boshqa qurilmada oʻzgargan narsa ochiq oynada ham yangilanadi (yozib turgan maydon buzilmaydi)
   if (W.addEventListener) W.addEventListener('qo-db', () => { const V = O.holat(); if (V && ['ibuy', 'imkar', 'imij', 'iroy'].indexOf(V.n) >= 0) setTimeout(() => { if (qara() === V.x) O.chiz(); }, 0); });
 
-  Object.assign(S, { nusxa, telegram, chop, chopBor, csv, fayl, buyurtma, buyMatni: (ids, sup) => { const g = bolak(ids).find((z) => z.sup === sup); return g ? matni(g) : ''; }, taminotchi, mijozlar, mijoz, mijozT, tolov, royxat, royxatga, royxatSoni: () => royOqi().L.filter((r) => r.L.length).length, HOLAT });
+  Object.assign(S, { nusxa, telegram, csv, fayl, buyurtma, buyMatni: (ids, sup) => { const g = bolak(ids).find((z) => z.sup === sup); return g ? til(matni(g)) : ''; }, taminotchi, mijozlar, mijoz, mijozT, tolov, royxat, royxatga, royxatSoni: () => royOqi().L.filter((r) => r.L.length).length, holB });
 })(typeof window !== 'undefined' ? window : globalThis);
 /*qo-ish2:end*/
+
+/*qo-chop:begin v1 — chop etish (kompyuter, planshet va telefonda bir xil): chek, narx yorligʻi va boshqa modullar tayyorlagan hujjatlar.
+  QOIsh.chopBor() — shu qurilmadan chop etsa boʻladimi · QOIsh.chop(sarlavha, html, {eni, boyi — qogʻoz, mm; uslub}?)
+  QOIsh.chekM(no, X, yangi?) → {head, items, notes, pay, total, who, bek, joy, at} · QOIsh.chekChop(r) — printer boʻlmasa, matni yuboriladi · QOIsh.chekYubor(r, tel?)
+  QOIsh.yorliq({X, id}) — narx yorligʻi oynasi. Oʻlchami shu qurilmada eslab qolinadi: localStorage 'qo-yorliq-v1'
+  Kompyuterda brauzerning chop etish oynasi ochiladi. Androidda window.QOChop koʻprigi (android/Chop.java): tizimning oʻz oynasi, unda printer yoki «PDF sifatida saqlash» tanlanadi.
+  Koʻprigi yoʻq eski APK da va chop etish qismi yoʻq telefonda chopBor() — yolgʻon, tugmalar koʻrinmaydi.*/
+(function (W) {
+  'use strict';
+  const Q = W.QSync, O = Q && Q.oyna, A = W.QOAmal, S = W.QOIsh, D = W.document;
+  if (!O || !A || !S || S.chop) return;
+  const { KOR, AM, e, ic, btn } = O, B = () => W.qoDB, son_ = A.son, pul = A.pul, K = W.QOChop;
+  const qara = () => { const V = O.holat(); return V && V.x; };
+
+  let bor;
+  function chopBor() {
+    if (!K) return !W.QOSinx && typeof W.print === 'function';
+    if (bor === undefined) { try { bor = !!K.bormi(); } catch (x) { bor = false; } }
+    return bor;
+  }
+
+  const ASOS = 'body{font:12pt/1.4 Inter,system-ui,sans-serif;color:black;margin:0}h1{font-size:15pt;margin:0 0 2mm}h2{font-size:12.5pt;margin:5mm 0 1mm}p{margin:0 0 1mm}table{width:100%;border-collapse:collapse}td,th{padding:1.4mm 2mm;border-bottom:.3mm solid silver;text-align:left;vertical-align:top}.r{text-align:right;white-space:nowrap}.chek td{padding:.8mm 0}.chek small{font-size:.9em}';
+  function sahifa(sar, html, o) {
+    // Androidda ilovaning oʻz shrifti ulanadi (Chop.java sahifani www papkasidan ochadi): baʼzi telefonlarning shriftida qalin yozuv yoʻq
+    const chek = html.indexOf('class="chek"') >= 0, tor = chek && !!W.QOShaxsiy && W.QOShaxsiy.ol('qogoz') === 58;          // 58 mm qogʻozli chek printeri
+    // chek qogʻoz eniga sigʻadi: printer 80 mm qogʻozning 72 mm iga, 58 mm nikining 48 mm iga bosadi
+    return '<!doctype html><html lang="uz"><head><meta charset="utf-8"><title>' + e(sar) + '</title>' + (K ? '<link rel="stylesheet" href="fonts.css">' : '') + '<style>@page{' + (o.eni ? 'size:' + o.eni + 'mm ' + o.boyi + 'mm;margin:0' : 'margin:' + (tor ? '2mm' : chek ? '4mm' : '10mm')) + '}' + ASOS + '.chek{max-width:' + (tor ? '48mm;font-size:9pt' : '72mm;font-size:10pt') + '}' + (o.uslub || '') + '</style></head><body>' + html + '</body></html>';
+  }
+  function chop(sar, html, o) {
+    o = o || {};
+    const H = sahifa(sar, html, o), T = W.QOTil;
+    if (K) {
+      if (!chopBor()) { O.toast('Bu telefondan chop etib boʻlmaydi'); return; }
+      const d = new W.DOMParser().parseFromString(H, 'text/html'), chek = H.indexOf('class="chek"') >= 0;
+      if (T) T.hujjat(d);
+      // PDF uchun chek kichik varaqqa (A7) tushadi. Chek va yorliq printeri qogʻozni oʻzi biladi
+      try { K.chop(d.title || sar, '<!doctype html>' + d.documentElement.outerHTML, o.eni || (chek ? 74 : 210), o.boyi || (chek ? 105 : 297)); } catch (x) { O.toast('Chop etib boʻlmadi'); }
+      return;
+    }
+    const f = D.createElement('iframe');
+    f.setAttribute('aria-hidden', 'true'); f.id = 'qo-chop'; f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+    const eski = D.getElementById('qo-chop'); if (eski) eski.remove();
+    D.body.appendChild(f);
+    const d = f.contentDocument;
+    d.open(); d.write(H); d.close();
+    if (T) T.hujjat(d);
+    const el = D.activeElement, qayt = () => { try { W.focus(); if (el && D.contains(el) && el !== D.body && el.focus) el.focus({ preventScroll: true }); else if (D.activeElement === f) f.blur(); } catch (x) { /* oyna yopilgan */ } };          // chop oynasi yopilgach klaviatura (F9, Esc) sahifaga qaytadi
+    setTimeout(() => { try { f.contentWindow.addEventListener('afterprint', qayt); f.contentWindow.focus(); f.contentWindow.print(); } catch (x) { O.toast('Chop etib boʻlmadi'); } qayt(); setTimeout(() => f.remove(), 120000); }, 80);
+  }
+
+  // ---------------------------------------------------------------- chek
+  const PAY = { naqd: 'Naqd', karta: 'Karta', nasiya: 'Nasiya', aralash: 'Aralash' };
+  const OY = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'], sana = (t) => { const d = new Date(t + 5 * 3600e3); return d.getUTCDate() + '-' + OY[d.getUTCMonth()]; };          // Toshkent vaqti
+  /* yangi — hozirgina sotildi: nasiyada mijozning jami qarzi va muddati ham yoziladi (eski chekda yozilmaydi, qarzi oʻshandan beri oʻzgargan) */
+  function chekM(no, X, yangi) {
+    const C = A.chek(no); if (!C) return null;
+    const db = B().load(), cu = C.cust && (B().CU || []).find((c) => c.id === C.cust), k = C.bk, jami = C.L.reduce((a, l) => a + l.sot * l.pr, 0), ev = db.ev.find((x) => x.t === 'sale' && !x.demo && +x.chek === C.no), staff = db.staff || {};
+    const nas = Math.round(C.L.some((l) => l.nasBor) ? C.L.reduce((a, l) => a + l.nas, 0) : A.nasiyasi(C.pay, jami)), notes = [];
+    if (k) notes.push({ txt: 'Bekor qilingan: ' + B().when(k.at) + ', ' + (k.by || '') + '. Sababi: ' + (k.why || '') });
+    else if (nas) notes.push({ txt: (nas < jami ? 'Hozir toʻlandi: ' + pul(jami - nas) + ' soʻm. ' : '') + 'Qarzga yozildi: ' + pul(nas) + ' soʻm.' + (yangi && cu ? ' Jami qarzi: ' + pul(cu.debt) + ' soʻm, muddati ' + sana(Date.now() + 30 * 864e5) + '.' : '') });
+    return { no: C.no, joy: A.brNom(C.L[0].br), at: C.at, bek: k ? 1 : 0, head: (k ? 'BEKOR QILINGAN · ' : '') + 'Chek №' + C.no + ' · ' + (cu ? cu.name : 'Mijozsiz'), tel: (cu && cu.tel) || '', notes,
+      items: C.L.map((l) => ({ name: l.nom, qty: son_(l.sot) + ' ' + l.u + ' × ' + pul(l.pr), sum: pul(l.sot * l.pr), iz: l.qayt && !k ? son_(l.qayt) + ' ' + l.u + ' qaytarilgan' : '' })),
+      pay: (PAY[C.pay] || C.pay) + ' toʻlov', total: pul(jami) + ' soʻm', who: ev ? 'Sotuvchi: ' + (ev.rs && staff[ev.rs] ? staff[ev.rs].name + ' · kassir: ' : '') + (X && X.who ? X.who(db, ev) : C.by) + (ev.okBy && staff[ev.okBy] ? ' · ruxsat: ' + staff[ev.okBy].name : '') : '' };
+  }
+  const dokonim = () => { const d = B().dokon(B().load()); return (d && d.nom) || 'Raqamli ombor'; };
+  function chekYubor(r, tel) {
+    return S.telegram([dokonim() + ', ' + r.joy, r.head].concat(r.at ? [B().when(r.at)] : [], r.items.map((x) => x.name + ': ' + x.qty + ' = ' + x.sum + (x.iz ? ' (' + x.iz + ')' : '')), ['Jami: ' + r.total, r.pay], r.notes.map((n) => n.txt)).join('\n'), tel || '');
+  }
+  function chekChop(r) {
+    if (!r || !r.head) return;
+    if (!chopBor()) { chekYubor(r); return; }
+    S.chop(r.head, '<div class="chek"><h1>' + e(dokonim()) + '</h1><p>' + e(r.joy) + (r.at ? ', ' + e(B().when(r.at)) : '') + '</p><h2>' + e(r.head) + '</h2><table>' + r.items.map((x) => '<tr><td>' + e(x.name) + '<br>' + e(x.qty) + (x.iz ? '<br><small>' + e(x.iz) + '</small>' : '') + '</td><td class="r">' + e(x.sum) + '</td></tr>').join('') + '</table><h2>Jami: ' + e(r.total) + '</h2><p>' + e(r.pay) + '</p>' + r.notes.map((n) => '<p>' + e(n.txt) + '</p>').join('') + (r.who ? '<p>' + e(r.who) + '</p>' : '') + (r.bek ? '' : '<p>Xaridingiz uchun rahmat!</p>') + '</div>');
+  }
+
+  // ---------------------------------------------------------------- shtrix-kod chizigʻi: EAN-13, EAN-8, UPC-A
+  const Lk = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'], TOQ = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'];
+  const Rk = (n) => Lk[n].replace(/./g, (b) => (b === '1' ? '0' : '1')), Gk = (n) => Rk(n).split('').reverse().join('');
+  const nazorat = (k) => { let s = 0; for (let i = 0; i < k.length - 1; i++) s += +k[k.length - 2 - i] * (i % 2 ? 1 : 3); return (10 - s % 10) % 10 === +k[k.length - 1]; };
+  /* → '101…' (1 — qora chiziq), chizib boʻlmaydigan kodda '' */
+  function chiziq(kod) {
+    let k = String(kod || '').replace(/\s/g, '');
+    if (!/^(\d{8}|\d{12,13})$/.test(k) || !nazorat(k)) return '';
+    if (k.length === 8) return '101' + k.slice(0, 4).split('').map((n) => Lk[+n]).join('') + '01010' + k.slice(4).split('').map((n) => Rk(+n)).join('') + '101';
+    if (k.length === 12) k = '0' + k;
+    const t = TOQ[+k[0]];
+    return '101' + k.slice(1, 7).split('').map((n, i) => (t[i] === 'L' ? Lk[+n] : Gk(+n))).join('') + '01010' + k.slice(7).split('').map((n) => Rk(+n)).join('') + '101';
+  }
+  /* qad — bitta chiziqning eni, mm: termoprinterning 203 dpi nuqtasiga (0,125 mm) karrali, aks holda chiziqlar har xil qalinlikda chiqadi va skaner oʻqiy olmaydi */
+  function chizma(kod, qad, boyi) {
+    const c = chiziq(kod); if (!c) return '';
+    let h = '';
+    for (let i = 0; i < c.length;) { let j = i; while (c[j] === c[i]) j++; if (c[i] === '1') h += '<rect x="' + i + '" y="0" width="' + (j - i) + '" height="10"/>'; i = j; }
+    return '<svg width="' + c.length * qad + 'mm" height="' + boyi + 'mm" viewBox="0 0 ' + c.length + ' 10" preserveAspectRatio="none" shape-rendering="crispEdges" fill="black" aria-hidden="true">' + h + '</svg>';
+  }
+
+  // ---------------------------------------------------------------- narx yorligʻi
+  // [eni, boʻyi, chiziq eni, chiziq boʻyi, nomi, narxi (pt)], mm. A4 varaqda bittasi 63 × 38 mm, 3 ustun 7 qator, chizigʻidan qirqiladi
+  const QOG = { a: ['58 × 40 mm', 58, 40, 0.375, 8.5, 10, 21], b: ['40 × 30 mm', 40, 30, 0.25, 6, 7.5, 15], v: ['A4 varaq', 63, 38, 0.375, 8, 10, 20] };
+  const YOR = '.yr{box-sizing:border-box;background:white;color:black;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;font-family:Inter,system-ui,sans-serif;text-align:left}.yr *{color:black}.yr-n{font-weight:700;line-height:1.2;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}.yr-p{line-height:1.1;white-space:nowrap}.yr-p s{display:block}.yr-p b{font-weight:800;line-height:1.05;margin-right:1mm}.yr-k{display:flex;align-items:flex-end;justify-content:space-between;gap:1mm;line-height:1.15}.yr-k svg{display:block;margin-bottom:.4mm}.yr-k div:last-child{text-align:right;overflow:hidden;overflow-wrap:anywhere}'
+    + Object.keys(QOG).map((k) => { const [, w, h, , , n, p] = QOG[k], c = '.yr-' + k; return c + '{width:' + w + 'mm;height:' + h + 'mm;padding:' + (k === 'b' ? 1.5 : 2.5) + 'mm;font-size:' + (k === 'b' ? 5.5 : 7) + 'pt}' + c + ' .yr-n{font-size:' + n + 'pt}' + c + ' .yr-p b{font-size:' + p + 'pt}' + c + ' .yr-p{font-size:' + (k === 'b' ? 7 : 9) + 'pt}'; }).join('');
+  const sozi = () => { try { const o = JSON.parse(W.localStorage.getItem('qo-yorliq-v1') || '{}'); return QOG[o.o] ? o.o : 'a'; } catch (x) { return 'a'; } };
+  function yorliqH(p, o) {
+    const n = W.QONarx.ol(B().load(), { price: p.price, chg: p.chg }, {}), g = QOG[o], bc = chizma(p.bc, g[3], g[4]);
+    return '<div class="yr yr-' + o + '"><div class="yr-n">' + e(p.name) + '</div><div class="yr-p">' + (n.pr < n.asl ? '<s>' + e(pul(n.asl)) + '</s>' : '') + '<b>' + e(pul(n.pr)) + '</b><span>' + e('soʻm/' + p.unit) + '</span></div><div class="yr-k"><div>' + (bc ? bc + e(p.bc) : e(p.bc || '')) + '</div><div>' + e(p.art) + '</div></div></div>';
+  }
+  O.css(YOR + '.yr-i{flex:none;align-self:center;padding:10px;border-radius:16px;background:rgb(232,235,243);max-width:100%;overflow:auto}.yr-i .yr{border-radius:4px;box-shadow:0 1px 5px rgba(12,18,34,.2)}.yr-s{display:flex;align-items:center;justify-content:space-between;gap:12px}.yr-s>span{font-weight:700;font-size:15px}');
+  function yorliq(o) { O.och('iyor', { X: o.X, id: o.id, o: sozi(), n: 1 }); }
+  KOR.iyor = (x) => {
+    const p = B().load().p[x.id];
+    if (!p || p.del) return { t: 'Narx yorligʻi', h: '<div class="bosh">Bu mahsulot topilmadi. Boshqa qurilmada oʻchirilgan boʻlishi mumkin.</div>' };
+    if (!(p.price > 0)) return { t: 'Narx yorligʻi', h: '<div class="bosh">' + e(p.name) + ': narxi yozilmagan. Avval kartochkasiga narxini yozing.</div>' };
+    return { t: 'Narx yorligʻi', h: '<div class="yr-i">' + yorliqH(p, x.o) + '</div>'
+      + '<div class="chs">' + Object.keys(QOG).map((k) => '<button type="button" data-a="iyoro" data-v="' + k + '" aria-pressed="' + (k === x.o) + '">' + QOG[k][0] + '</button>').join('') + '</div>'
+      + '<div class="yr-s"><span>Nechta yorliq</span><div class="mq"><button type="button" data-a="iyorn" data-v="-1" aria-label="Kamaytirish">' + ic('minus', 18) + '</button><button type="button" class="n" data-a="iyory">' + x.n + '</button><button type="button" data-a="iyorn" data-v="1" aria-label="Koʻpaytirish">' + ic('plus', 18) + '</button></div></div>'
+      + (!chiziq(p.bc) ? '<p class="x">' + (p.bc ? 'Shtrix-kodi notoʻgʻri yozilgan, yorliqda chizigʻi chiqmaydi.' : 'Shtrix-kodi yoʻq. Doʻkon ichidagi kod yaratilsa, yorliqni skaner ham taniydi.') + '</p>' + (!p.bc && x.X && x.X.has('katalog') ? btn('iyork', 'Ichki kod yaratish', { c: 'k q', i: 'shtrix' }) : '') : '')
+      + btn('iyorc', 'Chop etish', { i: 'chop' }) + '<p class="x">' + (K ? 'Printer keyingi oynada tanlanadi.' : 'Printer va qogʻoz oʻlchami keyingi oynada tanlanadi.') + '</p>' };
+  };
+  AM.iyoro = (v, x) => { x.o = v; try { W.localStorage.setItem('qo-yorliq-v1', JSON.stringify({ o: v })); } catch (z) { /* joy yoʻq */ } };
+  AM.iyorn = (v, x) => { x.n = Math.min(500, Math.max(1, x.n + +v)); };
+  AM.iyory = (v, x) => { S.son({ t: 'Nechta yorliq', v: x.n, u: 'dona', ok: (n) => { if (n) x.n = Math.min(500, Math.max(1, Math.round(n))); if (qara() === x) O.chiz(); } }); };
+  AM.iyork = (v, x) => {
+    const kim = x.X && x.X.meId ? ((B().load().staff || {})[x.X.meId(B().load())] || {}).name || 'Egasi' : 'Egasi';
+    B().upd((d) => { const q = d.p[x.id]; if (!q || q.bc) return; q.bc = B().rcn(d); B().hist(q, kim, 'Shtrix-kod: — → ' + q.bc); q.up = Date.now(); q.by = kim; }, 'karta');
+    O.toast('Ichki shtrix-kod yaratildi');
+  };
+  AM.iyorc = (v, x) => {
+    const p = B().load().p[x.id], g = QOG[x.o], bir = yorliqH(p, x.o), L = Array(x.n).fill(bir).join('');
+    // varaqda yonma-yon, yorliq printerida har biri alohida betda
+    if (x.o === 'v') S.chop('Narx yorligʻi · ' + p.name, '<div class="yr-q">' + L + '</div>', { uslub: YOR + '.yr-q{display:flex;flex-wrap:wrap}.yr-q .yr{border:.15mm dashed gray;margin:0 -.15mm -.15mm 0;break-inside:avoid}' });
+    else S.chop('Narx yorligʻi · ' + p.name, L, { eni: g[1], boyi: g[2], uslub: YOR + '.yr.yr{height:' + (g[2] - 0.5) + 'mm}.yr+.yr{break-before:page}' });          // qogʻoz boʻyi butun nuqtagacha yaxlitlanadi: yorliq undan sal past boʻlmasa, Androidda orasida boʻsh bet chiqadi
+    return 'joyida';
+  };
+
+  Object.assign(S, { chop, chopBor, chekM, chekChop, chekYubor, yorliq, chiziq });
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-chop:end*/
 
 /*qo-narx-oyna:begin v1 — narx turlari oynalari (PC, planshet va telefonda bir xil)
   QONarx.oyna.qoida({X}) — doʻkon qoidasi · QONarx.oyna.mahsulot({X, k}) — bitta mahsulotning narxlari
@@ -7962,6 +9212,10 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     const w = h.min ? 'Minimal narx ' + som(x.floor) + '. Undan pastga ruxsat kerak.' : h.chg ? 'Chegaradan oshdi: ruxsat kerak.' : x.tan && x.cost && h.v && h.v < x.cost ? 'Tannarxdan past (' + som(x.cost) + '): zarariga sotiladi.' : '';
     return { w: h.min || h.chg, t: t + w, tugma: h.min || h.chg ? 'Ruxsat soʻrash' : 'Saqlash' };
   }
+  // chegirma foizi qoʻlda ham yoziladi: narx shundan hisoblanadi (tiyinsiz yuqoriga yaxlitlanadi, aytilgan foizdan oshmaydi); narx yozilsa, foiz maydoni haqiqiy foizni koʻrsatadi
+  const foizi = (x) => { const v = raqam(x.narx); return v && x.c0 > 0 && v < x.c0 ? kasr(PY(v, x.c0)) : ''; };
+  const foizdan = (x, f) => { const s = x.c0 >= 1e4 ? 100 : 1; return pul(Math.max(1, Math.ceil((x.c0 * (100 - f)) / 100 / s - 1e-9) * s)); };
+  const foizOk = (v) => { const t = toza(v); return !t || (/^\d+(\.\d+)?$/.test(t) && +t <= 99); };
   function kelish(o) {
     const db = B().load(), X = o.X, p = db.p[o.k];
     if (!p) return Promise.resolve(null);
@@ -7970,6 +9224,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     // tur qoʻlda arzonroq tanlangan va ruxsatsiz: chegirma mijozning oʻz narxidan sanaladi (sotuv ham shunday tekshiradi)
     const x = { X, br, p: o.k, nom: p.name, u: p.unit, q: o.q || 1, c0: R.pr, izoh: R.izoh, asos: !o.ndOk && oz > R.pr ? oz : R.pr, floor: +p.floor || 0, cost: +p.cost || 0, tan: huq(X, 'tannarx', br), lim, narx: '', why: o.why || '' };
     x.narx = +o.pr > 0 ? pul(o.pr) : R.pr ? pul(R.pr) : '';
+    x.foiz = foizi(x);
     const P = S.sorov('nxk', x);
     const i = ildiz('input[name="narx"]'); if (i) { i.focus({ preventScroll: true }); try { i.select(); } catch (z) { /* yoʻq */ } }
     return P;
@@ -7979,26 +9234,33 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     return { t: 'Narxni oʻzgartirish', h: '<form class="m" style="padding:0"><p><b>' + e(x.nom) + '</b><br><span class="nx-h">' + e(son_(x.q) + ' ' + x.u + '. Qoida boʻyicha: ' + som(x.c0) + (x.izoh ? ' (' + x.izoh.charAt(0).toLowerCase() + x.izoh.slice(1) + ')' : '')) + '</span></p>'
       + '<div class="sn keng"><input type="text" name="narx" inputmode="numeric" autocomplete="off" aria-label="Yangi narx" value="' + e(x.narx) + '"><span>soʻm</span></div>'
       + chips('Tez chegirma', [1, 3, 5].map((n) => chip('nxkf', n, '−' + n + '%', false)).join('') + chip('nxky', '', 'Yaxlitlash', false))
+      + (x.c0 > 0 ? maydon(x, 'foiz', 'Chegirma, %', { kasr: 1, ph: '0', max: 5 }) : '')
       + '<p class="nx-h' + (h.w ? ' nx-w' : '') + '" id="nxk-h" role="status">' + e(h.t) + '</p>'
       + '<div class="nx-g"><h3>Sababi</h3>' + chips('Sababi', WHY.map((w) => chip('nxks', w[0], w[1], x.why === w[0])).join('')) + '</div>'
       + (lim ? '<p class="nx-h">' + e(lim) + '</p>' : '')
       + '<div class="ft">' + btn('nxkok', h.tugma, { ok: 1 }) + btn('nxkasl', 'Asl narx', { c: 'q' }) + '</div></form>' };
   };
   KI.nxk = (x, nom) => {
-    if (nom !== 'narx') return;
-    xona(x, nom);
+    if (nom === 'foiz') {          // foiz qoʻlda yozildi: narx shundan chiqadi; boʻshatilsa, qoida narxi qaytadi
+      const f = raqam(x.foiz), i = ildiz('input[name="narx"]');
+      if (!foizOk(x.foiz)) return;
+      x.narx = f ? foizdan(x, f) : pul(x.c0);
+      if (i) i.value = x.narx;
+    } else if (nom === 'narx') { xona(x, nom); const i = ildiz('input[name="foiz"]'); x.foiz = foizi(x); if (i) i.value = x.foiz; }
+    else return;
     const h = holatM(x), m = ildiz('#nxk-h'), b = ildiz('[data-ok="nxkok"]');
     if (m) { m.textContent = h.t; m.className = 'nx-h' + (h.w ? ' nx-w' : ''); }
     if (b) b.textContent = h.tugma;
   };
   // tez chegirma: tiyinsiz yuqoriga yaxlitlanadi, aytilgan foizdan oshmaydi
-  AM.nxkf = (v, x) => { const s = x.c0 >= 1e4 ? 100 : 1; x.narx = pul(Math.ceil((x.c0 * (100 - +v)) / 100 / s - 1e-9) * s); };
-  AM.nxky = (v, x) => { const n = raqam(x.narx) || x.c0, s = n >= 1e5 ? 5000 : n >= 1e4 ? 1000 : n >= 1000 ? 100 : 10; x.narx = pul(Math.max(s, Math.floor(n / s) * s)); };
+  AM.nxkf = (v, x) => { x.narx = foizdan(x, +v); x.foiz = String(v); };
+  AM.nxky = (v, x) => { const n = raqam(x.narx) || x.c0, s = n >= 1e5 ? 5000 : n >= 1e4 ? 1000 : n >= 1000 ? 100 : 10; x.narx = pul(Math.max(s, Math.floor(n / s) * s)); x.foiz = foizi(x); };
   AM.nxks = (v, x) => { x.why = v; };
   const ASL = () => ({ pr: null, why: '', okD: 0, okBy: '' });
   AM.nxkasl = (v, x) => { x.tugat(ASL()); return 'joyida'; };
   AM.nxkok = (v, x) => {
     const h = hisob(x);
+    if (!foizOk(x.foiz)) O.xato('foiz', 'Chegirma 0 dan 99 gacha son boʻlishi kerak.');
     if (!h.v) O.xato('narx', 'Narxni yozing.');
     if (h.v === x.c0) { x.tugat(ASL()); return 'joyida'; }
     if (h.v < x.c0 && !x.why) O.xato('why', 'Sababini belgilang.');
@@ -8056,8 +9318,246 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
 })(typeof window !== 'undefined' ? window : globalThis);
 /*qo-narx-oyna:end*/
 
+/*qo-kommunal-oyna:begin v1 — kommunal toʻlovlar oynalari (PC, planshet va telefonda bir xil). Hisob-kitobi: umumiy/qo-kommunal.js
+  QOKommunal.oyna.och({X?, id?}) — hisoblar roʻyxati; id berilsa, oʻsha hisob · QOKommunal.oyna.kor() — Sozlamalar, izlash va boʻlimlarda chiqadimi
+  «Tekshirish» hisob raqamini nusxalab, rasmiy kabinetni brauzerda ochadi. Ilova kabinetga oʻzi kirmaydi, parol soʻramaydi, pul oʻtkazmaydi.*/
+(function (W) {
+  'use strict';
+  const Q = W.QSync, O = Q && Q.oyna, S = W.QOIsh, K = W.QOKommunal;
+  if (!O || !S || !K || K.oyna) return;
+  const { KOR, AM, KI, e, ic, btn } = O, B = () => W.qoDB, pul = W.QOAmal.pul, QX = () => (W.__qoX ? W.__qoX() : null);
+  const ildiz = (s) => O.ildiz().querySelector(s), haq = () => !!(B() && B().haq && B().haq());
+  const bus = (t) => String(t).replace(/(\d) (?=\d{3}(?!\d))/g, '$1\u00a0').replace(/(\d) soʻm/g, '$1\u00a0soʻm');          // «3 000 000 soʻm» tor ekranda ikki qatorga boʻlinmaydi
+  const som = (n) => bus(pul(n) + ' soʻm'), summa = (v) => { const n = String(v === undefined || v === null ? '' : v).replace(/\D/g, ''); return n ? +n : 0; };
+  Object.assign(O.I, {
+    svet: 'M7 2v11h3v9l7-12h-4l4-8z', suv: 'M12 2c-5.33 4.55-8 8.48-8 11.8 0 4.98 3.8 8.2 8 8.2s8-3.22 8-8.2c0-3.32-2.67-7.25-8-11.8z',
+    gaz: 'M13.5.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36C5.21 7.51 4 10.62 4 14c0 4.42 3.58 8 8 8s8-3.58 8-8C20 8.61 17.41 3.8 13.5.67zM11.71 19c-1.78 0-3.22-1.4-3.22-3.14 0-1.62 1.05-2.76 2.81-3.12 1.77-.36 3.6-1.21 4.62-2.58.39 1.29.59 2.65.59 4.04 0 2.65-2.15 4.8-4.8 4.8z',
+    ijara: 'M12 7V3H2v18h20V7H12zM6 19H4v-2h2v2zm0-4H4v-2h2v2zm0-4H4V9h2v2zm0-4H4V5h2v2zm4 12H8v-2h2v2zm0-4H8v-2h2v2zm0-4H8V9h2v2zm0-4H8V5h2v2zm10 12h-8v-2h2v-2h-2v-2h2v-2h-2V9h8v10zm-2-8h-2v2h2v-2zm0 4h-2v2h2v-2z',
+    internet: 'M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z',
+    issiqlik: 'M15 13V5c0-1.66-1.34-3-3-3S9 3.34 9 5v8c-1.21.91-2 2.37-2 4 0 2.76 2.24 5 5 5s5-2.24 5-5c0-1.63-.79-3.09-2-4zm-4-8c0-.55.45-1 1-1s1 .45 1 1h-1v1h1v2h-1v1h1v2h-2V5z',
+    hujjat: 'M18 17H6v-2h12v2zm0-4H6v-2h12v2zm0-4H6V7h12v2zM3 22l1.5-1.5L6 22l1.5-1.5L9 22l1.5-1.5L12 22l1.5-1.5L15 22l1.5-1.5L18 22l1.5-1.5L21 22V2l-1.5 1.5L18 2l-1.5 1.5L15 2l-1.5 1.5L12 2l-1.5 1.5L9 2 7.5 3.5 6 2 4.5 3.5 3 2v20z',
+    taqvim: 'M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM7 10h5v5H7z',
+    tashqi: 'M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z'
+  });
+  const BELGI = { svet: 'svet', gaz: 'gaz', suv: 'suv', ijara: 'ijara', internet: 'internet', issiqlik: 'issiqlik', chiqindi: 'chel', boshqa: 'hujjat' };
+  O.css(`.km-k{flex-shrink:0;display:flex;flex-direction:column;padding:6px;border-radius:20px;background:var(--card);border:1.5px solid var(--line)}.km-b{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:8px;border-radius:15px}
+.km-i{width:44px;height:44px;flex:none;border-radius:14px;background:var(--priT);color:var(--priI);display:flex;align-items:center;justify-content:center}.km-n{flex:1;min-width:0}.km-n b{display:block;font-size:17px;line-height:22px;font-weight:800;overflow-wrap:anywhere}.km-n small{display:block;font-size:13px;line-height:18px;color:var(--mut);overflow-wrap:anywhere}
+.km-s{flex:none;font-size:18px;line-height:24px;font-weight:800;white-space:nowrap}.km-s.ok{color:var(--ok)}.km-s.wr{color:var(--wr)}.km-s.bad{color:var(--bad)}.km-b>svg{flex:none;color:var(--mut)}
+.km-y{height:8px;margin:2px 8px 4px;border-radius:4px;background:var(--line);overflow:hidden}.km-y i{display:block;height:100%;min-width:4px;border-radius:4px}.km-y .ok{background:var(--ok)}.km-y .wr{background:var(--wr)}.km-y .bad{background:var(--bad)}
+.km-g{padding:0 8px;margin-top:4px;font-size:14.5px;line-height:20px;color:var(--soft)}.km-t{display:flex;gap:8px;padding:12px 6px 6px}.km-t .p{flex:1 1 0;min-width:0;padding:4px 10px;line-height:19px}
+.km-8{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.km-8 button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:92px;padding:10px 6px;border-radius:18px;background:var(--card);border:1.5px solid var(--line);font-weight:700;font-size:15px;line-height:19px;text-align:center}.km-8 svg{color:var(--priI)}@media (max-width:560px){.km-8{grid-template-columns:repeat(2,minmax(0,1fr))}.km-8 button{min-height:84px}}
+.km-e{display:flex;align-items:center;gap:14px;padding:6px 0}.km-e>span:not(.km-i){flex:1;min-width:0}.km-e b{display:block;font-size:18px;line-height:24px;font-weight:800}.km-e small{display:block;margin-top:3px;font-size:14.5px;line-height:20px;color:var(--soft)}
+.km-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}@media (max-width:560px){.km-2{grid-template-columns:minmax(0,1fr);gap:12px}}
+.km-q{display:flex;align-items:center;gap:8px;width:100%;min-height:48px;padding:4px 2px;font-size:15px;line-height:20px;font-weight:700;color:var(--priI)}.km-q svg{transition:transform .15s}.km-q[aria-expanded=true] svg{transform:rotate(90deg)}@media (prefers-reduced-motion:reduce){.km-q svg{transition:none}}.km-h{font-size:13.5px;line-height:19px;color:var(--mut);margin-top:-4px}.km-o{padding:12px 14px;border-radius:14px;background:var(--priT);color:var(--priI);font-size:14.5px;line-height:21px;font-weight:600}.km-o p{color:inherit}.km-o.wr{background:var(--wrT);color:var(--wr)}.km-o.bad{background:var(--badT);color:var(--bad)}
+.tg.km-tg{width:100%;min-height:56px;padding:6px 14px;border-radius:15px;background:var(--card);border:1px solid var(--line);flex-direction:row-reverse;justify-content:space-between;font-size:15px;line-height:20px;color:var(--ink)}.km-tg small{display:block;font-size:13px;line-height:18px;font-weight:500;color:var(--mut)}
+.km-f input::placeholder{color:var(--mut);font-weight:500}.km-f [aria-invalid=true]{border-color:var(--bad)}`);
+
+  // ---------------------------------------------------------------- boʻlaklar
+  const belgi = (tur, n) => '<span class="km-i">' + ic(BELGI[tur] || 'hujjat', n || 26) + '</span>';
+  const QOLDI = (R) => (R.kun === null ? '' : R.qarz && R.kun === R.pk ? 'Qarz' : R.kun > 1 ? R.kun + ' kun' : R.kun === 1 ? 'Ertaga' : R.kun === 0 ? 'Bugun' : R.kun === R.pk ? 'Pul tugagan' : 'Oʻtgan');
+  const gaplar = (R, h) => (R.gap.length ? R.gap.map(bus) : [h.pul ? 'Oylik summa va oxirgi toʻlovni yozsangiz, pul qachon tugashi chiqadi' : 'Eslatma qoʻyilmagan']);
+  const chip = (a, v, t, on) => '<button type="button" data-a="' + a + '" data-v="' + e(v) + '" aria-pressed="' + !!on + '">' + e(t) + '</button>';
+  const chips = (nom, h) => '<div class="chs" role="group" aria-label="' + e(nom) + '">' + h + '</div>';
+  // data-f0: oyna ochilganda telefon klaviaturasi oʻzi chiqib, shaklni yopib qoʻymasin
+  const aib = (x, nom) => (x.err && x.errM === nom ? ' aria-invalid="true"' : '');
+  const maydon = (x, nom, t, o) => '<label class="f">' + e(t) + '<input type="text" name="' + nom + '"' + aib(x, nom) + ' data-f0 inputmode="' + ((o && o.im) || 'text') + '" autocomplete="off"' + (o && o.ph ? ' placeholder="' + e(o.ph) + '"' : '') + (o && o.max ? ' maxlength="' + o.max + '"' : '') + ' value="' + e(x[nom]) + '"></label>';
+  const son = (x, nom, t, ph) => maydon(x, nom, t, { im: 'numeric', ph: ph || '0' });
+  const tanlov = (nom, t, L, v) => '<label class="f">' + e(t) + '<select name="' + nom + '">' + L.map((z) => '<option value="' + e(z[0]) + '"' + (String(z[0]) === String(v) ? ' selected' : '') + '>' + e(z[1]) + '</option>').join('') + '</select></label>';
+  const kunTanla = (nom, t, v) => { const b = K.bugun(), L = []; for (let i = 0; i <= K.ORQA; i++) { const s = W.QOHis.kunNomi(b - i); L.push([K.kunS(b - i), i === 0 ? 'Bugun, ' + s : i === 1 ? 'Kecha, ' + s : s]); } return tanlov(nom, t, L, v); };
+  const kalit = (a, on, t, s) => '<button type="button" class="tg km-tg" role="switch" aria-checked="' + !!on + '" data-a="' + a + '"><i></i><span>' + e(t) + (s ? '<small>' + e(s) + '</small>' : '') + '</span></button>';
+  const katta = (x, nom, t, bosh) => '<div class="sn keng"><input type="text" name="' + nom + '"' + aib(x, nom) + (bosh ? '' : ' data-f0') + ' inputmode="numeric" autocomplete="off" aria-label="' + e(t) + '" placeholder="0" value="' + e(x[nom]) + '"><span>soʻm</span></div>';
+  // summa yozilayotganda xonalab ajratiladi, kursor oʻrnida qoladi
+  function xona(x, nom) {
+    const i = ildiz('input[name="' + nom + '"]'), n = String(x[nom]).replace(/\D/g, '').slice(0, 11); x[nom] = n ? pul(+n) : '';
+    if (i && i.value !== x[nom]) { const o = i.value.length - i.selectionStart; i.value = x[nom]; const q = Math.max(0, i.value.length - o); try { i.setSelectionRange(q, q); } catch (z) { /* yoʻq */ } }
+  }
+  // «Saqlash» ustidagi quti: yozilayotgani bilan natija qanday boʻlishi yoki xato
+  const quti = (L, c) => '<div class="km-o' + (c ? ' ' + c : '') + '" id="km-o" role="' + (c === 'bad' ? 'alert' : 'status') + '">' + L.map((t) => '<p>' + e(t) + '</p>').join('') + '</div>';
+  const natija = (R, h) => quti(gaplar(R, h), R.rang === 'wr' || R.rang === 'bad' ? R.rang : '');
+  // xato aytiladi va kursor oʻsha maydonga oʻtadi: uzun shaklda odam qayerni tuzatishni qidirib yurmaydi
+  function xatoda(x, r) {
+    x.err = r.err + (/[.!?]$/.test(r.err) ? '' : '.'); x.errM = r.maydon || ''; O.chiz();
+    setTimeout(() => { const i = x.errM && ildiz('[name="' + x.errM + '"]'); if (i) { i.focus({ preventScroll: true }); i.scrollIntoView({ block: 'center' }); } }, 0);
+    return 'joyida';
+  }
+  const tuzatdi = (x) => { if (!x.err) return; x.err = ''; const i = ildiz('[aria-invalid]'); if (i) i.removeAttribute('aria-invalid'); };
+  const yangila = (h) => { const n = ildiz('#km-o'); if (n) { n.outerHTML = h; if (W.QOTil) W.QOTil.hozir(ildiz('#km-o')); } };
+  const brNomi = (br) => { const L = B().load().br; return br && L.length > 1 ? (L.find((b) => b.id === br) || {}).name || '' : ''; };
+  const ochirilgan = () => { O.toast('Bu hisob oʻchirilgan'); return { t: 'Kommunal toʻlovlar', h: '<div class="bosh">Bu hisob oʻchirilgan</div>' }; };
+  const xatoB = (r) => { if (!r.ok) O.xato(r.maydon || 'summa', r.err + (/[.!?]$/.test(r.err) ? '' : '.')); return r; };
+
+  // ---------------------------------------------------------------- hisoblar roʻyxati
+  const plitka = () => '<div class="km-8">' + K.TUR.map((t) => '<button type="button" data-a="komyangi" data-v="' + t.id + '">' + ic(BELGI[t.id], 30) + '<span>' + e(t.nom) + '</span></button>').join('') + '</div>';
+  const IZOH = '<p class="x">Eslatma ilova ochilganda chiqadi va faqat doʻkon egasiga koʻrinadi. Ilova pul oʻtkazmaydi va parol soʻramaydi.</p>';
+  function karta({ id, h, R }) {
+    const k = QOLDI(R), br = brNomi(h.br), T = K.turi(h.tur), ost = [h.nom ? T.nom : '', br].filter(Boolean).join(', ');
+    return '<section class="km-k"><button type="button" class="km-b" data-a="komoch" data-v="' + id + '">' + belgi(h.tur) + '<span class="km-n"><b>' + e(K.nomi(h)) + '</b>' + (ost ? '<small>' + e(ost) + '</small>' : '') + '</span>' + (k ? '<span class="km-s ' + R.rang + '">' + e(k) + '</span>' : '') + ic('ong') + '</button>'
+      + (R.pk !== null ? '<div class="km-y" aria-hidden="true"><i class="' + (R.pk <= 0 ? 'bad' : R.pk <= h.esl ? 'wr' : 'ok') + '" style="width:' + Math.round(R.ulush * 100) + '%"></i></div>' : '')
+      + gaplar(R, h).map((t) => '<p class="km-g">' + e(t) + '</p>').join('')
+      + '<div class="km-t">' + (h.url ? btn('komtek', 'Tekshirish', { c: 'k q', v: id, i: 'tashqi' }) : '') + btn('komtol', 'Toʻladim', { c: 'k', v: id, i: 'ok' }) + '</div></section>';
+  }
+  KOR.kom = () => {
+    const L = K.royxat(), t = K.tosiq(QX());
+    if (t) return { t: 'Kommunal toʻlovlar', h: '<div class="st wr">' + ic('ogoh', 26) + '<span>' + e(t) + '</span></div>' };
+    if (!L.length) return { t: 'Kommunal toʻlovlar', h: '<div class="km-e">' + belgi('svet', 28) + '<span><b>Svet puli tugab qolmasin</b><small>Hisobni bir marta qoʻshing. Ilova pul taxminan qachon tugashini va toʻlov kunini oldindan aytadi.</small></span></div><h3>Qaysi toʻlovdan boshlaymiz?</h3>' + plitka() + IZOH };
+    return { t: 'Kommunal toʻlovlar', h: L.map(karta).join('') + btn('komyana', 'Hisob qoʻshish', { c: 'q', i: 'plus' }) + IZOH };
+  };
+  KOR.komtur = () => ({ t: 'Qaysi toʻlov?', h: plitka() });
+  AM.komyana = () => { O.och('komtur', {}); return 'joyida'; };
+  AM.komoch = (id) => { O.och('komk', { id }); return 'joyida'; };
+  AM.komyangi = (tur) => { shakl('', tur, O.holat().n === 'komtur'); return 'joyida'; };
+
+  // ---------------------------------------------------------------- hisob qoʻshish va oʻzgartirish
+  const MDT = (v) => (v === '' ? 'Eslatilmasin' : v === '-1' ? 'Oyning oxirgi kuni' : v === '-5' ? 'Yangi oydan 5 kun oldin' : /,/.test(v) ? 'Har oyning ' + v.split(',').join(' va ') + '-kuni' : +v < 0 ? 'Yangi oydan ' + -v + ' kun oldin' : 'Har oyning ' + v + '-kuni');
+  const MDL = ['', '-1', '-5', '1,15'].concat(Array.from({ length: 28 }, (_, i) => String(i + 1)));
+  const mdSon = (v) => (v ? String(v).split(',').map(Number) : []);
+  // odatdagi kun qayerdan olingani: kommunal xizmatlar qoidasi (korxonalar uchun). Shartnomada boshqacha boʻlishi mumkin
+  const IZ = { svet: 'Korxonalar odatda svet pulini yangi oy boshlanguncha toʻlaydi.', gaz: 'Korxonalar odatda gaz pulini yangi oydan kamida 5 kun oldin toʻlaydi.', suv: 'Suv puli odatda keyingi oyning 10-kunigacha toʻlanadi.' };
+  function shakl(id, tur, almash) {
+    const a = id ? K.ol(id) : null, T = K.turi(a ? a.tur : tur);
+    O.och('komt', { id: id || '', tur: T.id, nom: a ? a.nom : '', raqam: a ? a.raqam : '', url: a ? a.url : (T.url[0] || ['', ''])[1], br: a ? a.br : '', oy: a && a.oy ? pul(a.oy) : '', pul: a ? a.pul : T.pul, md: (a ? a.md : T.md).join(','), esl: a ? a.esl : 3, ts: '', tk: K.kunS(K.bugun()), bor: !!(a && a.q), qs: a && a.pul && !T.pul ? 1 : 0 }, { almash: !!almash });
+  }
+  const yig = (x) => ({ id: x.id, tur: x.tur, nom: x.nom, raqam: x.raqam, url: x.url, br: x.br, oy: summa(x.oy), pul: x.pul, md: mdSon(x.md), esl: x.esl, tolov: x.pul && !x.bor ? { k: x.tk, s: summa(x.ts) } : null });
+  function oldindan(x) {
+    if (x.err) return quti([x.err], 'bad');
+    const r = K.tayyorla(Object.assign(yig(x), { url: '', nom: x.nom || '-' }));
+    if (!r.ok) return quti([x.pul && !(summa(x.oy) && (x.bor || summa(x.ts))) ? 'Oylik summa va oxirgi toʻlovni yozsangiz, pul qachon tugashi chiqadi' : r.err]);
+    return r.h.pul || r.h.md.length ? natija(K.holat(r.h), r.h) : quti(['Eslatma chiqmaydi: toʻlov kunini tanlang'], 'wr');
+  }
+  KOR.komt = (x) => {
+    const T = K.turi(x.tur), db = B().load(), md = MDL.indexOf(x.md) >= 0 ? MDL : MDL.concat([x.md]);
+    const tugash = kalit('komp1', x.pul, 'Pul qachon tugashini ham aytsin', 'Oldindan toʻlanadigan hisob uchun') + (x.pul && !x.bor ? '<div class="km-2">' + son(x, 'ts', 'Oxirgi toʻlov, soʻm') + kunTanla('tk', 'Qachon toʻlagansiz', x.tk) + '</div>' : '');
+    const raqam = maydon(x, 'raqam', 'Hisob raqami yoki login (shart emas)', { ph: 'Kabinetga kirishda nusxalanadi', max: 60 }) + '<p class="km-h">Parolni yozmang: ilova uni soʻramaydi va saqlamaydi.</p>';
+    return { t: x.id ? 'Hisobni oʻzgartirish' : T.id === 'boshqa' ? 'Boshqa toʻlov' : 'Yangi hisob: ' + T.nom, h: '<form class="m km-f" style="padding:0">'
+      + (T.id === 'boshqa' ? maydon(x, 'nom', 'Nima uchun toʻlaysiz', { ph: 'Masalan: qoʻriqlash xizmati', max: 40 }) : '')
+      + son(x, 'oy', x.pul ? 'Oyiga oʻrtacha qancha toʻlaysiz, soʻm' : 'Oyiga qancha toʻlaysiz, soʻm (shart emas)') + (T.pul ? tugash : '')
+      + tanlov('md', 'Toʻlov kuni', md.map((v) => [v, MDT(v)]), x.md) + (IZ[T.id] ? '<p class="km-h">' + e(IZ[T.id] + ' Shartnomangizda boshqacha boʻlsa, kunini almashtiring.') + '</p>' : '')
+      + (x.pul || x.md ? '<h3>Necha kun oldin eslatsin</h3>' + chips('Necha kun oldin eslatsin', K.ESL.map((n) => chip('komesl', n, n + ' kun', x.esl === n)).join('')) : '')
+      + (db.br.length > 1 ? tanlov('br', 'Qaysi filialniki', [['', 'Butun doʻkon']].concat(db.br.map((b) => [b.id, b.name])), x.br) : '')
+      + (T.url.length > 1 ? '<h3>Qaysi kabinet</h3>' + chips('Qaysi kabinet', T.url.map((u) => chip('komurl', u[1], u[0], x.url === u[1])).join('')) : '') + (T.url.length ? raqam : '')
+      + '<button type="button" class="km-q" data-a="komqs" aria-expanded="' + !!x.qs + '">' + ic('ong') + '<span>Qoʻshimcha maʼlumot</span></button>'
+      + (x.qs ? (T.pul ? '' : tugash) + (T.url.length ? '' : raqam) + maydon(x, 'url', 'Kabinet manzili (shart emas)', { im: 'url', ph: 'cabinet.het.uz', max: 300 }) + (T.id !== 'boshqa' ? maydon(x, 'nom', 'Hisob nomi (shart emas)', { ph: 'Masalan: ombor sveti', max: 40 }) : '') : '')
+      + '<div class="ft">' + oldindan(x) + btn('komsaq', 'Saqlash', { ok: 1 }) + '</div></form>' };
+  };
+  const kabinetga = () => setTimeout(() => { const q = ildiz('.km-q'); if (q) q.scrollIntoView({ block: 'start' }); }, 0);
+  AM.komqs = (v, x) => { x.err = ''; x.qs = x.qs ? 0 : 1; if (x.qs) kabinetga(); };
+  KI.komt = (x, nom) => { tuzatdi(x); if (nom === 'oy' || nom === 'ts') xona(x, nom); if (nom === 'md') { O.chiz(); return; } yangila(oldindan(x)); };
+  AM.komp1 = (v, x) => { x.err = ''; x.pul = x.pul ? 0 : 1; };
+  AM.komesl = (v, x) => { x.esl = +v; };
+  AM.komurl = (v, x) => { x.err = ''; x.url = v; };
+  AM.komsaq = (v, x) => {
+    const r = K.saqla(QX(), yig(x)); if (r.maydon === 'url' || (r.maydon === 'ts' && !K.turi(x.tur).pul)) x.qs = 1;          // xatosi yigʻilgan qismida boʻlsa, ochiladi
+    if (!r.ok) return xatoda(x, r);
+    O.orqa(); O.toast(x.id ? 'Hisob saqlandi' : 'Hisob qoʻshildi. Eslatma bosh sahifada chiqadi');
+    return 'joyida';
+  };
+
+  // ---------------------------------------------------------------- bitta hisob
+  KOR.komk = (x) => {
+    const h = K.ol(x.id); if (!h) return ochirilgan();
+    const R = K.holat(h), G = gaplar(R, h), br = brNomi(h.br), tl = h.tl || [], q = R.pk !== null, qat = (i, t, s, o, oz) => '<div class="d">' + ic(i, 24) + '<div><b' + (oz ? ' data-til="yoq"' : '') + '>' + e(t) + '</b>' + (s ? '<small>' + e(s) + '</small>' : '') + '</div>' + (o || '') + '</div>';
+    const oy = +h.oy > 0 ? 'Oyiga oʻrtacha ' + som(h.oy) : '';
+    return { t: K.nomi(h), h: '<div class="st ' + (R.rang || 'in') + '">' + ic(BELGI[h.tur], 28) + '<span><b>' + e(G[0]) + '</b>' + G.slice(1).map((t) => '<span style="display:block">' + e(t) + '</span>').join('') + '</span></div>'
+      + '<div class="v">' + (h.url ? btn('komtek', 'Tekshirish', { c: 'q', v: x.id, i: 'tashqi' }) : '') + btn('komtol', 'Toʻladim', { v: x.id, i: 'ok' }) + '</div>'
+      + '<div class="c">' + (q ? qat('pul', R.qarz ? 'Qarz taxminan ' + som(R.qarz) : 'Taxminan ' + som(R.qol) + ' qolgan', oy, btn('komqol', 'Aniqlash', { c: 'k q', v: x.id })) : oy ? qat('pul', oy, '') : '')
+      + qat('taqvim', MDT(h.md.join(',')), h.md.length || q ? h.esl + ' kun oldin eslatiladi' : '') + (h.raqam ? qat('raqam', h.raqam, 'Hisob raqami yoki login', btn('komnus', 'Nusxa', { c: 'k q', v: x.id }), 1) : '') + (br ? qat('uy', br, 'Filial') : '') + '</div>'
+      + (tl.length ? '<h3>Oxirgi toʻlovlar</h3><div class="c">' + tl.map((z, i) => '<div class="d"><div><b>' + e(z.s ? som(z.s) : 'Summasi yozilmagan') + '</b><small>' + e(W.QOHis.kunNomi(K.kunR(z.k))) + '</small></div>' + (!i && K.qaytadi(h) ? btn('kombek', 'Bekor qilish', { c: 'k q', v: x.id }) : '') + '</div>').join('') + '</div>' : '')
+      + (x.oc ? '<div class="st bad"><span><b>Hisob oʻchirilsinmi?</b><span>Toʻlovlar tarixi ham oʻchadi.</span></span></div><div class="v">' + btn('komoch1', 'Ha, oʻchirilsin', { c: 'y', v: x.id }) + btn('komoch0', 'Yoʻq', { c: 'q' }) + '</div>'
+        : '<div class="v">' + btn('komtah', 'Oʻzgartirish', { c: 'k q', v: x.id, i: 'qalam' }) + btn('komoch0', 'Oʻchirish', { c: 'k y', i: 'chel' }) + '</div>') };
+  };
+  AM.komtah = (id) => { shakl(id); return 'joyida'; };
+  AM.komoch0 = (v, x) => { x.oc = !x.oc; };
+  AM.komoch1 = (id) => { xatoB(K.ochir(QX(), id)); O.orqa(); O.toast('Hisob oʻchirildi'); return 'joyida'; };
+  AM.komnus = async (id) => { const h = K.ol(id); O.toast((await S.nusxa(h.raqam)) ? 'Hisob raqami nusxalandi' : 'Nusxa olib boʻlmadi'); };
+  AM.kombek = (id) => { const r = xatoB(K.bekor(QX(), id)); O.toast(r.s ? 'Toʻlov yozuvi bekor qilindi: ' + som(r.s) : 'Toʻlov yozuvi bekor qilindi'); };
+
+  // ---------------------------------------------------------------- «Tekshirish»: rasmiy kabinet brauzerda ochiladi, qaytib kelganda qoldiq soʻraladi
+  async function kabinet(id) {
+    const h = K.ol(id); if (!h || !h.url) return false;
+    const n = h.raqam ? await S.nusxa(h.raqam) : false;
+    W.open(h.url, '_blank');
+    return n ? 'Hisob raqami nusxalandi, kabinet brauzerda ochildi' : 'Kabinet brauzerda ochildi';
+  }
+  AM.komtek = async (id) => {
+    const t = await kabinet(id), V = O.holat(); if (!t) return;
+    if (K.ol(id).pul && V && V.n !== 'komq') O.och('komq', { id, s: '', q: 0, ochildi: 1 });
+    O.toast(t);
+  };
+  AM.komqol = (id) => { O.och('komq', { id, s: '', q: 0 }); return 'joyida'; };
+  const koril = (x) => { if (x.err) return quti([x.err], 'bad'); const h = K.ol(x.id), s = summa(x.s) * (x.q ? -1 : 1), b = K.kunS(K.bugun()), n = x.s === '' ? h : Object.assign({}, h, { real: { k: b, s }, q: { k: b, s } }); return natija(K.holat(n), n); };
+  KOR.komq = (x) => {
+    const h = K.ol(x.id); if (!h) return ochirilgan();
+    return { t: 'Kabinetdagi qoldiq', h: '<form class="m km-f" style="padding:0"><p><b>' + e(K.nomi(h)) + '</b><br><span>' + e(x.ochildi ? 'Kabinet brauzerda ochildi. Qoldiqni koʻrib, shu yerga yozing.' : 'Kabinetda koʻringan qoldiqni yozing.') + '</span></p>'
+      + katta(x, 's', 'Kabinetdagi qoldiq', 1) + chips('Qoldiq turi', chip('komqt', 0, 'Pul bor', !x.q) + chip('komqt', 1, 'Qarz', x.q)) + koril(x)
+      + '<div class="ft">' + btn('komqok', 'Saqlash', { ok: 1 }) + (h.url ? btn('komqk', x.ochildi ? 'Kabinetni qayta ochish' : 'Kabinetni ochish', { c: 'q', i: 'tashqi' }) : '') + '</div></form>' };
+  };
+  KI.komq = (x, nom) => { tuzatdi(x); if (!K.ol(x.id)) { O.chiz(); return; } if (nom === 's') { xona(x, 's'); yangila(koril(x)); } };
+  AM.komqt = (v, x) => { x.err = ''; x.q = +v; };
+  AM.komqk = async (v, x) => { const t = await kabinet(x.id); x.ochildi = 1; if (t) O.toast(t); };
+  AM.komqok = (v, x) => {
+    const r = x.s === '' ? { ok: false, err: 'Qoldiqni raqam bilan yozing. Pul qolmagan boʻlsa, 0 yozing.', maydon: 's' } : K.qoldiq(QX(), x.id, { s: summa(x.s) * (x.q ? -1 : 1) });
+    if (!r.ok) return xatoda(x, r);
+    if (r.taklif) O.och('komoy', { id: x.id, s: r.taklif }, { almash: 1 }); else { O.orqa(); O.toast('Qoldiq yozildi'); }
+    return 'joyida';
+  };
+  // ikki haqiqiy qoldiq orasida ketgan pul oʻrtacha summadan farq qildi
+  KOR.komoy = (x) => { const h = K.ol(x.id); if (!h) return ochirilgan(); return { t: 'Qoldiq yozildi', h: '<div class="st in">' + ic(BELGI[h.tur], 28) + '<span><b>' + e('Oyiga taxminan ' + som(x.s) + ' ketyapti') + '</b><span>' + e(+h.oy > 0 ? 'Siz yozgan oʻrtacha summa ' + som(h.oy) + '. Yangisi bilan pul qachon tugashi aniqroq chiqadi.' : 'Shu summa yozilsa, pul qachon tugashi chiqadi.') + '</span></span></div>' + btn('komoyha', 'Yangi summani yozish') + btn('orqa', 'Eskisi qolsin', { c: 'q' }) }; };
+  AM.komoyha = (v, x) => { xatoB(K.oylik(QX(), x.id, x.s)); O.orqa(); O.toast('Oylik summa yangilandi'); return 'joyida'; };
+
+  // ---------------------------------------------------------------- «Toʻladim»: ilova pul oʻtkazmaydi, toʻlangani yozib qoʻyiladi
+  AM.komtol = (id) => {
+    const h = K.ol(id); if (!h) return undefined;
+    const o = (h.tl || []).find((z) => z.s > 0), b = K.bugun(), y = K.yopadi(h, b);
+    O.och('komp', { id, s: o ? pul(o.s) : +h.oy > 0 ? pul(h.oy) : '', k: K.kunS(b), yop: y ? y.ha : 0 });
+    return 'joyida';
+  };
+  const tolovH = (x) => { if (x.err) return quti([x.err], 'bad'); const h = K.ol(x.id), n = K.keyin(h, { k: x.k, s: summa(x.s), yop: x.yop }); return natija(K.holat(n), n); };
+  KOR.komp = (x) => {
+    const h = K.ol(x.id); if (!h) return ochirilgan();
+    const y = K.yopadi(h, K.kunR(x.k));
+    return { t: 'Toʻlovni yozish', h: '<form class="m km-f" style="padding:0"><p><b>' + e(K.nomi(h)) + '</b><br><span>Ilova pul oʻtkazmaydi: toʻlagan summangizni yozib qoʻying.</span></p>' + katta(x, 's', 'Toʻlov summasi', !x.s) + kunTanla('k', 'Qachon toʻladingiz', x.k)
+      + (y ? kalit('kompy', x.yop, W.QOHis.kunNomi(y.n) + ' muddati uchun toʻlandi', 'Shu muddat haqida boshqa eslatilmaydi') : '') + tolovH(x) + '<div class="ft">' + btn('kompok', 'Saqlash', { ok: 1 }) + '</div></form>' };
+  };
+  KI.komp = (x, nom) => { tuzatdi(x); if (!K.ol(x.id)) { O.chiz(); return; } if (nom === 's') { xona(x, 's'); yangila(tolovH(x)); } if (nom === 'k') { const y = K.yopadi(K.ol(x.id), K.kunR(x.k)); x.yop = y ? y.ha : 0; O.chiz(); } };
+  AM.kompy = (v, x) => { x.err = ''; x.yop = x.yop ? 0 : 1; };
+  AM.kompok = (v, x) => {
+    const r = K.tola(QX(), x.id, { k: x.k, s: summa(x.s), yop: x.yop }); if (!r.ok) return xatoda(x, r);
+    const R = K.holat(r.h);
+    O.orqa(); O.toast(R.gap.length ? 'Toʻlov yozildi. ' + bus(R.gap[0]) : 'Toʻlov yozildi', '', null, 7000);
+    return 'joyida';
+  };
+
+  // ---------------------------------------------------------------- ochish joylari
+  const kor = () => { try { const X = QX(); return haq() && !!X && X.owner(); } catch (z) { return false; } };
+  function och(o) {
+    const X = (o && o.X) || QX(); if (X && X.get) X.get();
+    const t = K.mumkin(X) ? '' : K.tosiq(X); if (t) { O.toast(t); return false; }
+    if (o && o.id && K.ol(o.id)) O.och('komk', { id: o.id }); else O.och('kom', {});
+    return true;
+  }
+  K.oyna = { och, kor };
+  (W.QOSoz = W.QOSoz || []).push({ g: 'Doʻkon', t: 'Kommunal toʻlovlar', s: 'Svet, gaz, suv va ijara vaqtini eslatadi', icon: 'svet', c: 'a', f: () => och(), kor });
+  // boshqa qurilmada yozilgani ochiq oynada ham koʻrinadi
+  W.addEventListener('qo-db', () => { const V = O.holat(); if (V && (V.n === 'kom' || V.n === 'komk')) setTimeout(() => { const Z = O.holat(); if (Z !== V && !(Z && Z.x === V.x)) return; if (V.n === 'komk' && !K.ol(V.x.id)) O.orqa(); else O.chiz(); }, 0); });
+
+  // ---------------------------------------------------------------- kuniga bir marta: vaqti yaqinlashgan toʻlov haqida xabar (shu qurilmada, ilova ochiq turganda)
+  const KUNI = 'qo-kom-v1';
+  function eslat() {
+    try {
+      if (!kor() || O.holat() || ildiz('#z .z') || !/^QO-/.test(W.__qoPage || '') || /^QO-(M-)?Kirish/.test(W.__qoPage) || (W.QOShaxsiy && W.QOShaxsiy.ol('b_kommunal') === false)) return;
+      const b = K.kunS(K.bugun()); if (W.localStorage.getItem(KUNI) === b) return;
+      const v = K.vazifa(QX()); if (!v) return;
+      W.localStorage.setItem(KUNI, b);
+      O.toast(v.title + (v.kom ? '' : '. ' + v.sub), v.btn, () => och({ id: v.kom }), 12000);
+    } catch (z) { /* baza hali tayyor emas */ }
+  }
+  setTimeout(eslat, 6000); setInterval(eslat, 45000);
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-kommunal-oyna:end*/
+
 /*qo-shaxsiy:begin v1 — har xodimning shaxsiy sozlamalari (PC, planshet va telefonda bir xil)
   QOShaxsiy.ol(kalit) · QOShaxsiy.qoy(kalit, qiymat) · QOShaxsiy.och({X, bolim}) · hodisa: qo-shaxsiy {k, v}
+  Til ham shu yerda: «Til» oynasi, QSync.oyna.tillar() (birinchi oynadagi til tugmalari), odam almashsa uning oʻz tili. Tarjimaning oʻzi — qo-til.js.
   Qiymatlar shu qurilmada, har odam uchun alohida: localStorage 'qo-shax-v1-<sid yoki ega>'. Notoʻgʻri qiymat oʻrniga odatdagisi olinadi.*/
 (function (W) {
   'use strict';
@@ -8067,8 +9567,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
 
   // [odatdagi, ruxsat etilganlar]: odatdagisi ilovaning avvalgi ishlashi bilan bir xil
   const HA = [true, [true, false]];
-  const DEF = { tema: ['', ['', 'kun', 'tun', 'avto']], matn: [100, [100, 112, 125]], chek: ['sorab', ['sorab', 'ozi', 'yoq']], qogoz: [80, [80, 58]], ovoz: HA, tebranish: HA, chiroq: [false, [true, false]],
-    b_royxat: HA, b_buyurtma: HA, b_kam: HA, b_yuk: HA, b_ovoz: [false, [true, false]] };
+  const DEF = { til: ['', ['', 'uz', 'ru', 'en']], tema: ['', ['', 'kun', 'tun', 'avto']], matn: [100, [100, 112, 125]], chek: ['sorab', ['sorab', 'ozi', 'yoq']], qogoz: [80, [80, 58]], ovoz: HA, tebranish: HA, chiroq: [false, [true, false]],
+    b_royxat: HA, b_buyurtma: HA, b_kam: HA, b_yuk: HA, b_kommunal: HA, b_ovoz: [false, [true, false]] };
   const QX = () => (W.__qoX ? W.__qoX() : null);
   const sid = () => { try { const X = QX(); return (X && X.meId(X.get())) || 'ega'; } catch (x) { return 'ega'; } };
   const KEY = () => 'qo-shax-v1-' + sid();
@@ -8100,7 +9600,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
         + Z + '[style*="max-height: calc(100vh - 48px)"]{max-height:' + V(48) + '!important}' + Z + '[style*="max-height: calc(100vh - 90px)"]{max-height:' + V(90) + '!important}'
         + Z + '#qo-base{min-height:' + V(0) + '}'
         + '@media (min-width:860px){' + Z + '.qo-cart{flex:0 0 340px!important;position:sticky!important;top:74px;display:flex;flex-direction:column;max-height:' + V(86) + '!important}'
-        + Z + '.qo-goods{flex:1 1 0!important;min-width:0!important}' + Z + 'section[aria-label="Tez tanlash"]{display:flex!important;overflow-x:auto}' + Z + 'section[aria-label="Tez tanlash"] > div{flex:0 0 132px}}';
+        + Z + '.qo-goods{flex:1 1 0!important;min-width:0!important}' + Z + 'section:is([aria-label="Tez tanlash"],[data-uz-aria-label="Tez tanlash"]){display:flex!important;overflow-x:auto}' + Z + 'section:is([aria-label="Tez tanlash"],[data-uz-aria-label="Tez tanlash"]) > div{flex:0 0 132px}}';
       D.head.appendChild(s);
     }
     h.classList.toggle('sh-z', z > 1);
@@ -8123,17 +9623,36 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   }
   if (MQ && MQ.addEventListener) MQ.addEventListener('change', () => { if (ol('tema') === 'avto') rang(); });
 
+  // ---------------------------------------------------------------- til
+  // Har kim oʻz tilida ishlaydi: tanlangan til odamning oʻziga ham, qurilmaga ham yoziladi. Kirish sahifasi shu qurilmada oxirgi ishlatilgan tilda ochiladi
+  const T = W.QOTil, kirishda = () => /^QO-(M-)?Kirish/.test(sahifa()), TILT = 'Til · Язык · Language';
+  let kimT = '', kirT = '';
+  const tilYoz = (k) => { const o = oqi(); if (o.til === k) return; o.til = k; try { W.localStorage.setItem(KEY(), JSON.stringify(o)); } catch (x) { /* joy yoʻq: qurilmaniki baribir turadi */ } };
+  function tilim() {          // boshqa odam kirsa, ilova uning tiliga oʻtadi
+    if (!T || !haq() || !QX() || !/^QO-/.test(sahifa())) return;
+    if (kirishda()) { kimT = ''; return; }
+    const k = sid(); if (k === kimT) return;
+    kimT = k;
+    if (kirT) { tilYoz(kirT); kirT = ''; return; }          // kirish sahifasida endigina tanlagan
+    const v = ol('til'); if (v && v !== T.til()) T.qoy(v);
+  }
+  if (T) W.addEventListener('qo-til-tanla', (z) => {
+    if (haq() && !kirishda()) { tilYoz(z.detail); kimT = sid(); } else kirT = z.detail;
+    try { W.dispatchEvent(new W.CustomEvent('qo-shaxsiy', { detail: { k: 'til', v: z.detail } })); } catch (x) { /* yoʻq */ }
+  });
+
   // ---------------------------------------------------------------- bildirishnomalar: boshqa qurilmadan kelgan yangiliklar
   const huq = (k) => { const X = QX(); return !!X && X.has(k); };
   const BILD = [
     ['b_royxat', 'Kassaga roʻyxat keldi', () => { const X = QX(); return !!X && X.can('sotuv', {}).ok; }],
     ['b_buyurtma', 'Buyurtma tasdiqlandi yoki rad etildi', () => huq('buyurtma')],
     ['b_kam', 'Tovar tugayapti', () => huq('qoldiq')],
-    ['b_yuk', 'Koʻchirish yoki yuk keldi', () => huq('qabul') || huq('berish')]
+    ['b_yuk', 'Koʻchirish yoki yuk keldi', () => huq('qabul') || huq('berish')],
+    ['b_kommunal', 'Kommunal toʻlov vaqti yaqin', () => { const K = W.QOKommunal; return !!(K && K.oyna && K.oyna.kor() && K.royxat().length); }]          // xabarini qo-kommunal-oyna.js kuniga bir marta chiqaradi
   ];
   // hozirgi holat: har turdagi yozuvlar kaliti → xabar matni
   function holat() {
-    const X = QX(), A = W.QOAmal, db = B().load(), me = X.meId(db), br = A.joy(X, db), R = { b_royxat: {}, b_buyurtma: {}, b_kam: {}, b_yuk: {} };
+    const X = QX(), A = W.QOAmal, db = B().load(), me = X.meId(db), br = A.joy(X, db), R = { b_royxat: {}, b_buyurtma: {}, b_kam: {}, b_yuk: {}, b_kommunal: {} };
     A.kutgan(X, br).forEach((r) => { if (r.sid !== me && !A.ozimniki(r.id)) R.b_royxat[r.id] = 'Kassaga yangi roʻyxat keldi: ' + r.lines.length + ' ta mahsulot'; });
     Object.keys(db.buy || {}).forEach((k) => { const b = db.buy[k]; if ((b.st === 'ok' || b.st === 'yoq') && b.by2 !== me && (me === 'ega' || b.sid === me)) R.b_buyurtma[k + b.st] = b.st === 'ok' ? 'Buyurtma tasdiqlandi' : 'Buyurtma rad etildi'; });
     B().list(db).forEach((p) => { if (B().carried(p, br)) { const c = B().calc(p, br); if (c.free <= c.rop) R.b_kam[p.id] = 'Tovar tugayapti: ' + p.name; } });
@@ -8169,22 +9688,31 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   const bol = (id, t, h) => (h ? '<div class="sh-s" data-sh="' + id + '"><h3>' + e(t) + '</h3>' + h + '</div>' : '');
   const qator = (a, v, t, s, i) => '<button type="button" class="sh-r" data-a="' + a + '" data-v="' + e(v) + '">' + (i ? ic(i, 22) : '') + '<span>' + e(t) + (s ? '<small>' + e(s) + '</small>' : '') + '</span></button>';
 
+  // til nomlari har doim oʻz tilida yoziladi (data-til="yoq" — tarjima qilinmaydi)
+  O.css(`.tl{display:flex;gap:4px;padding:4px;border-radius:14px;background:var(--line)}.tl button{flex:1 1 0;min-width:0;min-height:44px;padding:0 6px;border-radius:11px;font-weight:700;font-size:15px;text-align:center;color:var(--soft)}.tl button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(12,18,34,.16)}.lg+.tl{margin:12px 20px 2px;flex:none}.o svg.tlb{flex:none;color:var(--ok)}`);
+  O.tillar = () => (T ? '<div class="tl" role="group" data-til="yoq" aria-label="' + TILT + '">' + T.TILLAR.map((k) => '<button type="button" lang="' + k + '" data-a="tilq" data-v="' + k + '" aria-pressed="' + (T.til() === k) + '">' + T.NOMI[k] + '</button>').join('') + '</div>' : '');
+  AM.tilq = (v) => T.tanla(v);
+  Object.assign(O.I, { til: 'M12.87 15.07l-2.54-2.51.03-.03A17.52 17.52 0 0 0 14.07 6H17V4h-7V2H8v2H1v1.99h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z' });
+  KOR.til = () => ({ t: TILT, h: '<div style="display:contents" data-til="yoq">' + T.TILLAR.map((k) => '<button type="button" lang="' + k + '" class="o' + (T.til() === k ? ' a' : '') + '" data-a="tiloy" data-v="' + k + '" aria-pressed="' + (T.til() === k) + '"><span class="t"><b>' + T.NOMI[k] + '</b></span>' + (T.til() === k ? ic('ok', 24).replace('<svg', '<svg class="tlb"') : '') + '</button>').join('') + '</div><p class="x">Mahsulot va mijoz nomlari qanday yozilgan boʻlsa, shunday qoladi.</p>' });
+  AM.tiloy = async (v) => { if (await T.tanla(v)) O.yop(); else O.xato('til', 'Til fayli ochilmadi. Ilovani qayta oching.'); };
+  if (T) (W.QOSoz = W.QOSoz || []).push({ g: 'Hisob', t: TILT, get s() { return T.NOMI[T.til()]; }, icon: 'til', c: 'v', f: () => O.och('til', {}), kor: () => !W.QOPc });          // kompyuter va planshetda Sozlamalarda alohida «Til» kartasi bor
+
   const men = () => {
     const X = QX(), db = X.get(), cx = X.ctx(db);
     return { X, db, cx, id: sid() };
   };
   const akk = () => (W.QOSoz || []).filter((z) => z && z.g === 'Akkaunt' && (!z.kor || z.kor()));
-  const chopBor = () => !!(W.QOPc && I() && I().chopBor && I().chopBor());          // chek faqat kompyuter koʻrinishidan chiqadi
+  const chopBor = () => !!(I() && I().chopBor && I().chopBor());
   const sensorli = () => !!(W.navigator.vibrate && (W.QOApp || (W.matchMedia && W.matchMedia('(pointer: coarse)').matches)));
 
   KOR.shax = () => {
     const { X, db, cx, id } = men(), pin = X.pinHas(id), sh = cx.shift, QS = W.qoSensor;
-    const korin = (W.qoGo ? seg('tema', [['kun', 'Kunduzgi'], ['tun', 'Tungi'], ['avto', 'Qurilmaga qarab']], ol('tema') || (tungi() ? 'tun' : 'kun')) : '')
+    const korin = (T ? O.tillar() : '') + (W.qoGo ? seg('tema', [['kun', 'Kunduzgi'], ['tun', 'Tungi'], ['avto', 'Qurilmaga qarab']], ol('tema') || (tungi() ? 'tun' : 'kun')) : '')
       + '<span class="sh-l">Matn oʻlchami</span>' + seg('matn', [[100, 'Oddiy'], [112, 'Katta'], [125, 'Juda katta']], ol('matn'))
       + (ol('matn') / 100 > sigadi() ? '<p class="x">Bu ekran kichik: matn ' + Math.round(sigadi() * 100) + '% gacha kattalashadi.</p>' : '')
       + (QS ? '<span class="sh-l">Sensorli boshqaruv</span>' + seg('sensor', [['auto', 'Avtomatik'], ['on', 'Yoqilgan'], ['off', 'Oʻchiq']], QS.mode()) : '');
     const chek = chopBor() ? '<span class="sh-l">Sotuvdan keyin chek</span>' + seg('chek', [['ozi', 'Oʻzi chiqsin'], ['sorab', 'Soʻrab'], ['yoq', 'Chiqmasin']], ol('chek'))
-      + '<span class="sh-l">Chek qogʻozi</span>' + seg('qogoz', [[58, '58 mm'], [80, '80 mm']], ol('qogoz')) + btn('shsinov', 'Sinov cheki chiqarish', { c: 'k', i: 'chop' }) : '';
+      + (W.QOChop ? '<p class="x">Androidda chek darhol chiqmaydi: avval chop etish oynasi ochiladi, printer oʻsha yerda tanlanadi.</p>' : '') + '<span class="sh-l">Chek qogʻozi</span>' + seg('qogoz', [[58, '58 mm'], [80, '80 mm']], ol('qogoz')) + btn('shsinov', 'Sinov cheki chiqarish', { c: 'k', i: 'chop' }) : '';
     const skan = W.QOScan ? kalit('ovoz', 'Ovoz') + (sensorli() ? kalit('tebranish', 'Tebranish') + kalit('chiroq', 'Skaner ochilganda chiroq yonsin') : '') : '';
     const BL = BILD.filter((x) => x[2]()), bild = BL.length ? BL.map((x) => kalit(x[0], x[1])).join('') + kalit('b_ovoz', 'Ovoz bilan') : '';
     const pinH = qator('shpin', '', pin ? 'PIN kodni oʻzgartirish' : 'PIN kod qoʻyish', pin ? 'Avval eski PIN soʻraladi' : 'Boshqa odam nomingizdan ishlamaydi', 'kalit');
@@ -8243,7 +9771,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
       if (!k || k === kim) return;          // odam almashdi (kirish): uning oʻz sozlamasi qoʻyiladi
       kim = k; olcham(); rang(); solishtir();
     };
-    setInterval(tek, 700); tek();
+    setInterval(() => { tek(); tilim(); }, 700); tek(); tilim();
+    ['click', 'keyup'].forEach((h) => W.addEventListener(h, () => setTimeout(tilim, 30), true));          // kirgan zahoti oʻz tilida: 0,7 soniya kutilmaydi
     // boshqa tugmadan kunduzgi/tungi almashtirilsa, tanlov ham shunga moslanadi
     let n = tungi();
     if (W.MutationObserver) new W.MutationObserver(() => {
@@ -8309,6 +9838,12 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   const yol24 = (k) => IC[k] || (/^M/.test(k || '') ? k : (O.I && O.I[k]) || IC.sozla);
   const ic = (k, n) => '<svg width="' + (n || 22) + '" height="' + (n || 22) + '" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="' + yol24(k) + '"/></svg>';
 
+  // ---------------------------------------------------------------- til: yoʻllar va roʻyxat oʻzbekcha yozilgan. Ekrandagi yozuvning asli, qidiruv uchun esa tarjimasi ham olinadi
+  const til = () => (W.QOTil && W.QOTil.til() !== 'uz' ? W.QOTil : null);
+  const matni = (el, aj) => { const T = til(); return (T ? T.asl(el, aj) : el.innerText) || ''; };
+  const yorliq = (el, a) => { const T = til(); return (T ? T.aslA(el, a) : el.getAttribute(a)) || ''; };
+  const tarj = (s) => { const T = til(); return T && s ? T.t(s) : ''; };
+
   // ---------------------------------------------------------------- kim, qayerda
   const xod = (X) => X || (W.__qoX ? W.__qoX() : null);
   const tel = () => /^QO-M-/.test(W.__qoPage || '');
@@ -8334,9 +9869,10 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     if (r.kop && B().load().br.length < 2) return false;
     if (r.h && !bori(X, r.h)) return false;
     // raqami filialga ajralmaydigan kartani faqat hamma filialni koʻradigan odam koʻradi (qo-karta.js dagi all bilan bir xil)
-    if (r.all && !X.owner() && B().load().br.some((b) => ![].concat(r.h).some((h) => X.has(h, b.id)))) return false;
+    if ((r.all === 1 || r.all === (qurilma(X) === 'pc' ? 'pc' : 'tel')) && !X.owner() && B().load().br.some((b) => ![].concat(r.h).some((h) => X.has(h, b.id)))) return false;
     // shu odamda yopiq sahifadagi (xodim telefonida — boʻlimdagi) funksiya taklif qilinmaydi
     const q = qurilma(X), y = r[q];
+    if (q !== 'pc' && y && !y.every((z) => !z || !z.bol || (W.QOMobIsh && W.QOMobIsh.qatorBor(z.bol)))) return false;
     if (q === 'xodim' && y) return [y[0]].concat(y.map((z) => z && z.nav)).every((b) => !BOLIM_H[String(b).toLowerCase()] || bori(X, BOLIM_H[String(b).toLowerCase()]));
     return q !== 'pc' || !y || y[0] === '*' || !X.page || X.page(y[0]);
   }
@@ -8406,11 +9942,15 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   function indeks() {
     const db = B().load();
     if (IX && IX.db === db && IX.n === db.ids.length) return IX;
-    IX = { db, n: db.ids.length, p: B().list(db).map((p) => ({ p, t: soz(p.name), k: soz([p.art, p.brand].concat(p.tags || [], (p.props || []).map((x) => x[1])).join(' ')), d: [p.bc, p.art].join(' ').replace(/[^\d ]/g, '') })) };
+    IX = { db, n: db.ids.length, p: B().list(db).map((p) => ({ p, h: B().norm([p.name, p.art, p.brand].concat(p.tags || []).join(' ')), t: soz(p.name), k: soz([p.art, p.brand].concat(p.tags || [], (p.props || []).map((x) => x[1])).join(' ')), d: [p.bc, p.art].join(' ').replace(/[^\d ]/g, '') })) };
     return IX;
   }
   let RX = null;
-  const rIndeks = () => (RX && RX.L === royxat() && RX.n === royxat().length ? RX : (RX = { L: royxat(), n: royxat().length, a: royxat().map((r) => ({ r, t: soz(r.t), k: soz((r.k || '') + ' ' + (r.s || '')) })) }));
+  const tilK = () => (W.QOTil ? W.QOTil.til() : 'uz');
+  // t2, k2 — ilova tilidagi nomi va izohi: odam ekranda koʻrgan soʻzini yozadi. Shu tildagi boshqa atalishlari lugʻatda: «izla|<id>» (til/lugat.tsv)
+  const ikki = (t, k) => { const t2 = soz(tarj(t)), K = soz(k); return { t: soz(t), k: K, t2, k2: t2.length ? K.concat(soz(tarj(k))) : K }; };
+  const rIndeks = () => (RX && RX.L === royxat() && RX.n === royxat().length && RX.til === tilK() ? RX : (RX = { L: royxat(), n: royxat().length, til: tilK(), a: royxat().map((r) => { const z = ikki(r.t, r.s || ''), q = soz(r.k || ''), q2 = til() ? til().tk('izla', r.id) : r.id; z.k = z.k.concat(q); z.k2 = z.k2.concat(q, q2 === r.id ? [] : soz(q2)); z.r = r; return z; }) }));
+  const ballar = (M, z, qattiq) => Math.max(M.ball(z.t, qattiq ? null : z.k, null, qattiq), z.t2.length ? M.ball(z.t2, qattiq ? null : z.k2, null, qattiq) : 0);
   // soni — soʻzlar soni. Soʻz aniq topilgan boʻlsa, imlo xatosi deb taxmin qilinganlari (bir soʻzga 30 va undan kam) koʻrsatilmaydi
   const saralab = (L, soni) => { const eng = L.reduce((a, x) => Math.max(a, x[0]), 0), chek = eng >= 50 * soni ? 33 * soni : 0; return L.filter((x) => x[0] > chek).sort((a, b) => b[0] - a[0]).map((x) => x[1]); };
 
@@ -8446,22 +9986,25 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     const qosh = (g, L, f) => { if (L.length) G.push({ g, t: NOMI[g], n: L.length, L: f ? L.slice(0, 50).map((z) => f(z, X)) : L.slice(0, 50) }); };
     const nom = String(q || '').replace(/[\s№#]/g, ''), raqamli = /^\d{2,9}$/.test(nom), raqam = (t) => String(t || '').replace(/\D/g, '');
     if (!M.soni && !raqamli) return G;
+    // yozilishi boshqa boʻlsa ham: «цемент», «cement» → Sement; «Уткир» → Oʻtkir (qo-gap-til.js)
+    const qn = B().norm(q), ism2 = (n) => (W.QOGapTil && W.QOGapTil.odam(B().norm(n), qn) ? 60 * M.soni : 0);
     const F = [], Y = [];
     rIndeks().a.forEach((z) => {
       if (!yoli(z.r, X)) return;
-      if (ruxsat(z.r, X)) F.push([M.ball(z.t, z.k), fEl(z.r)]);
-      else if (!(z.r.kop && B().load().br.length < 2)) Y.push([M.ball(z.t, null, null, 1), fEl(z.r, 1)]);
+      if (ruxsat(z.r, X)) F.push([ballar(M, z), fEl(z.r)]);
+      else if (!(z.r.kop && B().load().br.length < 2)) Y.push([ballar(M, z, 1), fEl(z.r, 1)]);
     });
     qosh('f', saralab(F, M.soni).concat(saralab(Y, M.soni).slice(0, 3)));
     if (M.soni) {
-      qosh('p', saralab(indeks().p.map((z) => [M.ball(z.t, z.k, z.d), z.p]), M.soni), pEl);
-      if (mijozQ(X)) qosh('c', saralab(A().mijozlar('').map((c) => [M.ball(soz(c.name), soz(c.typ), X.has('mijoz') ? raqam(c.tel) : ''), c]), M.soni), cEl);
+      const top2 = W.QOGapTil ? (z) => (z.h.indexOf(qn) < 0 && W.QOGapTil.topil(z.h, qn, z.p.name) ? 60 * M.soni : 0) : () => 0;
+      qosh('p', saralab(indeks().p.map((z) => [Math.max(M.ball(z.t, z.k, z.d), top2(z)), z.p]), M.soni), pEl);
+      if (mijozQ(X)) qosh('c', saralab(A().mijozlar('').map((c) => [Math.max(M.ball(soz(c.name), soz(c.typ + ' ' + tarj(c.typ)), X.has('mijoz') ? raqam(c.tel) : ''), ism2(c.name)), c]), M.soni), cEl);
     }
     if (raqamli) { const c = chekEl(nom, X); if (c) qosh('ch', [c]); }
     if (M.soni) {
-      if (bori(X, ['xodim', 'natija'])) qosh('x', saralab(xodimlar(B().load()).map((s) => [M.ball(soz(s.name), null, raqam(s.phone)), s]), M.soni), xEl);
-      if (X.has('taminot')) qosh('t', saralab(taminot().map((t) => [M.ball(soz(t.nom), null, raqam(t.tel)), t]), M.soni), tEl);
-      qosh('s', saralab(sozlar().map((x) => [M.ball(soz(x.t), soz(x.s)), x]), M.soni), sEl);
+      if (bori(X, ['xodim', 'natija'])) qosh('x', saralab(xodimlar(B().load()).map((s) => [Math.max(M.ball(soz(s.name), null, raqam(s.phone)), ism2(s.name)), s]), M.soni), xEl);
+      if (X.has('taminot')) qosh('t', saralab(taminot().map((t) => [Math.max(M.ball(soz(t.nom), null, raqam(t.tel)), ism2(t.nom)), t]), M.soni), tEl);
+      qosh('s', saralab(sozlar().map((x) => [ballar(M, ikki(x.t, x.s)), x]), M.soni), sEl);
     }
     return G;
   }
@@ -8570,6 +10113,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     if (v && v.n === 'iz') return true;
     if (v) O.yop();
     O.och('iz', { X, q: (o && o.q) || '', hamma: {} });
+    if (W.QOGapTil && (!IX || !IX.isiq)) { const I = indeks(); I.isiq = 1; W.QOGapTil.isit(I.p.map((z) => [z.h, z.p.name])); }
     return true;
   }
 
@@ -8623,7 +10167,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   // suzib yuradigan «Roʻyxatlar» tugmasi nishon ustida tursa, koʻrsatib boʻlguncha yashirinadi
   function toʻsiqOl(el) {
     const r = el.getBoundingClientRect(), h = D.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2).find((z) => z.id !== 'qo-izla');
-    const s = h && !el.contains(h) && h.closest('button[aria-label^="Roʻyxatlar:"]');
+    const s = h && !el.contains(h) && h.closest('button:is([aria-label^="Roʻyxatlar:"],[data-uz-aria-label^="Roʻyxatlar:"])');
     if (s && G) { G.yashir.push(s); s.style.visibility = 'hidden'; }
     return !!s;
   }
@@ -8631,13 +10175,14 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   function mosla(q) {
     if (Array.isArray(q)) { for (const z of q) { const L = mosla(z); if (L.length) return L; } return []; }
     if (q && q.css) return hammasi(q.css).map((el) => ({ el, d: 0 }));
-    if (q && q.nav) return hammasi('nav[aria-label="Pastki menyu"] :is(button,a)').filter((el) => toza(el.innerText).replace(/^\d+\+? /, '') === toza(q.nav)).map((el) => ({ el, d: 0 }));
+    if (q && q.nav) return hammasi('nav:is([aria-label="Pastki menyu"],[data-uz-aria-label="Pastki menyu"]) :is(button,a)').filter((el) => toza(matni(el)).replace(/^\d+\+? /, '') === toza(q.nav)).map((el) => ({ el, d: 0 }));
     if (q && q.mah !== undefined) { const p = B().list()[0]; return p ? mosla(p.name + q.mah) : []; }
     if (q && q.fil !== undefined) { const b = B().load().br[0]; return b ? mosla(b.name + q.fil) : []; }
     const o = typeof q === 'string' ? { t: q } : q, t = toza(o.t || o.has || o.end);
     const L = [];
     hammasi(BOS).forEach((el) => {
-      const a = toza(el.getAttribute('aria-label')), m = toza(el.innerText), n = a || m || toza(el.getAttribute('title')), b = toza(String(el.innerText || '').split('\n')[0]);
+      if ((o.keng && !el.closest('nav:is([aria-label="Boʻlimlar"],[data-uz-aria-label="Boʻlimlar"])')) || (o.oyna && el.getRootNode() === document)) return;
+      const M = matni(el, '\n'), a = toza(yorliq(el, 'aria-label')), m = toza(M), n = a || m || toza(yorliq(el, 'title')), b = toza(M.split('\n')[0]);
       let d = -1;
       if (o.has) d = n.indexOf(t) >= 0 || m.indexOf(t) >= 0 ? 3 : -1;
       else if (o.end) d = n.slice(-t.length) === t ? 2 : -1;
@@ -8645,7 +10190,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
       else if (b === t) d = 1;
       else if (n.indexOf(t) === 0 || m.indexOf(t) === 0) d = 2;
       if (d < 0) return;
-      if (o.row) { let p = el.parentElement, ha = false; for (let i = 0; p && i < 4 && !ha; i++, p = p.parentElement) ha = toza(p.innerText).indexOf(toza(o.row)) >= 0; if (!ha) return; }
+      if (o.row) { let p = el.parentElement, ha = false; for (let i = 0; p && i < 4 && !ha; i++, p = p.parentElement) ha = toza(matni(p)).indexOf(toza(o.row)) >= 0; if (!ha) return; }
       L.push({ el, d });
     });
     return L;
@@ -8805,7 +10350,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   const SAHIFA = { 'QO-Bosh': 'Bosh menu', 'QO-Sotuv': 'Sotuv', 'QO-Ombor': 'Ombor', 'QO-Xarid': 'Avtomatik xarid', 'QO-Taminot': 'Taʼminot', 'QO-Mijozlar': 'Mijozlar', 'QO-Hisobot': 'Hisobotlar', 'QO-Xodimlar': 'Xodimlar', 'QO-Sozlama': 'Sozlamalar', 'QO-M-Bosh': 'Bosh', 'QO-M-Mijozlar': 'Mijozlar', 'QO-M-Hisobot': 'Hisobot', 'QO-M-Xodimlar': 'Xodimlar', 'QO-M-Katalog': 'Mahsulotlar', 'QO-M-Skaner': 'Skaner' };
   const BOLIM = { bosh: 'Bugun', kassa: 'Kassa', ombor: 'Ombor', qoldiq: 'Qoldiq', buyurtma: 'Buyurtma' };
   function yozuvi(q) {
-    if (Array.isArray(q)) { const el = topish(q); if (el) { const t = (el.getAttribute('aria-label') || el.innerText || '').split('\n')[0].trim(); const z = q.map((x) => (x.y || x.t || x)).find((x) => toza(t).indexOf(toza(x)) === 0); if (z) return z; } return yozuvi(q[0]); }
+    if (Array.isArray(q)) { const el = topish(q); if (el) { const t = (yorliq(el, 'aria-label') || matni(el, '\n')).split('\n')[0].trim(); const z = q.map((x) => (x.y || x.t || x)).find((x) => toza(t).indexOf(toza(x)) === 0); if (z) return z; } return yozuvi(q[0]); }
     return typeof q === 'string' ? q : q.y || q.nav || q.t || q.has || q.end || '';
   }
   function pufak(t, chiplar, u) {
@@ -8813,6 +10358,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', t + ' shu yerda');
     b.innerHTML = '<b>' + e(t) + ' shu yerda</b><div class="iz-yo">' + chiplar.map((c) => '<span>' + e(c) + '</span>').join(ic('ong', 16)) + '</div>' + (u ? '<p>' + e(u) + '</p>' : '')
       + '<div class="iz-bt"><button type="button" data-a="och">Ochish</button><button type="button" data-a="yop">Tushunarli</button></div><i class="iz-t"></i>';
+    if (til()) til().hozir(b);          // oʻlchamdan oldin tarjima qilinadi: ruscha matn uzunroq
     G.pufak = b; pufakJoyi();
     const y = b.querySelector('button[data-a="yop"]'); if (W.matchMedia('(pointer: fine)').matches) y.focus({ preventScroll: true });
   }
@@ -8850,18 +10396,20 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     if (ichi) ichi.innerHTML = '';
   }
   function topilmadi(aks) { toxta(); if (aks) aks(); else O.toast('Hozir bu yerda koʻrinmayapti'); }
+  // {bol} — telefonning keng oynasi: bosh ekranda oʻz tugmasi boʻlsa bir qadam, boʻlmasa avval «Hammasi» (qo-mob-oyna.js, tasma)
+  const kengay = (L) => L.reduce((a, q) => a.concat(!q || !q.bol ? [q] : W.QOMobIsh.tasma().L.some((z) => z.al.split(',')[0] === q.bol) ? [{ t: q.bol, keng: 1 }] : [{ t: 'Hammasi', keng: 1 }, { t: q.bol, oyna: 1 }]), []);
   /* yol: [boshlanish, qadamlar…]. o: {X, t, ic, u, joy (uchish boshlanadigan joy), jim (koʻrsatmasdan ochadi), aks (topilmasa)} */
   async function yur(yol, o) {
     toxta();
     if (!yol) return false;
-    const X = xod(o.X), pg = yol[0], Qd = yol.slice(1), chip = [];
+    const X = xod(o.X), pg = yol[0], Qd = kengay(yol.slice(1)), chip = [];
     O.yop(); ustkiYop(); qatlam();
     const tok = TOK;
     G = { jim: o.jim, pardalar: [], burchak: [], yashir: [], orqa0: W.qoBack };
     if (!o.jim) { D.documentElement.classList.add('qo-izk'); D.addEventListener('click', bosildi, true); W.addEventListener('keydown', tugma, true); ['wheel', 'touchmove'].forEach((n) => W.addEventListener(n, surildi, { capture: true, passive: true })); W.qoBack = orqaga; }
     if (qurilma(X) === 'xodim' && BOLIM[pg]) {
       sahifa('QO-M-Xodim');
-      await kutib({ css: 'nav[aria-label="Pastki menyu"]' }, tok);
+      await kutib({ css: 'nav:is([aria-label="Pastki menyu"],[data-uz-aria-label="Pastki menyu"])' }, tok);
       if (tok !== TOK) return false;
       const joriy = () => ((W.qoHolat && W.qoHolat().tab) || 'bosh');
       // yoʻl shu boʻlimdan boshlanadi: boshqa boʻlimda turgan boʻlsa, avval pastki menyu koʻrsatiladi
@@ -8939,23 +10487,27 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
 
 /*qo-izla-royxat:begin v1 — «Izlash» topadigan funksiyalar roʻyxati. Faqat maʼlumot; qanday ishlashi qo-izla.js da.
   { id, t: nomi, s: qisqa izoh, k: boshqa soʻzlar (kirill, ruscha ham), ic: qo-izla.js dagi belgi nomi yoki 24×24 yoʻl,
-    h: huquq (yoki roʻyxat: bittasi yetadi; boʻlmasa hammaga), eg: 1 — faqat egasiga, kop: 1 — ikkita va undan koʻp filial boʻlsa, all: 1 — shu huquqi hamma filialda bor odamga, chopli: 1 — chek chiqaradigan qurilmada,
+    h: huquq (yoki roʻyxat: bittasi yetadi; boʻlmasa hammaga), eg: 1 — faqat egasiga, kop: 1 — ikkita va undan koʻp filial boʻlsa, all: 1 — shu huquqi hamma filialda bor odamga ('pc' — faqat kompyuterda, 'tel' — faqat telefonda shunday), chopli: 1 — chek chiqaradigan qurilmada,
     u: joyiga borgach nima qilish kerakligi — matn yoki {pc, ega, xodim, tel} (shu qurilma uchun, tel — ikkala telefon; boʻlmasa yoʻq), agar: 'QONutq.tur' — window dagi shu qiymat bor boʻlsagina chiqadi, n: «Koʻp kerak boʻladi» dagi tartib,
     pc: kompyuter va planshet, ega: egasi telefoni, xodim: xodim telefoni }
   Yoʻl: [boshlanish, bosiladigan narsalar…], oxirgisi koʻrsatiladi. Boshlanish: sahifa nomi (xodim telefonida boʻlim: bosh, kassa, ombor, qoldiq, buyurtma), '*' — turgan joyida.
   Qadam: 'matn' — tugmaning yozuvi (aynan yoki boshidan); [a, b] — qaysi biri boʻlsa; {t, y} — y: yoʻlda koʻrinadigan nom; {end: 'oxiri'}; {has: 'ichida'}; {nav: 'telefondagi pastki menyu yozuvi'};
-  {row: 'qator nomi', t: 'tugma'}; {css: '…', y}; {mah: 'qoʻshimcha'} — roʻyxatdagi birinchi mahsulot, {fil: 'qoʻshimcha'} — birinchi filial. Qurilmada yoʻl boʻlmasa, funksiya u yerda taklif qilinmaydi.*/
+  {row: 'qator nomi', t: 'tugma'}; {css: '…', y}; {mah: 'qoʻshimcha'} — roʻyxatdagi birinchi mahsulot, {fil: 'qoʻshimcha'} — birinchi filial;
+  {bol: 'Taʼminot'} — telefonning keng oynasi: bosh ekrandagi oʻz tugmasi yoki «Hammasi» ichidagi shu nomli qator. Qurilmada yoʻl boʻlmasa, funksiya u yerda taklif qilinmaydi.*/
 (function (W) {
   'use strict';
   const soz = (t) => ['QO-M-Bosh', 'Sozlamalar', t], xsoz = (t) => ['bosh', 'Sozlamalar', t];
+  // telefonning keng oynalari (qo-mob-oyna.js): {bol: 'Taʼminot'} — bosh ekrandagi oʻz tugmasi, boʻlmasa «Hammasi» ichidagi shu nomli qator. Bu boʻlim yopiq odamga funksiya taklif qilinmaydi
+  const kengE = (t, ...q) => ['QO-M-Bosh', { bol: t }].concat(q), kengX = (t, ...q) => ['bosh', { bol: t }].concat(q);
+  const ISHJOY = [{ t: 'Ish joyi:', y: 'Ish joyi' }, { t: 'Egasi ·', y: 'Ish joyi' }];          // sarlavhadagi tugma (qo-mob-joy.js)
   const PROFIL = { end: 'Smena va profil', y: 'Profil' }, MENING = 'Mening sozlamalarim', RUY = { t: 'Roʻyxatlar:', y: 'Roʻyxatlar' };
   const TUN = ['Tungi rejimga oʻtish', 'Kunduzgi rejimga oʻtish'], SMENA = ['Smenani ochish', 'Smenani yopish', 'Yopish'];
-  const SAVAT = ['*', RUY], SAVAT_X = ['bosh', 'Yangi xaridor roʻyxati'], MAYDON = (t) => ({ css: 'input[aria-label="' + t + '"]', y: 'Qidirish' });
-  const MIJ = ['QO-Mijozlar', MAYDON('Qidirish')], MIJ_T = ['QO-M-Mijozlar', MAYDON('Mijozni qidirish')], XOD = { pc: ['QO-Xodimlar', MAYDON('Xodim qidirish')], ega: ['QO-M-Xodimlar', MAYDON('Xodim qidirish')] };
+  const SAVAT = ['*', RUY], SAVAT_X = ['bosh', 'Yangi xaridor roʻyxati'], MAYDON = (t) => ({ css: 'input:is([aria-label="' + t + '"],[data-uz-aria-label="' + t + '"])', y: 'Qidirish' });
+  const MIJ = ['QO-Mijozlar', MAYDON('Qidirish')], MIJ_T = ['QO-M-Mijozlar', MAYDON('Mijozni qidirish')], XOD = { pc: ['QO-Xodimlar', MAYDON('Xodim qidirish')], ega: ['QO-M-Xodimlar', MAYDON('Xodim qidirish')], xodim: kengX('Xodimlar', MAYDON('Xodim qidirish')) };
   const shax = (t) => ({ pc: ['*', PROFIL, MENING, t], ega: soz(MENING).concat([t]), xodim: xsoz(MENING).concat([t]) });
   W.QOIzlaR = [
     { id: 'sotish', t: 'Sotish va chek berish', s: 'Tovarni savatga yigʻib sotish', k: 'sotuv savdo kassa chek urish продажа продать sotaman', ic: 'sotuv', h: 'sotuv', n: 1,
-      u: 'Tovarni qidiring yoki skanerlang, keyin «Sotish» ni bosing.', pc: ['QO-Sotuv', { css: 'input[placeholder*="qidirish"]', y: 'Qidirish' }], ega: ['*', RUY], xodim: ['bosh', { t: 'Yangi xaridor roʻyxati', y: 'Yangi roʻyxat' }] },
+      u: 'Tovarni qidiring yoki skanerlang, keyin «Sotish» ni bosing.', pc: ['QO-Sotuv', { css: 'input:is([placeholder*="qidirish"],[data-uz-placeholder*="qidirish"])', y: 'Qidirish' }], ega: ['*', RUY], xodim: ['bosh', { t: 'Yangi xaridor roʻyxati', y: 'Yangi roʻyxat' }] },
     { id: 'kirim', t: 'Tovar kirimi', s: 'Kelgan tovarni qoldiqqa qoʻshish', k: 'qabul qilish prixod приход yuk keldi поступление kirim', ic: 'kirim', h: 'qabul', n: 2,
       u: { ega: 'Roʻyxatni oching, «Yana» ichida «Kirim» bor.' }, pc: ['QO-Sotuv', 'Yana', 'Kirim'], ega: SAVAT, xodim: ['bosh', 'Tovar qabul qilish'] },
     { id: 'qaytarish', t: 'Tovarni qaytarib olish', s: 'Xaridor qaytargan tovar va pulni yozish', k: 'vozvrat возврат qaytardi pulni qaytarish', ic: 'qaytar', h: 'qaytarish', n: 3,
@@ -8971,64 +10523,72 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     { id: 'kochir', t: 'Filiallar orasida koʻchirish', s: 'Tovarni boshqa filialga joʻnatish yoki soʻrash', k: 'peremesheniye перемещение transfer joʻnatish ombordan', ic: 'kochir', h: ['kochirish', 'berish'], kop: 1,
       pc: ['QO-Ombor', 'Koʻchirish'], ega: ['QO-M-Bosh', 'Koʻchirish oynasi'], xodim: ['ombor', ['Filialga joʻnatish', 'Filialdan soʻrash']] },
     { id: 'buyurtma', t: 'Yetishmagan tovarga buyurtma', s: 'Tugayotgan tovarlar roʻyxati va buyurtma', k: 'zakaz заказ xarid tugagan kam qolgan buyurtma', ic: 'buy', h: ['buyurtma', 'buyurtmaok'], n: 8,
-      pc: ['*', 'Avtomatik xarid'], ega: ['QO-M-Bosh', { t: 'Past zaxira', y: 'Past zaxira' }], xodim: ['bosh', 'Buyurtma roʻyxati'] },
+      pc: ['*', 'Avtomatik xarid'], ega: kengE('Buyurtma tuzish'), xodim: ['bosh', 'Buyurtma roʻyxati'] },
     { id: 'yangimah', t: 'Yangi mahsulot qoʻshish', s: 'Katalogdan, skaner bilan yoki qoʻlda', k: 'tovar qoshish новый товар добавить kartochka', ic: 'yangi', h: 'yangi', n: 4,
-      pc: ['QO-Ombor', 'Mahsulot qoʻshish'], ega: ['QO-M-Katalog', 'Yangi mahsulot'] },
+      pc: ['QO-Ombor', 'Mahsulot qoʻshish'], ega: ['QO-M-Katalog', 'Yangi mahsulot'], xodim: kengX('Yangi mahsulot') },
     { id: 'excel', t: 'Exceldan mahsulot koʻchirish', s: 'Jadvaldagi tovarlarni birdan qoʻshish', k: 'import эксель excel jadval fayl yuklash', ic: 'excel', h: 'yangi',
-      u: 'Faylni tanlang.', pc: ['QO-Ombor', 'Mahsulot qoʻshish', 'Excel'], ega: soz('Mahsulotlar').concat(['Mahsulot qoʻshish', 'Excel']) },
+      u: 'Faylni tanlang.', pc: ['QO-Ombor', 'Mahsulot qoʻshish', 'Excel'], ega: soz('Mahsulotlar').concat(['Mahsulot qoʻshish', 'Excel']), xodim: kengX('Yangi mahsulot', 'Excel') },
     { id: 'skaner', t: 'Skaner (shtrix-kod)', s: 'Kamera bilan kodni oʻqish', k: 'scanner сканер штрих kod kamera skanerlash', ic: 'skaner',
       pc: ['QO-Sotuv', 'Shtrix-kodni kamera bilan oʻqish'], ega: ['QO-M-Bosh', 'Skaner'], xodim: ['bosh', 'Skaner'] },
     { id: 'narxbil', t: 'Narxni bilish', s: 'Skanerlab narx va qoldiqni koʻrish', k: 'narx qancha turadi цена узнать', ic: 'narx',
-      pc: ['QO-Sotuv', { css: 'input[placeholder*="qidirish"]', y: 'Qidirish' }], ega: ['QO-M-Skaner', 'Skanerlash'], xodim: ['bosh', 'Narxni bilish'] },
+      pc: ['QO-Sotuv', { css: 'input:is([placeholder*="qidirish"],[data-uz-placeholder*="qidirish"])', y: 'Qidirish' }], ega: ['QO-M-Skaner', 'Skanerlash'], xodim: ['bosh', 'Narxni bilish'] },
     { id: 'narxoz', t: 'Narxni oʻzgartirish', s: 'Mahsulot kartochkasida sotuv narxi', k: 'narx qimmatlashtirish arzonlashtirish цена изменить price', ic: 'qalam', h: 'narx', n: 7,
-      u: 'Mahsulotni ochib, sotuv narxini yozing.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }] },
+      u: 'Mahsulotni ochib, sotuv narxini yozing.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }], xodim: kengX('Ombor', { mah: '', y: 'Mahsulot' }) },
     { id: 'mijoz', t: 'Yangi mijoz qoʻshish', s: 'Ismi va telefoni bilan', k: 'xaridor klient клиент покупатель добавить', ic: 'mijoz', h: 'mijoz', n: 5,
-      pc: ['QO-Mijozlar', 'Mijoz qoʻshish'], ega: ['QO-M-Mijozlar', 'Yangi mijoz qoʻshish'], xodim: ['kassa', 'Mijozlar', 'Yangi mijoz'] },
+      pc: ['QO-Mijozlar', 'Mijoz qoʻshish'], ega: ['QO-M-Mijozlar', 'Yangi mijoz qoʻshish'], xodim: kengX('Mijozlar', 'Mijoz qoʻshish') },
     { id: 'qarztol', t: 'Qarz toʻlovini olish', s: 'Mijoz qaytargan pulni yozish', k: 'nasiya toʻlov dolg долг оплата qarzini berdi', ic: 'pul', h: 'qarz',
-      u: 'Qarzdor mijozni oching va toʻlovni yozing.', pc: ['QO-Mijozlar', 'Ochiq nasiya'], ega: ['*', { nav: 'Mijozlar' }], xodim: ['kassa', 'Mijozlar'] },
+      u: 'Qarzdor mijozni oching va toʻlovni yozing.', pc: ['QO-Mijozlar', 'Ochiq nasiya'], ega: ['*', { nav: 'Mijozlar' }], xodim: kengX('Mijozlar', ['Qarzi bor', 'Ochiq nasiya']) },
     { id: 'qarzdor', t: 'Qarzdorlar roʻyxati', s: 'Kim qancha nasiya olgan', k: 'nasiya qarz долги должники qarzdor', ic: 'mijoz', h: 'mijoz',
-      pc: ['QO-Mijozlar', 'Ochiq nasiya'], ega: ['*', { nav: 'Mijozlar' }], xodim: ['kassa', 'Mijozlar'] },
+      pc: ['QO-Mijozlar', 'Ochiq nasiya'], ega: ['*', { nav: 'Mijozlar' }], xodim: kengX('Mijozlar', 'Ochiq nasiya') },
     { id: 'smena', t: 'Smenani ochish va yopish', s: 'Ish boshlash, kassani topshirish', k: 'smena смена kassa topshirish ish vaqti', ic: 'smena', h: ['sotuv', 'kassa', 'qabul'],
-      pc: ['*', PROFIL, SMENA], xodim: ['bosh', SMENA] },
+      pc: ['*', PROFIL, SMENA], xodim: ['bosh', SMENA], ega: ['QO-M-Bosh', ISHJOY, SMENA] },
     { id: 'roy', t: 'Yangi xaridor roʻyxati', s: 'Xaridorga kerakli tovarlarni yigʻish', k: 'spisok список korzina savat royhat', ic: 'roy', h: 'royxat',
       pc: ['*', 'Roʻyxatga tez qoʻshish'], ega: ['*', RUY], xodim: ['bosh', 'Yangi xaridor roʻyxati'] },
     { id: 'xodim', t: 'Xodim qoʻshish', s: 'QR kod yoki havola bilan taklif qilish', k: 'sotuvchi kassir ishchi сотрудник добавить taklif qr', ic: 'odam', h: 'xodim',
-      pc: ['QO-Xodimlar', 'Xodim qoʻshish'], ega: ['QO-M-Xodimlar', 'Xodim qoʻshish'] },
+      pc: ['QO-Xodimlar', 'Xodim qoʻshish'], ega: ['QO-M-Xodimlar', 'Xodim qoʻshish'], xodim: kengX('Xodimlar', 'Xodim qoʻshish') },
     { id: 'huquq', t: 'Xodim huquqlari', s: 'Kim nimani koʻradi va qila oladi', k: 'ruxsat lavozim права доступ huquq', ic: 'huquq', h: 'xodim',
-      u: 'Xodim ustiga bosib, huquqlarini oʻzgartiring.', pc: ['QO-Xodimlar', 'Huquqlar nazorati'], ega: ['QO-M-Xodimlar', 'Huquqlar nazorati'] },
+      u: 'Xodim ustiga bosib, huquqlarini oʻzgartiring.', pc: ['QO-Xodimlar', 'Huquqlar nazorati'], ega: ['QO-M-Xodimlar', 'Huquqlar nazorati'], xodim: kengX('Xodimlar', 'Huquqlar nazorati') },
     { id: 'hisobot', t: 'Hisobotlar', s: 'Savdo, cheklar va tovarlar tahlili', k: 'analitika отчет отчёты statistika savdo qancha', ic: 'hisobot', h: 'hisobot',
-      pc: ['*', 'Hisobotlar va analitika'], ega: ['QO-M-Bosh', 'Hisobot'] },
+      pc: ['*', 'Hisobotlar va analitika'], ega: ['QO-M-Bosh', 'Hisobot'], xodim: kengX('Hisobotlar') },
     { id: 'foyda', t: 'Foyda qancha', s: 'Yalpi foyda va ustama', k: 'daromad прибыль foyda ustama tannarx', ic: 'foyda', h: 'tannarx',
-      pc: ['QO-Hisobot', 'Yalpi foyda'], ega: ['QO-M-Hisobot', 'Yalpi foyda'] },
+      pc: ['QO-Hisobot', 'Yalpi foyda'], ega: ['QO-M-Hisobot', 'Yalpi foyda'], xodim: kengX('Hisobotlar', 'Yalpi foyda') },
     { id: 'qoldiq', t: 'Qoldiqni koʻrish', s: 'Nima va qancha borligi', k: 'ombor zaxira остаток склад bor yoʻq', ic: 'qoldiq', h: ['qoldiq', 'qoldiq2'],
       pc: ['*', 'Ombor'], ega: ['QO-M-Bosh', 'Mahsulotlar va kartochkalar'], xodim: ['bosh', 'Qoldiq'] },
     { id: 'eksport', t: 'Mahsulotlarni faylga chiqarish', s: 'Ombor roʻyxati Excel yoki CSV ga', k: 'eksport экспорт excel yuklab olish', ic: 'fayl', h: 'eksport',
-      pc: ['QO-Ombor', 'Eksport'] },
+      pc: ['QO-Ombor', 'Eksport'], ega: ['QO-M-Katalog', 'Roʻyxatni Excel ga saqlash'], xodim: kengX('Ombor', 'Roʻyxatni Excel ga saqlash') },
     { id: 'taminotchi', t: 'Taʼminotchi qoʻshish', s: 'Tovar keltiradigan firma yoki odam', k: 'postavshik поставщик yetkazib beruvchi', ic: 'kirim', h: 'taminot',
-      pc: ['QO-Taminot', 'Taʼminotchi qoʻshish'] },
+      pc: ['QO-Taminot', 'Taʼminotchi qoʻshish'], ega: kengE('Taʼminot', 'Taʼminotchi qoʻshish'), xodim: kengX('Taʼminot', 'Taʼminotchi qoʻshish') },
+    { id: 'excelfayl', t: 'Sotuv va qarzlarni Excel ga olish', s: 'Cheklar, mijozlar va kam qolgan tovarlar fayli', k: 'отчет otchet эксель jadval buxgalter скачать', ic: 'excel', h: 'eksport',
+      ega: kengE('Excel fayllari'), xodim: kengX('Excel fayllari') },
     { id: 'nusxa', t: 'Zaxira nusxa olish', s: 'Maʼlumot yoʻqolmasligi uchun nusxa', k: 'backup копия бэкап saqlash drive arxiv', ic: 'nusxa', eg: 1,
       pc: ['QO-Sozlama', 'Zaxira nusxa olish'], ega: soz('Xotira va zaxira nusxa') },
     { id: 'tiklash', t: 'Nusxadan tiklash', s: 'Saqlab qoʻyilgan maʼlumotni joyiga qoʻyish', k: 'restore восстановить qayta tiklash backup yoʻqoldi', ic: 'tiklash', eg: 1,
       u: 'Tiklashdan oldin nusxani tekshiring.', pc: ['QO-Sozlama', 'Nusxadan tiklash'], ega: soz('Xotira va zaxira nusxa') },
     { id: 'ulash', t: 'Telefon yoki kompyuterni ulash', s: 'Bitta doʻkonda bir nechta qurilma', k: 'qurilma sinxron подключить телефон ulanish wifi', ic: 'ulash', n: 9,
       pc: ['QO-Sozlama', 'Qurilmalar va sinxron'], ega: soz('Qurilmalar va sinxron'), xodim: xsoz('Qurilmalar va sinxron') },
+    { id: 'asosiytel', t: 'Doʻkonni kompyutersiz yurgizish', s: 'Maʼlumot shu telefonda saqlanadi', k: 'без компьютера bez kompyutera сервер server asosiy telefon', ic: 'ulash', eg: 1, agar: 'qoUy.yoqsa',
+      pc: ['QO-Sozlama', 'Qurilmalar va sinxron', 'Shu planshet asosiy boʻlsin'], ega: soz('Qurilmalar va sinxron').concat(['Shu telefon asosiy boʻlsin']) },          // kompyuterda qoUy yoʻq: pc — planshet
+    { id: 'til', t: 'Ilova tilini almashtirish', s: 'Oʻzbekcha, ruscha yoki inglizcha', k: 'язык language yazik русский rus english ingliz узбекский tilni ozgartirish', ic: 'til',
+      u: 'Tilni tanlang: ilova darhol shu tilga oʻtadi.', pc: ['*', { t: 'Interfeys tili', y: 'Til' }], ega: soz({ t: 'Til ·', y: 'Til' }), xodim: xsoz({ t: 'Til ·', y: 'Til' }) },
     { id: 'tun', t: 'Tungi rejim', s: 'Qorongʻi yoki yorugʻ koʻrinish', k: 'qorongi tema тёмная тема ночной dark kunduzgi rang', ic: 'tun',
       pc: ['QO-Bosh', 'Rejimni almashtirish'], ega: ['QO-M-Bosh', TUN], xodim: ['bosh', TUN] },
     Object.assign({ id: 'shrift', t: 'Harflarni kattalashtirish', s: 'Matn oʻlchami', k: 'shrift katta harf размер шрифта koʻrinmayapti mayda', ic: 'shrift' }, shax('Katta')),
-    { id: 'chop', t: 'Chek chop etish sozlamasi', s: 'Printer, chek qogʻozi', k: 'printer принтер чек печать qogoz 58 80 mm', ic: 'chop', h: 'sotuv', chopli: 1, pc: shax('Sinov cheki chiqarish').pc },
+    Object.assign({ id: 'chop', t: 'Chek chop etish sozlamasi', s: 'Printer, chek qogʻozi', k: 'printer принтер чек печать qogoz 58 80 mm', ic: 'chop', h: 'sotuv', chopli: 1 }, shax('Sinov cheki chiqarish')),
     Object.assign({ id: 'bildirish', t: 'Bildirishnomalarni sozlash', s: 'Qaysi xabar chiqsin', k: 'xabar уведомления eslatma signal ovoz', ic: 'bild' }, shax({ has: 'Tovar tugayapti', y: 'Tovar tugayapti' })),
     { id: 'pin', t: 'PIN kod qoʻyish', s: 'Boshqa odam nomingizdan ishlamasin', k: 'parol пароль himoya qulf pin', ic: 'pin',
       pc: ['*', PROFIL, MENING, { t: 'PIN kod', y: 'PIN kod' }], ega: soz('Profil va PIN'), xodim: xsoz(MENING).concat([{ t: 'PIN kod', y: 'PIN kod' }]) },
     { id: 'yordam', t: 'Yordam soʻrash', s: 'Savol yoki xato boʻlsa, yozing', k: 'help помощь поддержка aloqa muammo ishlamayapti', ic: 'yordam', n: 10,
       pc: ['QO-Sozlama', 'Yordam soʻrash'], ega: soz('Yordam va aloqa'), xodim: xsoz('Yordam va aloqa') },
     { id: 'filial', t: 'Yangi filial qoʻshish', s: 'Doʻkon yoki ombor qoʻshish', k: 'filial филиал sklad dokon ikkinchi', ic: 'filial', h: 'sozlama', eg: 1,
-      pc: ['QO-Sozlama', 'Filial qoʻshish'], ega: soz('Doʻkon va filiallar') },
+      pc: ['QO-Sozlama', 'Filial qoʻshish'], ega: soz('Doʻkon va filiallar').concat(['Filial qoʻshish']) },
     { id: 'dokon', t: 'Doʻkon nomi va manzili', s: 'Chekda chiqadigan maʼlumot', k: 'nom manzil telefon название адрес', ic: 'filial', h: 'sozlama', eg: 1,
-      pc: ['QO-Sozlama', 'Oʻzgartirish'], ega: soz('Doʻkon va filiallar') },
+      pc: ['QO-Sozlama', 'Oʻzgartirish'], ega: soz('Doʻkon va filiallar').concat(['Oʻzgartirish']) },
+    { id: 'filialoz', t: 'Filialni tahrirlash', s: 'Nomi, manzili, masʼuli va telefoni', k: 'изменить филиал izmenit адрес adres nomini almashtirish', ic: 'qalam', h: 'sozlama', eg: 1,
+      u: { pc: 'Chapdagi roʻyxatdan filialni tanlang.' }, pc: ['QO-Sozlama', 'Filial qoʻshish'], ega: soz('Doʻkon va filiallar').concat(['Filiallarni tahrirlash']) },
     { id: 'yangilash', t: 'Dasturni yangilash', s: 'Yangi versiya bor-yoʻqligi', k: 'update обновление versiya yangilanish', ic: 'yangilash', eg: 1,
       pc: ['QO-Sozlama', 'Tekshirish'], ega: soz('Dastur versiyasi') },
     { id: 'yangisavat', t: 'Yangi savat ochish', s: 'Yangi xaridor uchun boʻsh savat (F8)', k: 'новая корзина novaya korzina следующий navbatdagi boshqa mijoz', ic: 'savat', h: 'sotuv',
-      u: 'Bosing, boʻsh savat ochiladi.', pc: ['QO-Sotuv', 'Yangi savat (F8)'] },
+      u: 'Bosing, boʻsh savat ochiladi.', pc: ['QO-Sotuv', 'Yangi savat (F8)'], ega: ['*', RUY, ['Yangi roʻyxat', 'Roʻyxatni ochish']], xodim: SAVAT_X },
     { id: 'kutish', t: 'Savatni kutishga qoʻyish', s: 'Xaridor keyinroq keladi, savat saqlanadi', k: 'отложить otlojit ожидание ojidanie pauza ushlab turish', ic: 'savat', h: 'sotuv',
       u: { tel: 'Roʻyxatga tovar qoʻshing, keyin «Kutish» ni bosing.' }, pc: ['QO-Sotuv', 'Kutish'], ega: SAVAT, xodim: SAVAT_X },
     { id: 'band', t: 'Tovarni band qilib qoʻyish', s: 'Tovar 72 soat boshqa xaridorga sotilmaydi', k: 'бронь bron забронировать rezerv резерв olib', ic: 'qoldiq', h: ['sotuv', 'royxat'],
@@ -9046,139 +10606,143 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     { id: 'narxtan', t: 'Savatda narx turini tanlash', s: 'Oddiy, usta yoki ulgurji narx', k: 'тип цены tip tseny оптом optom chakana розница', ic: 'narx', h: 'sotuv',
       u: 'Mijozning yonida turadi. Foizlari avval «Narx turlari» sozlamasida yoziladi.', pc: ['QO-Sotuv', [{ css: 'button.qo-nt', y: 'Narx turi' }, { has: 'Mijoz tanlanmagan', y: 'Mijoz' }]], ega: SAVAT, xodim: SAVAT_X },
     { id: 'narxkassa', t: 'Kassada narxni oʻzgartirish', s: 'Savatdagi bitta tovarning narxini yozish', k: 'цена tsena cenu savdolashish kelishilgan arzonroq', ic: 'qalam', h: ['chegirma', 'narx'],
-      u: { pc: 'Tovarni savatga qoʻshing, keyin narxi ustiga bosing.', tel: 'Roʻyxatga tovar qoʻshing, keyin narxi ustiga bosing.' }, pc: ['QO-Sotuv', { css: 'input[placeholder*="qidirish"]', y: 'Qidirish' }], ega: SAVAT, xodim: SAVAT_X },
+      u: { pc: 'Tovarni savatga qoʻshing, keyin narxi ustiga bosing.', tel: 'Roʻyxatga tovar qoʻshing, keyin narxi ustiga bosing.' }, pc: ['QO-Sotuv', { css: 'input:is([placeholder*="qidirish"],[data-uz-placeholder*="qidirish"])', y: 'Qidirish' }], ega: SAVAT, xodim: SAVAT_X },
     { id: 'chegirma', t: 'Chegirma berish', s: 'Narxni foizga tushirib berish', k: 'скидка skidka процент protsent arzonroq minus', ic: 'narx', h: 'chegirma',
-      u: { pc: 'Tovarni savatga qoʻshib, narxi ustiga bosing: foizlar shu yerda.', tel: 'Roʻyxatga tovar qoʻshib, narxi ustiga bosing: foizlar shu yerda.' }, pc: ['QO-Sotuv', { css: 'input[placeholder*="qidirish"]', y: 'Qidirish' }], ega: SAVAT, xodim: SAVAT_X },
+      u: { pc: 'Tovarni savatga qoʻshib, narxi ustiga bosing: foizlar shu yerda.', tel: 'Roʻyxatga tovar qoʻshib, narxi ustiga bosing: foizlar shu yerda.' }, pc: ['QO-Sotuv', { css: 'input:is([placeholder*="qidirish"],[data-uz-placeholder*="qidirish"])', y: 'Qidirish' }], ega: SAVAT, xodim: SAVAT_X },
     { id: 'kutayotgan', t: 'Kassada kutib turgan roʻyxatlar', s: 'Navbatda turgan xaridorlar roʻyxati', k: 'очередь ochered navbat kutmoqda kassaga yuborilgan', ic: 'roy', h: ['royxat', 'sotuv'],
-      u: { tel: 'Ochiq roʻyxatlar shu oynada turadi.' }, pc: ['QO-Royxat', 'Kassada kutmoqda'], ega: ['*', RUY], xodim: ['*', RUY] },
+      pc: ['QO-Royxat', 'Kassada kutmoqda'], ega: kengE('Kutayotgan roʻyxatlar', 'Kassada kutmoqda'), xodim: kengX('Kutayotgan roʻyxatlar', 'Kassada kutmoqda') },
     { id: 'bandlar', t: 'Band qilingan tovarlar', s: 'Kimga nima olib qoʻyilgani', k: 'забронированные rezervda turgan olingan', ic: 'savat', h: ['royxat', 'sotuv'],
-      pc: ['QO-Royxat', 'Band qilingan'] },
+      pc: ['QO-Royxat', 'Band qilingan'], ega: kengE('Kutayotgan roʻyxatlar', 'Band qilingan'), xodim: kengX('Kutayotgan roʻyxatlar', 'Band qilingan') },
     { id: 'roytarix', t: 'Yakunlangan roʻyxatlar tarixi', s: 'Tugatilgan roʻyxatlar va ularning sotuvi', k: 'архив arxiv история istoriya eski yopilgan', ic: 'chek', h: ['royxat', 'sotuv'],
       pc: ['QO-Royxat', 'Oxirgi 7 kunda yakunlangan'], ega: ['*', RUY, 'Roʻyxatlar tarixi'], xodim: ['bosh', 'Tarix'] },
     { id: 'bugunsavdo', t: 'Bugun qancha savdo boʻldi', s: 'Bugungi savdo summasi va cheklar soni', k: 'выручка viruchka сегодня segodnya tushum kunlik', ic: 'hisobot', h: 'hisobot',
-      pc: ['QO-Sotuv', 'Bugungi savdo — batafsil'], ega: ['QO-M-Bosh', 'Bugungi savdo — batafsil'] },
+      pc: ['QO-Sotuv', 'Bugungi savdo — batafsil'], ega: ['QO-M-Bosh', 'Bugungi savdo — batafsil'], xodim: kengX('Hisobotlar', 'Savdo — batafsil') },
     { id: 'ortacha', t: 'Oʻrtacha chek', s: 'Bitta xaridor oʻrtacha qancha xarid qiladi', k: 'средний sredniy чек', ic: 'chek', h: 'hisobot',
-      pc: ['QO-Sotuv', 'Oʻrtacha chek — batafsil'] },
+      pc: ['QO-Sotuv', 'Oʻrtacha chek — batafsil'], ega: ['QO-M-Hisobot', 'Oʻrtacha chek — batafsil'], xodim: kengX('Hisobotlar', 'Oʻrtacha chek — batafsil') },
     { id: 'qabul', t: 'Yetib kelgan yukni qabul qilish', s: 'Taʼminotchi yukini sanab olish', k: 'приемка priyomka поставка postavka faktura nakladnoy', ic: 'yuk', h: 'qabul',
-      u: { xodim: 'Kelgan tovarni tanlang va sonini yozing.' }, pc: ['QO-Ombor', 'Qabul qilish'], xodim: ['ombor', 'Qabul qilish'] },
+      u: { xodim: 'Kelgan tovarni tanlang va sonini yozing.', ega: 'Kelgan buyurtmani tanlab, «Qabul qilish» ni bosing.' }, pc: ['QO-Ombor', 'Qabul qilish'], xodim: ['ombor', 'Qabul qilish'], ega: kengE('Taʼminot', 'Yoʻldagi buyurtmalar') },
     { id: 'filsorash', t: 'Boshqa filialdan tovar soʻrash', s: 'Boshqa filialda bor tovarni shu yerga olish', k: 'запрос zapros перемещение keltirish', ic: 'kochir', h: 'kochirish', kop: 1,
-      pc: ['QO-Ombor', 'Koʻchirish'], xodim: ['ombor', 'Filialdan soʻrash'] },
+      pc: ['QO-Ombor', 'Koʻchirish'], xodim: ['ombor', 'Filialdan soʻrash'], ega: ['QO-M-Bosh', 'Koʻchirish oynasi'] },
     { id: 'kamqolgan', t: 'Kam qolgan tovarlar', s: 'Tugab qolish arafasidagi tovarlar roʻyxati', k: 'мало malo остаток ostatok kamaygan tugayapti', ic: 'kam', h: 'qoldiq',
       pc: ['QO-Ombor', 'Kam qolgan'], ega: ['QO-M-Katalog', 'Kam qolgan'], xodim: ['qoldiq', 'Kam qolgan'] },
     { id: 'tugagan', t: 'Tugagan tovarlar', s: 'Qoldigʻi nol boʻlgan tovarlar', k: 'закончился zakonchilsya нет qolmadi yoʻq', ic: 'kam', h: 'qoldiq',
-      pc: ['QO-Ombor', 'Tugagan'] },
+      pc: ['QO-Ombor', 'Tugagan'], ega: ['QO-M-Katalog', ['Tugagan', 'Kam qolgan']], xodim: kengX('Ombor', ['Tugagan', 'Kam qolgan']) },
     { id: 'sekin', t: 'Sotilmay yotgan tovarlar', s: 'Uzoq vaqt sotilmagan tovarlar', k: 'неликвид nelikvid залежалый oʻlik turib qolgan', ic: 'sanoq', h: 'qoldiq',
-      pc: ['QO-Ombor', 'Sekin va oʻlik'], ega: ['QO-M-Bosh', 'Oʻlik zaxira — batafsil'] },
+      pc: ['QO-Ombor', 'Sekin va oʻlik'], ega: ['QO-M-Bosh', 'Oʻlik zaxira — batafsil'], xodim: kengX('Ombor', ['Sekin va oʻlik', 'Kam qolgan']) },
     { id: 'ehtiyot', t: 'Ehtiyot zaxirasiga tushganlar', s: 'Zaxira chegarasidan pastga tushgan tovarlar', k: 'запас zapas минимум minimum chegaradan past', ic: 'ogoh', h: 'qoldiq',
-      pc: ['QO-Ombor', 'Ehtiyotda'] },
+      pc: ['QO-Ombor', 'Ehtiyotda'], ega: ['QO-M-Katalog', ['Ehtiyotda', 'Kam qolgan']], xodim: kengX('Ombor', ['Ehtiyotda', 'Kam qolgan']) },
     { id: 'narxsiz', t: 'Narxi yozilmagan tovarlar', s: 'Sotuv narxi qoʻyilmagan tovarlar roʻyxati', k: 'без цены bez tseny narxsiz nol', ic: 'narx', h: 'narx',
-      pc: ['QO-Aqlli', 'Narxi yozilmagan'] },
+      pc: ['QO-Aqlli', 'Narxi yozilmagan'], ega: kengE('Qidiruv va tartib', 'Narxi yozilmagan'), xodim: kengX('Qidiruv va tartib', 'Narxi yozilmagan') },
     { id: 'kategoriya', t: 'Kategoriyalar boʻyicha koʻrish', s: 'Tovarlarni guruh boʻyicha filtrlash', k: 'категория раздел razdel boʻlim turi filtr', ic: 'papka', h: 'qoldiq',
-      pc: ['QO-Ombor', { t: 'Kategoriya:', y: 'Kategoriya' }] },
+      pc: ['QO-Ombor', { t: 'Kategoriya:', y: 'Kategoriya' }], ega: kengE('Kategoriyalar'), xodim: kengX('Kategoriyalar') },
     { id: 'nusxamah', t: 'Mahsulotdan nusxa olish', s: 'Boshqa brend yoki boshqa narx bilan nusxa', k: 'копия kopiya oʻxshash analog variant', ic: 'nusxa', h: 'yangi',
-      u: { ega: 'Mahsulotni oching, pastda «Nusxa olish» bor.' }, pc: ['QO-Ombor', { mah: ' — nusxa olish (boshqa brend yoki narx)', y: 'Nusxa olish' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }] },
+      u: { tel: 'Mahsulotni oching, pastda «Nusxa olish» bor.' }, pc: ['QO-Ombor', { mah: ' — nusxa olish (boshqa brend yoki narx)', y: 'Nusxa olish' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }], xodim: kengX('Ombor', { mah: '', y: 'Mahsulot' }) },
     { id: 'katalogdan', t: 'Tayyor katalogdan tanlab qoʻshish', s: 'Tayyor roʻyxatdan kerakli tovarni olish', k: 'каталог готовый gotovyy шаблон shablon baza namuna', ic: 'yangi', h: 'yangi',
-      u: 'Ochilgan oynada «Katalog» boʻlimidan tanlang.', pc: ['QO-Ombor', 'Mahsulot qoʻshish'], ega: ['QO-M-Katalog', 'Yangi mahsulot'] },
+      u: 'Ochilgan oynada «Katalog» boʻlimidan tanlang.', pc: ['QO-Ombor', 'Mahsulot qoʻshish'], ega: ['QO-M-Katalog', 'Yangi mahsulot'], xodim: kengX('Yangi mahsulot') },
     { id: 'skanqosh', t: 'Skanerlab ketma-ket qoʻshish', s: 'Har kodni skanerlab, birin-ketin qoʻshish', k: 'сканер массово massoviy tez kiritish', ic: 'skaner', h: 'yangi',
-      pc: ['QO-Ombor', 'Mahsulot qoʻshish', 'Skaner'], ega: ['QO-M-Skaner', 'Mahsulot qoʻshish'] },
+      pc: ['QO-Ombor', 'Mahsulot qoʻshish', 'Skaner'], ega: ['QO-M-Skaner', 'Mahsulot qoʻshish'], xodim: kengX('Yangi mahsulot', 'Skaner') },
     { id: 'qoldaqosh', t: 'Mahsulotni qoʻlda kiritish', s: 'Nomi, narxi va qoldigʻini qoʻlda yozish', k: 'вручную vruchnuyu oʻzim', ic: 'qalam', h: 'yangi',
-      pc: ['QO-Ombor', 'Mahsulot qoʻshish', 'Qoʻlda'], ega: ['QO-M-Katalog', 'Yangi mahsulot', 'Qoʻlda'] },
+      pc: ['QO-Ombor', 'Mahsulot qoʻshish', 'Qoʻlda'], ega: ['QO-M-Katalog', 'Yangi mahsulot', 'Qoʻlda'], xodim: kengX('Yangi mahsulot', 'Qoʻlda') },
     { id: 'rasm', t: 'Mahsulotga rasm qoʻyish', s: 'Kameradan yoki fayldan surat qoʻyish', k: 'фото foto картинка kartinka', ic: 'rasm', h: 'katalog',
-      u: 'Mahsulotni oching, rasmi kartochkaning tepasida.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }] },
+      u: 'Mahsulotni oching, rasmi kartochkaning tepasida.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }], xodim: kengX('Ombor', { mah: '', y: 'Mahsulot' }) },
     { id: 'shtrix', t: 'Shtrix-kodni yozish', s: 'Kodni yozish yoki skanerlab qoʻyish', k: 'штрихкод shtrixkod barcode баркод', ic: 'shtrix', h: 'katalog',
-      u: 'Mahsulotni oching, «Shtrix-kod» ga yozing yoki skanerlang.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }] },
+      u: 'Mahsulotni oching, «Shtrix-kod» ga yozing yoki skanerlang.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }], xodim: kengX('Ombor', { mah: '', y: 'Mahsulot' }) },
     { id: 'qoidazax', t: 'Zaxira va buyurtma chegarasi', s: 'Tovar qancha qolganda ogohlantirish chiqadi', k: 'минимум minimum норма norma qachon', ic: 'ogoh', h: 'qoida',
-      u: 'Mahsulotni oching, «Ehtiyot zaxira» ni belgilang.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }] },
+      u: 'Mahsulotni oching, «Ehtiyot zaxira» ni belgilang.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }], xodim: kengX('Ombor', { mah: '', y: 'Mahsulot' }) },
     { id: 'ulgurji', t: 'Ulgurji narx belgilash', s: 'Koʻp olganga arzonroq narx', k: 'оптом optom опт miqdordan nechtadan', ic: 'narx', h: 'narx',
-      u: { pc: 'Mahsulotni oching, «Narx turlari» ni bosing.', ega: 'Mahsulotni oching, «Ulgurji narx» ga yozing.' }, pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }] },
+      u: { pc: 'Mahsulotni oching, «Narx turlari» ni bosing.', tel: 'Mahsulotni oching, «Ulgurji narx» ga yozing.' }, pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }], xodim: kengX('Ombor', { mah: '', y: 'Mahsulot' }) },
     { id: 'minnarx', t: 'Eng past narxni belgilash', s: 'Shundan pastga ruxsatsiz sotilmaydi', k: 'минимальная minimal цена tushmasin', ic: 'narx', h: 'narx',
-      u: 'Mahsulotni oching, «Minimal narx» ga yozing.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }] },
+      u: 'Mahsulotni oching, «Minimal narx» ga yozing.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }], xodim: kengX('Ombor', { mah: '', y: 'Mahsulot' }) },
     { id: 'tannarx', t: 'Tannarxni yozish', s: 'Tovar sizga necha soʻmga tushgani', k: 'себестоимость sebestoimost закупочная zakupka kelgan narxi', ic: 'foyda', h: 'tannarx',
-      u: 'Mahsulotni oching, «Tannarx» ga yozing.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }] },
+      u: 'Mahsulotni oching, «Tannarx» ga yozing.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }], xodim: kengX('Ombor', { mah: '', y: 'Mahsulot' }) },
+    { id: 'yorliq', t: 'Narx yorligʻi chiqarish', s: 'Nomi, narxi va shtrix-kodi qogʻozda', k: 'ценник tsennik этикетка etiketka наклейка label pechat', ic: 'chop', h: ['qoldiq', 'qoldiq2'], chopli: 1,
+      u: 'Mahsulotni oching, «Narx yorligʻi» ni bosing.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }], xodim: kengX('Ombor', { mah: '', y: 'Mahsulot' }) },
     { id: 'ochirmah', t: 'Mahsulotni oʻchirish', s: 'Kerak boʻlmagan kartochkani olib tashlash', k: 'удалить udalit delete kerakmas', ic: 'axlat', h: 'ochirish',
-      u: 'Mahsulotni oching, pastda «Oʻchirish» bor.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }] },
+      u: 'Mahsulotni oching, pastda «Oʻchirish» bor.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }], xodim: kengX('Ombor', { mah: '', y: 'Mahsulot' }) },
     { id: 'tarixmah', t: 'Mahsulot tarixi', s: 'Kim, qachon, nimani oʻzgartirgani', k: 'история istoriya движение harakatlar', ic: 'nusxa', h: 'qoldiq',
-      u: { pc: 'Mahsulotni oching, «Harakatlar tarixi» ni bosing.', ega: 'Mahsulotni oching, «Oʻzgarishlar tarixi» eng pastda.' }, pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }] },
+      u: 'Mahsulotni oching, «Harakatlar tarixi» ni bosing.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }], xodim: kengX('Ombor', { mah: '', y: 'Mahsulot' }) },
     { id: 'zaxqiymat', t: 'Ombordagi tovar qancha turadi', s: 'Zaxiraning umumiy summasi, tannarx boʻyicha', k: 'стоимость stoimost склада qiymat pul', ic: 'pul', h: 'tannarx', eg: 1,
       pc: ['QO-Ombor', 'Zaxira qiymati — batafsil'], ega: ['QO-M-Bosh', 'Zaxira qiymati — batafsil'] },
     { id: 'bandlik', t: 'Ombor bandligi', s: 'Ombor joyining qancha qismi tovar bilan band', k: 'занятость zanyatost sigʻim toʻlgan', ic: 'qoldiq', h: 'qoldiq',
-      pc: ['QO-Ombor', 'Ombor bandligi — batafsil'] },
+      pc: ['QO-Ombor', 'Ombor bandligi — batafsil'], ega: ['QO-M-Hisobot', 'Ombor bandligi — batafsil'], xodim: kengX('Hisobotlar', 'Ombor bandligi — batafsil') },
     { id: 'ortiqcha', t: 'Filiallarda ortiqcha turgan tovar', s: 'Biriga kerak, boshqasida turib qolgan', k: 'излишек izlishek transfer taqsimlash', ic: 'kochir', h: 'qoldiq2', kop: 1,
-      pc: ['QO-Ombor', 'Transfer imkoniyati'], ega: ['QO-M-Bosh', 'Filiallararo imkoniyat'] },
+      u: { xodim: 'Bir filialda ortiqcha, boshqasida kam tovar boʻlsa, «Avval koʻchiring» qismida chiqadi.' }, pc: ['QO-Ombor', 'Transfer imkoniyati'], ega: ['QO-M-Bosh', 'Filiallararo imkoniyat'], xodim: kengX('Buyurtma tuzish') },
     { id: 'boshqafil', t: 'Boshqa filialda bormi', s: 'Boshqa filialda bor-yoʻqligini tekshirish', k: 'другой drugoy филиал u yerda', ic: 'filial', h: 'qoldiq2', kop: 1,
-      u: { pc: 'Tovar nomini yozing, keyin boshqa filial qoldigʻini koʻring.', ega: 'Filialni bosing, boshqa filial qoldigʻi shu yerda.' }, pc: ['QO-Ombor', { css: 'input[placeholder*="Mahsulot nomi"]', y: 'Qidirish' }], ega: ['QO-M-Katalog', 'Filial'] },
+      u: { pc: 'Tovar nomini yozing, keyin boshqa filial qoldigʻini koʻring.', tel: 'Filialni bosing, boshqa filial qoldigʻi shu yerda.' }, pc: ['QO-Ombor', { css: 'input:is([placeholder*="Mahsulot nomi"],[data-uz-placeholder*="Mahsulot nomi"])', y: 'Qidirish' }], ega: ['QO-M-Katalog', 'Filial'], xodim: kengX('Ombor', 'Filial') },
     { id: 'shtrixsiz', t: 'Shtrix-kodi yoʻq tovarlar', s: 'Skaner tanimaydigan tovarlar roʻyxati', k: 'без штрихкода bez kodsiz shtrixsiz', ic: 'shtrix', h: 'katalog',
-      pc: ['QO-Aqlli', 'Shtrix-kodi yoʻq'] },
+      pc: ['QO-Aqlli', 'Shtrix-kodi yoʻq'], ega: kengE('Qidiruv va tartib', 'Shtrix-kodi yoʻq'), xodim: kengX('Qidiruv va tartib', 'Shtrix-kodi yoʻq') },
     { id: 'manfiy', t: 'Qoldigʻi manfiy tovarlar', s: 'Sotilgan, lekin kirim qilinmagan tovarlar', k: 'минус minus отрицательный otritsatelniy', ic: 'ogoh', h: 'qoldiq',
-      pc: ['QO-Aqlli', 'Qoldigʻi manfiy'] },
+      pc: ['QO-Aqlli', 'Qoldigʻi manfiy'], ega: kengE('Qidiruv va tartib', 'Qoldigʻi manfiy'), xodim: kengX('Qidiruv va tartib', 'Qoldigʻi manfiy') },
     { id: 'tannarxsiz', t: 'Tannarxi yoʻq tovarlar', s: 'Foyda hisoblanmaydigan tovarlar roʻyxati', k: 'без себестоимости bez sebestoimosti', ic: 'foyda', h: 'tannarx',
-      pc: ['QO-Aqlli', 'Tannarxi yoʻq'] },
+      pc: ['QO-Aqlli', 'Tannarxi yoʻq'], ega: kengE('Qidiruv va tartib', 'Tannarxi yoʻq'), xodim: kengX('Qidiruv va tartib', 'Tannarxi yoʻq') },
     { id: 'buyberish', t: 'Buyurtma berish', s: 'Taʼminotchiga yetishmayotgan tovar buyurtmasi', k: 'заказ zakaz заказать zakazat yozdirish', ic: 'buy', h: 'buyurtma',
-      u: { pc: 'Tovar qoʻshing, keyin pastdagi «Buyurtma berish» ni bosing.' }, pc: ['QO-Xarid', 'Tovar qoʻshish'], xodim: ['bosh', 'Buyurtma roʻyxati'] },
+      u: { pc: 'Tovar qoʻshing, keyin pastdagi «Buyurtma berish» ni bosing.', ega: 'Tovar qoʻshing, keyin pastdagi «Buyurtma berish» ni bosing.' }, pc: ['QO-Xarid', 'Tovar qoʻshish'], xodim: ['bosh', 'Buyurtma roʻyxati'], ega: kengE('Buyurtma tuzish', 'Tovar qoʻshish') },
     { id: 'buytg', t: 'Buyurtmani Telegramda yuborish', s: 'Taʼminotchilarga xabar Telegram orqali', k: 'отправить otpravit заказ zakaz tg', ic: 'tg', h: 'buyurtma',
-      u: { pc: 'Buyurtmani tuzing, keyin «Taʼminotchilarga Telegramda yuborish» ni bosing.' }, pc: ['QO-Xarid', 'Tovar qoʻshish'] },
+      u: 'Buyurtmani tuzing, keyin «Taʼminotchilarga Telegramda yuborish» ni bosing.', pc: ['QO-Xarid', 'Tovar qoʻshish'], ega: kengE('Buyurtma tuzish', 'Tovar qoʻshish'), xodim: kengX('Buyurtma tuzish', 'Tovar qoʻshish') },
     { id: 'buyqosh', t: 'Buyurtmaga tovar qoʻshish', s: 'Yetishmayotgan tovarni buyurtmaga qoʻshish', k: 'добавить dobavit zakazga qoʻshimcha', ic: 'yangi', h: 'buyurtma',
-      pc: ['QO-Xarid', 'Tovar qoʻshish'], xodim: ['buyurtma', 'Boshqa mahsulot qoʻshish'] },
+      pc: ['QO-Xarid', 'Tovar qoʻshish'], xodim: ['buyurtma', 'Boshqa mahsulot qoʻshish'], ega: kengE('Buyurtma tuzish', 'Tovar qoʻshish') },
     { id: 'yoldagi', t: 'Yoʻldagi buyurtmalar', s: 'Yetkazib berish kutilayotgan buyurtmalar', k: 'в пути puti доставка dostavka kelyapti', ic: 'yuk', h: 'buyurtma',
-      pc: ['QO-Taminot', 'Yoʻldagi buyurtmalar'] },
+      pc: ['QO-Taminot', 'Yoʻldagi buyurtmalar'], ega: kengE('Taʼminot', 'Yoʻldagi buyurtmalar'), xodim: kengX('Taʼminot', 'Yoʻldagi buyurtmalar') },
     { id: 'tasdiq', t: 'Tasdiqlashni kutayotganlar', s: 'Xarid, nasiya va chegirma soʻrovlari', k: 'подтверждение podtverjdenie заявка zayavka ruxsat', ic: 'ok', h: 'tasdiq',
       ega: ['*', { nav: 'Tasdiqlash' }] },
     { id: 'buytarix', t: 'Hamma buyurtmalar', s: 'Yetib kelgan va bekor qilingan buyurtmalar', k: 'история заказов istoriya zakazov eski', ic: 'buy', h: 'buyurtma',
-      pc: ['QO-Taminot', 'Hamma buyurtmalar'] },
+      pc: ['QO-Taminot', 'Hamma buyurtmalar'], ega: kengE('Taʼminot', 'Hamma buyurtmalar'), xodim: kengX('Taʼminot', 'Hamma buyurtmalar') },
     { id: 'xaridsumma', t: 'Xarid summasi', s: 'Buyurtmaga necha soʻm kerakligi', k: 'сумма закупки zakupki qancha pul', ic: 'pul', h: 'taminot',
-      pc: ['QO-Xarid', 'Xarid summasi'] },
+      pc: ['QO-Xarid', 'Xarid summasi'], ega: kengE('Buyurtma tuzish'), xodim: kengX('Buyurtma tuzish'), u: { tel: 'Tanlangan tovarlar summasi eng pastda turadi.' } },
     { id: 'qachonkel', t: 'Buyurtma qachon keladi', s: 'Taʼminotchi yetkazish kuni boʻyicha', k: 'срок доставки srok dostavki qaysi', ic: 'yuk', h: 'buyurtma',
-      pc: ['QO-Xarid', 'Qachon keladi'] },
+      pc: ['QO-Xarid', 'Qachon keladi'], ega: kengE('Buyurtma tuzish'), xodim: kengX('Buyurtma tuzish'), u: { tel: 'Har taʼminotchi ostida yetkazish kuni yozilgan.' } },
     { id: 'muddat', t: 'Muddati oʻtgan qarzlar', s: 'Toʻlash muddati oʻtib ketgan mijozlar', k: 'просроченный prosrochka долг dolg kechikkan', ic: 'pul', h: 'mijoz',
-      u: { xodim: 'Mijozlar roʻyxatida «Muddati oʻtgan» ni bosing.' }, pc: ['QO-Mijozlar', 'Muddati oʻtgan'], ega: ['QO-M-Mijozlar', 'Muddati oʻtgan — batafsil'], xodim: ['kassa', 'Mijozlar'] },
+      pc: ['QO-Mijozlar', 'Muddati oʻtgan'], ega: ['QO-M-Mijozlar', 'Muddati oʻtgan — batafsil'], xodim: kengX('Mijozlar', 'Muddati oʻtgan') },
     { id: 'haftaqarz', t: 'Shu haftada kutiladigan qarzlar', s: 'Yaqin 7 kunda toʻlanishi kerak boʻlgan qarz', k: 'неделя nedelya toʻlaydi bu hafta', ic: 'pul', h: 'mijoz',
-      pc: ['QO-Mijozlar', 'Yaqin 7 kunda'], ega: ['QO-M-Mijozlar', '7 kunda tushadi — batafsil'] },
+      pc: ['QO-Mijozlar', 'Yaqin 7 kunda'], ega: ['QO-M-Mijozlar', '7 kunda tushadi — batafsil'], xodim: kengX('Mijozlar', 'Yaqin 7 kunda') },
     { id: 'eslat', t: 'Qarzni eslatish', s: 'Mijozga qarz haqida xabar yuborish', k: 'напомнить napomnit смс sms telegram soʻrash', ic: 'bild', h: 'mijoz',
-      u: 'Mijozni oching, «Qarzni eslatish» ni bosing.', pc: MIJ, ega: MIJ_T },
+      u: 'Mijozni oching, «Qarzni eslatish» ni bosing.', pc: MIJ, ega: MIJ_T, xodim: kengX('Mijozlar', { css: '.mo-s input', y: 'Qidirish' }) },
     { id: 'limit', t: 'Mijozga qarz chegarasi', s: 'Shu summadan ortiq nasiya berilmaydi', k: 'лимит limit предел predel kredit ishonch', ic: 'pul', h: 'limit',
-      u: 'Mijozni oching va limitini yozing.', pc: MIJ, ega: MIJ_T },
+      u: 'Mijozni oching va limitini yozing.', pc: MIJ, ega: MIJ_T, xodim: kengX('Mijozlar', { css: '.mo-s input', y: 'Qidirish' }) },
     { id: 'mijoztur', t: 'Mijoz turini belgilash', s: 'Usta, ulgurji yoki oddiy xaridor', k: 'тип клиента tip klienta doimiy', ic: 'mijoz', h: 'mijoz',
-      u: 'Yangi mijozda ham, tahrirlashda ham turi tanlanadi.', pc: ['QO-Mijozlar', 'Mijoz qoʻshish'], ega: ['QO-M-Mijozlar', 'Yangi mijoz qoʻshish'] },
+      u: 'Yangi mijozda ham, tahrirlashda ham turi tanlanadi.', pc: ['QO-Mijozlar', 'Mijoz qoʻshish'], ega: ['QO-M-Mijozlar', 'Yangi mijoz qoʻshish'], xodim: kengX('Mijozlar', 'Mijoz qoʻshish') },
+    { id: 'mijozchg', t: 'Mijozga shaxsiy chegirma', s: 'Foizni qoʻlda yozasiz, kassada oʻzi qoʻllanadi', k: 'скидка клиенту skidka klientu doimiy foiz процент', ic: 'narx', h: ['narx', 'limit'],
+      u: 'Mijozni oching va «Shaxsiy chegirma, %» ga foizni yozing.', pc: ['QO-Mijozlar', 'Mijoz qoʻshish'], ega: ['QO-M-Mijozlar', 'Yangi mijoz qoʻshish'], xodim: kengX('Mijozlar', 'Mijoz qoʻshish') },
     { id: 'mijoznarx', t: 'Bitta mijozga alohida narx', s: 'Shu xaridorga doim shu narx chiqadi', k: 'индивидуальная цена maxsus kelishilgan', ic: 'narx', h: 'narx',
-      u: 'Mahsulotni oching, «Narx turlari» ichida «Mijozning oʻz narxi» bor.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }] },
+      u: 'Mahsulotni oching, «Narx turlari» ichida «Mijozning oʻz narxi» bor.', pc: ['QO-Ombor', { mah: ' — kartochkani ochish', y: 'Kartochka' }], ega: ['QO-M-Katalog', { mah: '', y: 'Mahsulot' }], xodim: kengX('Ombor', { mah: '', y: 'Mahsulot' }) },
     { id: 'mijoztarix', t: 'Mijoz nima xarid qilgan', s: 'Mijozning oldingi xaridlari va cheklari', k: 'история istoriya покупок pokupok olgan', ic: 'chek', h: 'mijoz',
-      u: 'Mijozni oching, xaridlari pastda turadi.', pc: MIJ, ega: MIJ_T },
+      u: 'Mijozni oching, xaridlari pastda turadi.', pc: MIJ, ega: MIJ_T, xodim: kengX('Mijozlar', { css: '.mo-s input', y: 'Qidirish' }) },
     { id: 'intizom', t: 'Toʻlov intizomi', s: 'Qaysi mijoz oʻz vaqtida toʻlaydi', k: 'дисциплина disciplina ishonchli kechiktiradi', ic: 'pul', h: 'mijoz',
       ega: ['QO-M-Mijozlar', 'Toʻlov intizomi'] },
     { id: 'limitdan', t: 'Limitdan oshgan mijozlar', s: 'Qarzi chegaradan oshib ketgan xaridorlar', k: 'превысил prevysil лимит koʻp qarz', ic: 'mijoz', h: 'limit',
       ega: ['QO-M-Mijozlar', 'Limitdan oshgan'] },
     { id: 'qongiroq', t: 'Mijozga qoʻngʻiroq qilish', s: 'Telefon raqami yozilgan mijozga', k: 'позвонить pozvonit звонить zvonit', ic: 'qongiroq', h: 'mijoz',
-      u: 'Mijozni oching, «Qoʻngʻiroq» ni bosing.', ega: MIJ_T },
-    { id: 'kopsotil', t: 'Eng koʻp sotilganlar', s: 'Qaysi tovar eng tez ketayotgani', k: 'топ top хит xit ходовой xodovoy mashhur yuradigan', ic: 'hisobot', h: 'hisobot', all: 1,
-      pc: ['QO-Hisobot', 'Eng koʻp sotilganlar — batafsil'], ega: ['QO-M-Hisobot', 'Eng koʻp sotilganlar — batafsil'] },
-    { id: 'katulush', t: 'Qaysi kategoriya koʻp sotiladi', s: 'Kategoriyalar boʻyicha savdo ulushi', k: 'доля dolya guruhlar foiz', ic: 'hisobot', h: 'hisobot', all: 1,
-      pc: ['QO-Hisobot', 'Kategoriyalar ulushi — batafsil'], ega: ['QO-M-Hisobot', 'Kategoriyalar — batafsil'] },
-    { id: 'abc', t: 'ABC tahlili', s: 'Tovarlarni daromad boʻyicha A, B, C ga boʻlish', k: 'анализ analiz abs', ic: 'jad', h: 'hisobot', all: 1,
-      pc: ['QO-Hisobot', 'ABC tahlili — batafsil'] },
-    { id: 'toltur', t: 'Naqd, karta va nasiya ulushi', s: 'Toʻlov turlari boʻyicha savdo', k: 'вид оплаты vid oplaty shakli', ic: 'pul', h: 'hisobot', all: 1,
-      pc: ['QO-Hisobot', 'Toʻlov turlari — batafsil'], ega: ['QO-M-Hisobot', 'Toʻlov turlari — batafsil'] },
-    { id: 'dinamika', t: 'Savdo kunlar boʻyicha', s: 'Har kuni necha soʻmlik sotilgani', k: 'график grafik динамика oʻsish', ic: 'hisobot', h: 'hisobot', all: 1,
-      pc: ['QO-Hisobot', 'Savdo dinamikasi — batafsil'], ega: ['QO-M-Bosh', 'Savdo · oxirgi 7 kun — batafsil'] },
+      u: 'Mijozni oching, «Qoʻngʻiroq» ni bosing.', ega: MIJ_T, xodim: kengX('Mijozlar', { css: '.mo-s input', y: 'Qidirish' }) },
+    { id: 'kopsotil', t: 'Eng koʻp sotilganlar', s: 'Qaysi tovar eng tez ketayotgani', k: 'топ top хит xit ходовой xodovoy mashhur yuradigan', ic: 'hisobot', h: 'hisobot', all: 'pc',
+      pc: ['QO-Hisobot', 'Eng koʻp sotilganlar — batafsil'], ega: ['QO-M-Hisobot', 'Eng koʻp sotilganlar — batafsil'], xodim: kengX('Hisobotlar', 'Eng koʻp sotilganlar — batafsil') },
+    { id: 'katulush', t: 'Qaysi kategoriya koʻp sotiladi', s: 'Kategoriyalar boʻyicha savdo ulushi', k: 'доля dolya guruhlar foiz', ic: 'hisobot', h: 'hisobot', all: 'pc',
+      pc: ['QO-Hisobot', 'Kategoriyalar ulushi — batafsil'], ega: ['QO-M-Hisobot', 'Kategoriyalar — batafsil'], xodim: kengX('Hisobotlar', 'Kategoriyalar — batafsil') },
+    { id: 'abc', t: 'ABC tahlili', s: 'Tovarlarni daromad boʻyicha A, B, C ga boʻlish', k: 'анализ analiz abs', ic: 'jad', h: 'hisobot', all: 'pc',
+      pc: ['QO-Hisobot', 'ABC tahlili — batafsil'], ega: ['QO-M-Hisobot', 'ABC tahlili — batafsil'], xodim: kengX('Hisobotlar', 'ABC tahlili — batafsil') },
+    { id: 'toltur', t: 'Naqd, karta va nasiya ulushi', s: 'Toʻlov turlari boʻyicha savdo', k: 'вид оплаты vid oplaty shakli', ic: 'pul', h: 'hisobot', all: 'pc',
+      pc: ['QO-Hisobot', 'Toʻlov turlari — batafsil'], ega: ['QO-M-Hisobot', 'Toʻlov turlari — batafsil'], xodim: kengX('Hisobotlar', 'Toʻlov turlari — batafsil') },
+    { id: 'dinamika', t: 'Savdo kunlar boʻyicha', s: 'Har kuni necha soʻmlik sotilgani', k: 'график grafik динамика oʻsish', ic: 'hisobot', h: 'hisobot', all: 'pc',
+      pc: ['QO-Hisobot', 'Savdo dinamikasi — batafsil'], ega: ['QO-M-Bosh', 'Savdo · oxirgi 7 kun — batafsil'], xodim: kengX('Hisobotlar', 'Savdo — batafsil') },
     { id: 'davr', t: 'Davrni tanlash', s: 'Hisobotda bugun, hafta, oy yoki yil', k: 'период period oylik yillik haftalik', ic: 'hisobot', h: 'hisobot',
-      pc: ['QO-Hisobot', '30 kun'], ega: ['QO-M-Hisobot', '30 kun'] },
+      pc: ['QO-Hisobot', '30 kun'], ega: ['QO-M-Hisobot', '30 kun'], xodim: kengX('Hisobotlar', '30 kun') },
     { id: 'nasiyahis', t: 'Nasiyada qancha pul bor', s: 'Hamma mijozlarning ochiq qarzi jami', k: 'долги dolgi дебиторка debitorka umumiy', ic: 'pul', h: 'hisobot',
-      pc: ['QO-Hisobot', 'Ochiq nasiya — batafsil'], ega: ['QO-M-Hisobot', 'Nasiya — batafsil'] },
+      pc: ['QO-Hisobot', 'Ochiq nasiya — batafsil'], ega: ['QO-M-Hisobot', 'Nasiya — batafsil'], xodim: kengX('Hisobotlar', 'Nasiya — batafsil') },
     { id: 'tghisobot', t: 'Hisobotni Telegramga yuborish', s: 'Savdo hisobotini matn qilib ulashish', k: 'отчет otchet отправить otpravit tg', ic: 'tg', h: 'hisobot',
-      ega: ['QO-M-Hisobot', 'Hisobotni Telegramga yuborish'] },
-    { id: 'filulush', t: 'Filiallar savdosini solishtirish', s: 'Qaysi filial qancha sotgani', k: 'сравнить sravnit taqqoslash', ic: 'filial', h: 'hisobot', kop: 1,
-      pc: ['QO-Bosh', { fil: ' — batafsil', y: 'Filial' }], ega: ['QO-M-Bosh', 'Filiallar — batafsil'] },
+      ega: ['QO-M-Hisobot', 'Hisobotni Telegramga yuborish'], xodim: kengX('Hisobotlar', 'Hisobotni Telegramga yuborish') },
+    { id: 'filulush', t: 'Filiallar savdosini solishtirish', s: 'Qaysi filial qancha sotgani', k: 'сравнить sravnit taqqoslash', ic: 'filial', h: 'hisobot', kop: 1, all: 'tel',
+      pc: ['QO-Bosh', { fil: ' — batafsil', y: 'Filial' }], ega: ['QO-M-Bosh', 'Filiallar — batafsil'], xodim: kengX('Hisobotlar', 'Filiallar ulushi — batafsil') },
     { id: 'kartasoz', t: 'Bosh sahifadagi kartani sozlash', s: 'Qaysi kartochka bosh sahifada chiqsin', k: 'карточка главная glavnaya oʻzgartirish', ic: 'sozla', h: 'hisobot',
-      pc: ['QO-Bosh', 'Savdo kartasini sozlash'], ega: ['QO-M-Bosh', 'Savdo kartasini sozlash'] },
+      pc: ['QO-Bosh', 'Savdo kartasini sozlash'], ega: ['QO-M-Bosh', 'Savdo kartasini sozlash'], xodim: kengX('Hisobotlar', 'Savdo kartasini sozlash') },
     { id: 'natija', t: 'Xodimlar natijasi', s: 'Kim qancha ishladi va qancha sotdi', k: 'результат rezultat samaradorlik reyting', ic: 'hisobot', h: 'natija',
-      pc: ['QO-Xodimlar', 'Natija'], ega: ['QO-M-Xodimlar', 'Natija'] },
+      pc: ['QO-Xodimlar', 'Natija'], ega: ['QO-M-Xodimlar', 'Natija'], xodim: kengX('Xodimlar', 'Natija') },
     { id: 'jurnal', t: 'Kim nima qildi (jurnal)', s: 'Har bir harakat vaqti va muallifi bilan', k: 'журнал действия deystviya nazorat tarix', ic: 'xat', h: 'natija',
-      pc: ['QO-Xodimlar', 'Jurnal'], ega: ['QO-M-Xodimlar', 'Jurnal'] },
+      pc: ['QO-Xodimlar', 'Jurnal'], ega: ['QO-M-Xodimlar', 'Jurnal'], xodim: kengX('Xodimlar', 'Jurnal') },
     { id: 'ishda', t: 'Hozir kim ishda', s: 'Hozir smenada turgan xodimlar', k: 'сейчас seychas на работе navbatchi', ic: 'odam', h: 'xodim',
-      pc: ['QO-Xodimlar', 'Hozir ishda'], ega: ['QO-M-Xodimlar', 'Hozir ishda'] },
+      pc: ['QO-Xodimlar', 'Hozir ishda'], ega: ['QO-M-Xodimlar', 'Hozir ishda'], xodim: kengX('Xodimlar', 'Hozir ishda') },
     { id: 'takliflar', t: 'Yuborilgan takliflar', s: 'Xodimlarga yuborilgan taklif havolalari', k: 'приглашение priglashenie havola ssilka qr', ic: 'xat', h: 'xodim',
-      pc: ['QO-Xodimlar', 'Takliflar — batafsil'], ega: ['QO-M-Xodimlar', 'Takliflar — batafsil'] },
+      pc: ['QO-Xodimlar', 'Takliflar — batafsil'], ega: ['QO-M-Xodimlar', 'Takliflar — batafsil'], xodim: kengX('Xodimlar', 'Takliflar — batafsil') },
     { id: 'kimsotdi', t: 'Kim qancha sotdi', s: 'Har xodimning sotuv summasi va cheklari', k: 'продал prodal кто kto sotgan sotuvchi reytingi', ic: 'pul', h: 'natija',
-      pc: ['QO-Xodimlar', 'Kim qancha sotdi'], ega: ['QO-M-Xodimlar', 'Kim qancha sotdi'] },
+      pc: ['QO-Xodimlar', 'Kim qancha sotdi'], ega: ['QO-M-Xodimlar', 'Kim qancha sotdi'], xodim: kengX('Xodimlar', 'Kim qancha sotdi') },
     Object.assign({ id: 'xodimpin', t: 'Xodimga PIN qoʻyish', s: 'Xodim kirishi uchun raqamli kod', k: 'пароль parol код kirish kodi', ic: 'pin', h: 'xodim',
       u: 'Xodimni tanlang, keyin «PIN qoʻyish» ni bosing.' }, XOD),
     Object.assign({ id: 'boshat', t: 'Xodimni boʻshatish', s: 'Ishdan chiqarish, huquqlarini oʻchirish', k: 'уволить uvolit haydash ketdi', ic: 'odam', h: 'xodim',
@@ -9186,17 +10750,19 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     Object.assign({ id: 'joyqosh', t: 'Xodimga yana bir lavozim berish', s: 'Bir kishi ikki joyda ishlasa, qoʻshing', k: 'должность doljnost второй vtoroy ikkinchi ish', ic: 'odam', h: 'xodim',
       u: 'Xodimni tanlang, keyin «Joy yoki lavozim qoʻshish» ni bosing.' }, XOD),
     { id: 'vaqtincha', t: 'Vaqtinchalik huquq berish', s: 'Muddatli huquq: bir kun yoki bir hafta', k: 'временно vremenno muddat kunlik', ic: 'huquq', h: 'xodim',
-      u: { pc: 'Xodim ustiga bosing, «Huquqlar va muddat» ni tanlang.', ega: 'Xodim ustiga bosing, «Huquqlar va muddat» ni tanlang.' }, pc: ['QO-Xodimlar', 'Huquqlar nazorati'], ega: ['QO-M-Xodimlar', 'Huquqlar nazorati'] },
+      u: 'Xodim ustiga bosing, «Huquqlar va muddat» ni tanlang.', pc: ['QO-Xodimlar', 'Huquqlar nazorati'], ega: ['QO-M-Xodimlar', 'Huquqlar nazorati'], xodim: kengX('Xodimlar', 'Huquqlar nazorati') },
     { id: 'almash', t: 'Xodimni almashtirish', s: 'Shu qurilmada endi boshqa odam ishlaydi', k: 'сменить smenit замена zamena пользователь kirish chiqish', ic: 'odam',
-      pc: ['*', PROFIL, 'Xodimni almashtirish'] },
+      pc: ['*', PROFIL, 'Xodimni almashtirish'], ega: kengE('Xodimni almashtirish'), xodim: kengX('Xodimni almashtirish') },
     { id: 'joyalmash', t: 'Joy yoki lavozimni almashtirish', s: 'Boshqa filialga yoki lavozimga oʻtish', k: 'другая должность doljnost ish joyi', ic: 'odam',
       xodim: ['bosh', { has: 'Joy va lavozimni almashtirish', y: 'Joy va lavozim' }] },
     { id: 'drive', t: 'Drive va tiklash kodi', s: 'Google Drive ga nusxa va tiklash kodini yozish', k: 'облако oblako disk bulut', ic: 'bulut', h: 'sozlama', eg: 1,
       pc: ['QO-Sozlama', 'Drive va tiklash kodi'], ega: soz('Xotira va zaxira nusxa') },
+    { id: 'kommunal', t: 'Svet, gaz, suv toʻlovini eslatish', s: 'Svet puli qachon tugashi va toʻlov muddati', k: 'kommunal коммунальные tok электричество elektr вода ijara аренда internet chiqindi', ic: 'svet', eg: 1,
+      pc: ['QO-Sozlama', 'Kommunal toʻlovlar'], ega: soz('Kommunal toʻlovlar') },
     { id: 'faylga', t: 'Maʼlumotni faylga saqlash', s: 'Hamma maʼlumotni JSON faylga yozib olish', k: 'скачать skachat yuklab', ic: 'fayl', h: 'eksport', eg: 1,
       u: { ega: 'Ochilgan boʻlimda «Faylga saqlash» bor.' }, pc: ['QO-Sozlama', 'Faylga saqlash (JSON)'], ega: soz('Xotira va zaxira nusxa') },
     { id: 'kirishekran', t: 'Kirish ekrani', s: 'Ismini tanlab, PIN bilan kirish sahifasi', k: 'вход vhod login qulf', ic: 'pin',
-      pc: ['QO-Sozlama', 'Kirish ekrani'] },
+      pc: ['QO-Sozlama', 'Kirish ekrani'], ega: kengE('Xodimni almashtirish'), xodim: kengX('Xodimni almashtirish') },
     { id: 'sensor', t: 'Sensorli rejim', s: 'Barmoq bilan ishlashga katta tugmalar', k: 'сенсор sensor тачскрин touch', ic: 'sozla',
       pc: ['QO-Sozlama', 'Sensorli'] },
     { id: 'skanovoz', t: 'Skanerlash ovozi', s: 'Tovar skanerlanganda ovoz chiqsinmi yoʻqmi', k: 'звук zvuk сигнал signal bip', ic: 'skaner',
@@ -9206,11 +10772,11 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     { id: 'tebranish', t: 'Tebranish (vibratsiya)', s: 'Tugma bosilganda telefon titrasin', k: 'вибрация vibraciya titrash', ic: 'sozla',
       ega: shax('Tebranish').ega, xodim: shax('Tebranish').xodim },
     { id: 'bildkor', t: 'Bildirishnomalarni oʻqish', s: 'Kelgan xabarlar va ogohlantirishlar roʻyxati', k: 'уведомления uvedomleniya eslatma qoʻngʻiroqcha', ic: 'bild',
-      pc: ['*', 'Bildirishnomalar'], ega: ['QO-M-Bosh', 'Bildirishnomalar'] },
+      pc: ['*', 'Bildirishnomalar'], ega: ['QO-M-Bosh', 'Bildirishnomalar'], xodim: kengX('Bugungi ishlar') },
     { id: 'filialtan', t: 'Boshqa filialga oʻtish', s: 'Qaysi filial koʻrsatilishini tanlash', k: 'другой филиал drugoy doʻkon lokatsiya', ic: 'filial', kop: 1,
-      pc: ['QO-Bosh', { t: 'Lokatsiya:', y: 'Lokatsiya' }] },
+      pc: ['QO-Bosh', { t: 'Lokatsiya:', y: 'Lokatsiya' }], ega: ['QO-M-Bosh', ISHJOY], u: { ega: 'Sotuv, qabul, sanoq va buyurtma shu filialga yoziladi' } },
     { id: 'bugunish', t: 'Bugun nima qilish kerak', s: 'Bugungi vazifalar roʻyxati, muhimi birinchi', k: 'задачи zadachi план plan vazifa', ic: 'smena',
-      pc: ['QO-Bosh', 'Bugun nima qilish kerak — batafsil'], ega: ['QO-M-Bosh', 'Bugun nima qilish kerak — batafsil'] },
+      pc: ['QO-Bosh', 'Bugun nima qilish kerak — batafsil'], ega: ['QO-M-Bosh', 'Bugun nima qilish kerak — batafsil'], xodim: kengX('Bugungi ishlar') },
     { id: 'tizimtak', t: 'Tizim takliflari', s: 'Dastur oʻzi bergan maslahatlar', k: 'советы soveti рекомендации maslahat', ic: 'ogoh',
       ega: ['QO-M-Bosh', 'Tizim takliflari — batafsil'] },
     { id: 'boshekran', t: 'Boshlangʻich ekran', s: 'Boshqa hisob bilan kirish yoki taklif', k: 'вход vhod аккаунт akkaunt kod', ic: 'uy',
@@ -9218,7 +10784,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     { id: 'huquqim', t: 'Mening huquqlarim', s: 'Nima qila olaman va qachongacha', k: 'права prava доступ dostup ruxsatim', ic: 'huquq',
       xodim: ['bosh', 'Huquqlarim va muddati'] },
     { id: 'rasmsiz', t: 'Rasmsiz tovarlar', s: 'Hali surati qoʻyilmaganlar', k: 'без фото foto surat yoʻq', ic: 'qoldiq', h: 'katalog',
-      ega: ['QO-M-Katalog', 'Rasmsiz'] },
+      ega: ['QO-M-Katalog', 'Rasmsiz'], xodim: kengX('Ombor', 'Rasmsiz') },
     { id: 'ovoz', t: 'Roʻyxatni ovoz bilan aytish', s: 'Mikrofonni bosib, tovarlarni ayting', k: 'голос golos микрофон mikrofon gapirish', ic: 'roy', h: ['sotuv', 'royxat'], agar: 'QONutq.tur',
       u: { tel: 'Roʻyxatni oching, maydondagi mikrofonni bosing.' }, pc: ['QO-Sotuv', 'Gapirish'], ega: SAVAT, xodim: SAVAT_X }
   ];
@@ -9232,7 +10798,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
 (function (W) {
   'use strict';
   if (W.QKatalog) return;
-  const ASL = {"v":1,"bolim":["Elektr kabel","Elektr armatura","Avtomatika","Yoritish","PPR santexnika","Santexnika armatura","Kanalizatsiya","Mahkamlash","Qoʻl asboblari","Asbob sarfi","Boʻyoq va lak","Quruq aralashmalar","Germetik va kley","Gipsokarton va profil","Izolyatsiya","Himoya vositalari","Xoʻjalik mollari"],"mahsulot":[{"kod":"K001","bolim":"Elektr kabel","nom":"VVG 3×6 mm² kabel","birlik":"metr","xus":"Turi: VVG; Tomirlar soni: 3; Kesim: 6 mm²; Material: mis"},{"kod":"K002","bolim":"Elektr kabel","nom":"VVG 3×2,5 mm² kabel","birlik":"metr","xus":"Turi: VVG; Tomirlar soni: 3; Kesim: 2,5 mm²; Material: mis"},{"kod":"K003","bolim":"Elektr kabel","nom":"VVG 3×1,5 mm² kabel","birlik":"metr","xus":"Turi: VVG; Tomirlar soni: 3; Kesim: 1,5 mm²; Material: mis"},{"kod":"K004","bolim":"Elektr kabel","nom":"VVG 2×2,5 mm² kabel","birlik":"metr","xus":"Turi: VVG; Tomirlar soni: 2; Kesim: 2,5 mm²; Material: mis"},{"kod":"K005","bolim":"Elektr kabel","nom":"VVG 2×1,5 mm² kabel","birlik":"metr","xus":"Turi: VVG; Tomirlar soni: 2; Kesim: 1,5 mm²; Material: mis"},{"kod":"K006","bolim":"Elektr kabel","nom":"VVG 3×4 mm² kabel","birlik":"metr","xus":"Turi: VVG; Tomirlar soni: 3; Kesim: 4 mm²; Material: mis"},{"kod":"K007","bolim":"Elektr kabel","nom":"PVS 3×2,5 sim","birlik":"metr","xus":"Turi: PVS; Tomirlar soni: 3; Kesim: 2,5 mm²; Material: mis"},{"kod":"K008","bolim":"Elektr kabel","nom":"PVS 3×1,5 sim","birlik":"metr","xus":"Turi: PVS; Tomirlar soni: 3; Kesim: 1,5 mm²; Material: mis"},{"kod":"K009","bolim":"Elektr kabel","nom":"PVS 2×1,5 sim","birlik":"metr","xus":"Turi: PVS; Tomirlar soni: 2; Kesim: 1,5 mm²; Material: mis"},{"kod":"K010","bolim":"Elektr kabel","nom":"PVS 2×0,75 sim","birlik":"metr","xus":"Turi: PVS; Tomirlar soni: 2; Kesim: 0,75 mm²; Material: mis"},{"kod":"K011","bolim":"Elektr kabel","nom":"ShVVP 2×0,75 sim","birlik":"metr","xus":"Turi: ShVVP; Tomirlar soni: 2; Kesim: 0,75 mm²; Material: mis"},{"kod":"K012","bolim":"Elektr kabel","nom":"PV-1 2,5 mm² sim","birlik":"metr","xus":"Turi: PV-1; Kesim: 2,5 mm²; Material: mis"},{"kod":"K013","bolim":"Elektr kabel","nom":"Antenna kabeli RG-6","birlik":"metr","xus":"Turi: RG-6"},{"kod":"K014","bolim":"Elektr kabel","nom":"Internet kabeli UTP 5e","birlik":"metr","xus":"Turi: UTP 5e"},{"kod":"K015","bolim":"Elektr armatura","nom":"Tashqi rozetka 16A IP44","birlik":"dona","xus":"Tok: 16 A; Himoya darajasi: IP44; Oʻrnatish: tashqi"},{"kod":"K016","bolim":"Elektr armatura","nom":"Taqsimlash qutisi 80×80 mm","birlik":"dona","xus":"Oʻlcham: 80×80 mm"},{"kod":"K017","bolim":"Elektr armatura","nom":"Klemma WAGO 3 simli","birlik":"dona","xus":"Simlar soni: 3 ta"},{"kod":"K018","bolim":"Elektr armatura","nom":"Ichki rozetka, 1 oʻrinli","birlik":"dona","xus":"Oʻrni: 1 ta; Oʻrnatish: ichki"},{"kod":"K019","bolim":"Elektr armatura","nom":"Ichki rozetka, 2 oʻrinli","birlik":"dona","xus":"Oʻrni: 2 ta; Oʻrnatish: ichki"},{"kod":"K020","bolim":"Elektr armatura","nom":"Viklyuchatel, 1 klavishli","birlik":"dona","xus":"Klavishi: 1 ta"},{"kod":"K021","bolim":"Elektr armatura","nom":"Viklyuchatel, 2 klavishli","birlik":"dona","xus":"Klavishi: 2 ta"},{"kod":"K022","bolim":"Elektr armatura","nom":"Uzaytirgich 3 m, 4 rozetka","birlik":"dona","xus":"Uzunlik: 3 m; Rozetkalar: 4 ta"},{"kod":"K023","bolim":"Elektr armatura","nom":"Vilka 16A","birlik":"dona","xus":"Tok: 16 A"},{"kod":"K024","bolim":"Elektr armatura","nom":"Podrozetnik Ø68","birlik":"dona","xus":"Diametr: 68 mm"},{"kod":"K025","bolim":"Elektr armatura","nom":"Gofra truba 20 mm","birlik":"metr","xus":"Diametr: 20 mm"},{"kod":"K026","bolim":"Elektr armatura","nom":"Kabel kanal 25×16, 2 m","birlik":"dona","xus":"Oʻlcham: 25×16 mm; Uzunlik: 2 m"},{"kod":"K027","bolim":"Elektr armatura","nom":"Izolenta PVX 19 mm","birlik":"dona","xus":"Eni: 19 mm"},{"kod":"K028","bolim":"Elektr armatura","nom":"Klemma WAGO 2 simli","birlik":"dona","xus":"Simlar soni: 2 ta"},{"kod":"K029","bolim":"Elektr armatura","nom":"Klemma WAGO 5 simli","birlik":"dona","xus":"Simlar soni: 5 ta"},{"kod":"K030","bolim":"Elektr armatura","nom":"Kabel styajka 200 mm, 100 dona","birlik":"paket","xus":"Qadoqda: 100 dona; Uzunlik: 200 mm"},{"kod":"K031","bolim":"Avtomatika","nom":"Avtomat 1P 16A","birlik":"dona","xus":"Qutblar soni: 1; Tok: 16 A"},{"kod":"K032","bolim":"Avtomatika","nom":"Avtomat 1P 25A","birlik":"dona","xus":"Qutblar soni: 1; Tok: 25 A"},{"kod":"K033","bolim":"Avtomatika","nom":"Avtomat 2P 32A","birlik":"dona","xus":"Qutblar soni: 2; Tok: 32 A"},{"kod":"K034","bolim":"Avtomatika","nom":"Avtomat 3P 40A","birlik":"dona","xus":"Qutblar soni: 3; Tok: 40 A"},{"kod":"K035","bolim":"Avtomatika","nom":"UZO 2P 40A 30 mA","birlik":"dona","xus":"Qutblar soni: 2; Sizib chiqish toki: 30 mA; Tok: 40 A"},{"kod":"K036","bolim":"Avtomatika","nom":"Difavtomat 1P+N 16A","birlik":"dona","xus":"Qutblar soni: 1+N; Tok: 16 A"},{"kod":"K037","bolim":"Avtomatika","nom":"Shchit 12 modulli, ichki","birlik":"dona","xus":"Modullar: 12 ta; Oʻrnatish: ichki"},{"kod":"K038","bolim":"Avtomatika","nom":"Shchit 6 modulli, tashqi","birlik":"dona","xus":"Modullar: 6 ta; Oʻrnatish: tashqi"},{"kod":"K039","bolim":"Avtomatika","nom":"Elektr hisoblagich, 1 fazali","birlik":"dona","xus":"Fazasi: 1 ta"},{"kod":"K040","bolim":"Avtomatika","nom":"Kuchlanish relesi 40A","birlik":"dona","xus":"Tok: 40 A"},{"kod":"K041","bolim":"Yoritish","nom":"LED lampa E27 12W","birlik":"dona","xus":"Tsokol: E27; Quvvat: 12 W"},{"kod":"K042","bolim":"Yoritish","nom":"LED lampa E27 9W","birlik":"dona","xus":"Tsokol: E27; Quvvat: 9 W"},{"kod":"K043","bolim":"Yoritish","nom":"LED lampa E27 15W","birlik":"dona","xus":"Tsokol: E27; Quvvat: 15 W"},{"kod":"K044","bolim":"Yoritish","nom":"LED lampa E27 20W","birlik":"dona","xus":"Tsokol: E27; Quvvat: 20 W"},{"kod":"K045","bolim":"Yoritish","nom":"LED lampa E14 7W, sham","birlik":"dona","xus":"Tsokol: E14; Quvvat: 7 W"},{"kod":"K046","bolim":"Yoritish","nom":"LED panel 60×60, 40W","birlik":"dona","xus":"Quvvat: 40 W; Oʻlcham: 60×60 sm"},{"kod":"K047","bolim":"Yoritish","nom":"LED panel dumaloq 18W","birlik":"dona","xus":"Quvvat: 18 W"},{"kod":"K048","bolim":"Yoritish","nom":"LED projektor 50W","birlik":"dona","xus":"Quvvat: 50 W"},{"kod":"K049","bolim":"Yoritish","nom":"LED projektor 100W","birlik":"dona","xus":"Quvvat: 100 W"},{"kod":"K050","bolim":"Yoritish","nom":"LED lenta 5 m","birlik":"dona","xus":"Uzunlik: 5 m"},{"kod":"K051","bolim":"Yoritish","nom":"Patron E27","birlik":"dona","xus":"Tsokol: E27"},{"kod":"K052","bolim":"Yoritish","nom":"Chiroq IP65, choʻzinchoq","birlik":"dona","xus":"Himoya darajasi: IP65"},{"kod":"K053","bolim":"Yoritish","nom":"LED trubka T8 18W","birlik":"dona","xus":"Turi: T8; Quvvat: 18 W"},{"kod":"K054","bolim":"Yoritish","nom":"Datchikli chiroq","birlik":"dona"},{"kod":"K055","bolim":"PPR santexnika","nom":"PPR truba Ø20 PN20","birlik":"metr","xus":"Bosim: PN20; Diametr: 20 mm"},{"kod":"K056","bolim":"PPR santexnika","nom":"PPR truba Ø25 PN20","birlik":"metr","xus":"Bosim: PN20; Diametr: 25 mm"},{"kod":"K057","bolim":"PPR santexnika","nom":"PPR truba Ø32 PN20","birlik":"metr","xus":"Bosim: PN20; Diametr: 32 mm"},{"kod":"K058","bolim":"PPR santexnika","nom":"PPR mufta Ø20","birlik":"dona","xus":"Diametr: 20 mm"},{"kod":"K059","bolim":"PPR santexnika","nom":"PPR burchak 90° Ø20","birlik":"dona","xus":"Diametr: 20 mm; Burchagi: 90°"},{"kod":"K060","bolim":"PPR santexnika","nom":"PPR troynik Ø20","birlik":"dona","xus":"Diametr: 20 mm"},{"kod":"K061","bolim":"PPR santexnika","nom":"PPR amerikanka Ø20","birlik":"dona","xus":"Diametr: 20 mm"},{"kod":"K062","bolim":"PPR santexnika","nom":"PPR sharli kran Ø20","birlik":"dona","xus":"Diametr: 20 mm"},{"kod":"K063","bolim":"PPR santexnika","nom":"PPR rezbali burchak Ø20×1/2","birlik":"dona","xus":"Diametr: 20 mm; Rezba: 1/2 dyuym"},{"kod":"K064","bolim":"PPR santexnika","nom":"PPR mufta Ø25","birlik":"dona","xus":"Diametr: 25 mm"},{"kod":"K065","bolim":"PPR santexnika","nom":"PPR burchak 90° Ø25","birlik":"dona","xus":"Diametr: 25 mm; Burchagi: 90°"},{"kod":"K066","bolim":"PPR santexnika","nom":"PPR troynik Ø25","birlik":"dona","xus":"Diametr: 25 mm"},{"kod":"K067","bolim":"PPR santexnika","nom":"PPR sharli kran Ø25","birlik":"dona","xus":"Diametr: 25 mm"},{"kod":"K068","bolim":"PPR santexnika","nom":"PPR zaglushka Ø20","birlik":"dona","xus":"Diametr: 20 mm"},{"kod":"K069","bolim":"PPR santexnika","nom":"PPR aylanma (obvod) Ø20","birlik":"dona","xus":"Diametr: 20 mm"},{"kod":"K070","bolim":"PPR santexnika","nom":"PPR qisqich Ø20","birlik":"dona","xus":"Diametr: 20 mm"},{"kod":"K071","bolim":"Santexnika armatura","nom":"Smesitel rakovina uchun","birlik":"dona"},{"kod":"K072","bolim":"Santexnika armatura","nom":"Smesitel oshxona uchun","birlik":"dona"},{"kod":"K073","bolim":"Santexnika armatura","nom":"Smesitel vanna uchun, dush bilan","birlik":"dona"},{"kod":"K074","bolim":"Santexnika armatura","nom":"Sharli kran 1/2\"","birlik":"dona","xus":"Diametr: 1/2 dyuym"},{"kod":"K075","bolim":"Santexnika armatura","nom":"Sharli kran 3/4\"","birlik":"dona","xus":"Diametr: 3/4 dyuym"},{"kod":"K076","bolim":"Santexnika armatura","nom":"Egiluvchan shlang 60 sm","birlik":"dona","xus":"Uzunlik: 60 sm"},{"kod":"K077","bolim":"Santexnika armatura","nom":"Sifon rakovina uchun","birlik":"dona"},{"kod":"K078","bolim":"Santexnika armatura","nom":"Sifon vanna uchun","birlik":"dona"},{"kod":"K079","bolim":"Santexnika armatura","nom":"Dush shlangi 1,5 m","birlik":"dona","xus":"Uzunlik: 1,5 m"},{"kod":"K080","bolim":"Santexnika armatura","nom":"Unitaz bachok armaturasi","birlik":"dona"},{"kod":"K081","bolim":"Santexnika armatura","nom":"FUM lenta","birlik":"dona"},{"kod":"K082","bolim":"Santexnika armatura","nom":"Zigʻir tola (paket)","birlik":"dona"},{"kod":"K083","bolim":"Kanalizatsiya","nom":"Kanalizatsiya trubasi Ø50, 1 m","birlik":"dona","xus":"Diametr: 50 mm; Uzunlik: 1 m"},{"kod":"K084","bolim":"Kanalizatsiya","nom":"Kanalizatsiya trubasi Ø110, 2 m","birlik":"dona","xus":"Diametr: 110 mm; Uzunlik: 2 m"},{"kod":"K085","bolim":"Kanalizatsiya","nom":"Kanalizatsiya trubasi Ø50, 2 m","birlik":"dona","xus":"Diametr: 50 mm; Uzunlik: 2 m"},{"kod":"K086","bolim":"Kanalizatsiya","nom":"Burchak Ø50, 45°","birlik":"dona","xus":"Diametr: 50 mm; Burchagi: 45°"},{"kod":"K087","bolim":"Kanalizatsiya","nom":"Burchak Ø110, 90°","birlik":"dona","xus":"Diametr: 110 mm; Burchagi: 90°"},{"kod":"K088","bolim":"Kanalizatsiya","nom":"Troynik Ø50","birlik":"dona","xus":"Diametr: 50 mm"},{"kod":"K089","bolim":"Kanalizatsiya","nom":"Troynik Ø110","birlik":"dona","xus":"Diametr: 110 mm"},{"kod":"K090","bolim":"Kanalizatsiya","nom":"Reviziya Ø110","birlik":"dona","xus":"Diametr: 110 mm"},{"kod":"K091","bolim":"Kanalizatsiya","nom":"Unitaz gofrasi","birlik":"dona"},{"kod":"K092","bolim":"Kanalizatsiya","nom":"Dush trapi","birlik":"dona"},{"kod":"K093","bolim":"Mahkamlash","nom":"Samorez 3,5×35 qora","birlik":"kg","xus":"Diametr: 3,5 mm; Uzunlik: 35 mm; Rangi: qora"},{"kod":"K094","bolim":"Mahkamlash","nom":"Samorez 3,5×25 qora","birlik":"kg","xus":"Diametr: 3,5 mm; Uzunlik: 25 mm; Rangi: qora"},{"kod":"K095","bolim":"Mahkamlash","nom":"Samorez 3,5×51 qora","birlik":"kg","xus":"Diametr: 3,5 mm; Uzunlik: 51 mm; Rangi: qora"},{"kod":"K096","bolim":"Mahkamlash","nom":"Tom samorezi 4,8×35","birlik":"kg","xus":"Diametr: 4,8 mm; Uzunlik: 35 mm"},{"kod":"K097","bolim":"Mahkamlash","nom":"Metall samorez 4,2×13 (klop)","birlik":"kg","xus":"Diametr: 4,2 mm; Uzunlik: 13 mm"},{"kod":"K098","bolim":"Mahkamlash","nom":"Dyubel 6×40, 100 dona","birlik":"paket","xus":"Diametr: 6 mm; Uzunlik: 40 mm; Qadoqda: 100 dona"},{"kod":"K099","bolim":"Mahkamlash","nom":"Dyubel 8×50, 100 dona","birlik":"paket","xus":"Diametr: 8 mm; Uzunlik: 50 mm; Qadoqda: 100 dona"},{"kod":"K100","bolim":"Mahkamlash","nom":"Dyubel-mix 6×40, 100 dona","birlik":"paket","xus":"Diametr: 6 mm; Uzunlik: 40 mm; Qadoqda: 100 dona"},{"kod":"K101","bolim":"Mahkamlash","nom":"Dyubel-mix 8×60, 100 dona","birlik":"paket","xus":"Diametr: 8 mm; Uzunlik: 60 mm; Qadoqda: 100 dona"},{"kod":"K102","bolim":"Mahkamlash","nom":"Mix 50 mm","birlik":"kg","xus":"Uzunlik: 50 mm"},{"kod":"K103","bolim":"Mahkamlash","nom":"Mix 100 mm","birlik":"kg","xus":"Uzunlik: 100 mm"},{"kod":"K104","bolim":"Mahkamlash","nom":"Anker bolt M10×100","birlik":"dona","xus":"Rezba: M10; Uzunlik: 100 mm"},{"kod":"K105","bolim":"Mahkamlash","nom":"Bolt M10×50 gayka bilan","birlik":"dona","xus":"Rezba: M10; Uzunlik: 50 mm"},{"kod":"K106","bolim":"Mahkamlash","nom":"Shpilka M10, 1 m","birlik":"dona","xus":"Rezba: M10; Uzunlik: 1 m"},{"kod":"K107","bolim":"Mahkamlash","nom":"Kimyoviy anker 300 ml","birlik":"dona","xus":"Hajmi: 300 ml"},{"kod":"K108","bolim":"Mahkamlash","nom":"Perforirlangan burchak 40×40","birlik":"dona","xus":"Oʻlcham: 40×40 mm"},{"kod":"K109","bolim":"Qoʻl asboblari","nom":"Bolgʻa 500 g","birlik":"dona","xus":"Ogʻirligi: 500 g"},{"kod":"K110","bolim":"Qoʻl asboblari","nom":"Ruletka 5 m","birlik":"dona","xus":"Uzunlik: 5 m"},{"kod":"K111","bolim":"Qoʻl asboblari","nom":"Ruletka 7,5 m","birlik":"dona","xus":"Uzunlik: 7,5 m"},{"kod":"K112","bolim":"Qoʻl asboblari","nom":"Daraja (uroven) 60 sm","birlik":"dona","xus":"Uzunlik: 60 sm"},{"kod":"K113","bolim":"Qoʻl asboblari","nom":"Otvertka toʻplami, 6 dona","birlik":"dona","xus":"Qadoqda: 6 dona"},{"kod":"K114","bolim":"Qoʻl asboblari","nom":"Passatij 200 mm","birlik":"dona","xus":"Uzunlik: 200 mm"},{"kod":"K115","bolim":"Qoʻl asboblari","nom":"Kusachka 160 mm","birlik":"dona","xus":"Uzunlik: 160 mm"},{"kod":"K116","bolim":"Qoʻl asboblari","nom":"Qurilish pichogʻi","birlik":"dona"},{"kod":"K117","bolim":"Qoʻl asboblari","nom":"Shpatel 100 mm","birlik":"dona","xus":"Eni: 100 mm"},{"kod":"K118","bolim":"Qoʻl asboblari","nom":"Shpatel 350 mm","birlik":"dona","xus":"Eni: 350 mm"},{"kod":"K119","bolim":"Qoʻl asboblari","nom":"Kelma (mastarka)","birlik":"dona"},{"kod":"K120","bolim":"Qoʻl asboblari","nom":"Kalit toʻplami 8–19","birlik":"dona","xus":"Oʻlcham: 8–19 mm"},{"kod":"K121","bolim":"Qoʻl asboblari","nom":"Indikator otvertka","birlik":"dona"},{"kod":"K122","bolim":"Qoʻl asboblari","nom":"Gaz kaliti №2","birlik":"dona","xus":"Raqami: №2"},{"kod":"K123","bolim":"Asbob sarfi","nom":"Kesish diski 125 mm, metall","birlik":"dona","xus":"Diametr: 125 mm; Nima uchun: metall"},{"kod":"K124","bolim":"Asbob sarfi","nom":"Kesish diski 230 mm, metall","birlik":"dona","xus":"Diametr: 230 mm; Nima uchun: metall"},{"kod":"K125","bolim":"Asbob sarfi","nom":"Olmos disk 125 mm, beton","birlik":"dona","xus":"Diametr: 125 mm; Nima uchun: beton"},{"kod":"K126","bolim":"Asbob sarfi","nom":"Jilvir diski 125 mm, P40","birlik":"dona","xus":"Donadorligi: P40; Diametr: 125 mm"},{"kod":"K127","bolim":"Asbob sarfi","nom":"Burgʻu uchi SDS 6 mm","birlik":"dona","xus":"Quyrugʻi: SDS; Diametr: 6 mm"},{"kod":"K128","bolim":"Asbob sarfi","nom":"Burgʻu uchi SDS 8 mm","birlik":"dona","xus":"Quyrugʻi: SDS; Diametr: 8 mm"},{"kod":"K129","bolim":"Asbob sarfi","nom":"Metall parmasi 6 mm","birlik":"dona","xus":"Diametr: 6 mm"},{"kod":"K130","bolim":"Asbob sarfi","nom":"Koronka 68 mm","birlik":"dona","xus":"Diametr: 68 mm"},{"kod":"K131","bolim":"Asbob sarfi","nom":"Bita PH2, 10 dona","birlik":"dona","xus":"Qadoqda: 10 dona; Turi: PH2"},{"kod":"K132","bolim":"Asbob sarfi","nom":"Mikser nasadkasi","birlik":"dona"},{"kod":"K133","bolim":"Boʻyoq va lak","nom":"Suv emulsiyasi oq, 25 kg","birlik":"dona","xus":"Ogʻirligi: 25 kg; Rangi: oq"},{"kod":"K134","bolim":"Boʻyoq va lak","nom":"Suv emulsiyasi oq, 10 kg","birlik":"dona","xus":"Ogʻirligi: 10 kg; Rangi: oq"},{"kod":"K135","bolim":"Boʻyoq va lak","nom":"Fasad boʻyogʻi, 15 kg","birlik":"dona","xus":"Ogʻirligi: 15 kg"},{"kod":"K136","bolim":"Boʻyoq va lak","nom":"Emal PF-115 oq, 2,7 kg","birlik":"dona","xus":"Turi: PF-115; Ogʻirligi: 2,7 kg; Rangi: oq"},{"kod":"K137","bolim":"Boʻyoq va lak","nom":"Emal PF-115 jigarrang, 2,7 kg","birlik":"dona","xus":"Turi: PF-115; Ogʻirligi: 2,7 kg; Rangi: jigarrang"},{"kod":"K138","bolim":"Boʻyoq va lak","nom":"Parket laki, 2,5 l","birlik":"dona","xus":"Hajmi: 2,5 l"},{"kod":"K139","bolim":"Boʻyoq va lak","nom":"Gruntovka chuqur, 10 l","birlik":"dona","xus":"Hajmi: 10 l"},{"kod":"K140","bolim":"Boʻyoq va lak","nom":"Betonokontakt, 20 kg","birlik":"dona","xus":"Ogʻirligi: 20 kg"},{"kod":"K141","bolim":"Boʻyoq va lak","nom":"Kolor (pigment) 100 ml","birlik":"dona","xus":"Hajmi: 100 ml"},{"kod":"K142","bolim":"Boʻyoq va lak","nom":"Erituvchi 646, 1 l","birlik":"dona","xus":"Turi: 646; Hajmi: 1 l"},{"kod":"K143","bolim":"Boʻyoq va lak","nom":"Valik 250 mm","birlik":"dona","xus":"Eni: 250 mm"},{"kod":"K144","bolim":"Boʻyoq va lak","nom":"Moʻyqalam 50 mm","birlik":"dona","xus":"Eni: 50 mm"},{"kod":"K145","bolim":"Boʻyoq va lak","nom":"Malyar lentasi 48 mm","birlik":"dona","xus":"Eni: 48 mm"},{"kod":"K146","bolim":"Boʻyoq va lak","nom":"Aerozol boʻyoq","birlik":"dona"},{"kod":"K147","bolim":"Quruq aralashmalar","nom":"Sement M400, 50 kg","birlik":"qop","xus":"Markasi: M400; Ogʻirligi: 50 kg"},{"kod":"K148","bolim":"Quruq aralashmalar","nom":"Sement M500, 50 kg","birlik":"qop","xus":"Markasi: M500; Ogʻirligi: 50 kg"},{"kod":"K149","bolim":"Quruq aralashmalar","nom":"Kafel kleyi, 25 kg","birlik":"qop","xus":"Ogʻirligi: 25 kg"},{"kod":"K150","bolim":"Quruq aralashmalar","nom":"Shpaklyovka start, 25 kg","birlik":"qop","xus":"Ogʻirligi: 25 kg"},{"kod":"K151","bolim":"Quruq aralashmalar","nom":"Shpaklyovka finish, 20 kg","birlik":"qop","xus":"Ogʻirligi: 20 kg"},{"kod":"K152","bolim":"Quruq aralashmalar","nom":"Gips suvoq, 30 kg","birlik":"qop","xus":"Ogʻirligi: 30 kg"},{"kod":"K153","bolim":"Quruq aralashmalar","nom":"Alebastr, 25 kg","birlik":"qop","xus":"Ogʻirligi: 25 kg"},{"kod":"K154","bolim":"Quruq aralashmalar","nom":"Qum-sement aralashmasi, 40 kg","birlik":"qop","xus":"Ogʻirligi: 40 kg"},{"kod":"K155","bolim":"Quruq aralashmalar","nom":"Quyma pol, 25 kg","birlik":"qop","xus":"Ogʻirligi: 25 kg"},{"kod":"K156","bolim":"Quruq aralashmalar","nom":"Fuga (zatirka), 2 kg","birlik":"dona","xus":"Ogʻirligi: 2 kg"},{"kod":"K157","bolim":"Quruq aralashmalar","nom":"Gipsokarton kleyi, 30 kg","birlik":"qop","xus":"Ogʻirligi: 30 kg"},{"kod":"K158","bolim":"Quruq aralashmalar","nom":"Ohak, 25 kg","birlik":"qop","xus":"Ogʻirligi: 25 kg"},{"kod":"K159","bolim":"Germetik va kley","nom":"Montaj koʻpigi 750 ml","birlik":"dona","xus":"Hajmi: 750 ml"},{"kod":"K160","bolim":"Germetik va kley","nom":"Montaj koʻpigi, pistoletli 750 ml","birlik":"dona","xus":"Hajmi: 750 ml"},{"kod":"K161","bolim":"Germetik va kley","nom":"Silikon germetik, shaffof 280 ml","birlik":"dona","xus":"Hajmi: 280 ml; Rangi: shaffof"},{"kod":"K162","bolim":"Germetik va kley","nom":"Silikon germetik, oq 280 ml","birlik":"dona","xus":"Hajmi: 280 ml; Rangi: oq"},{"kod":"K163","bolim":"Germetik va kley","nom":"Akril germetik 280 ml","birlik":"dona","xus":"Hajmi: 280 ml"},{"kod":"K164","bolim":"Germetik va kley","nom":"Suyuq mix 400 g","birlik":"dona","xus":"Ogʻirligi: 400 g"},{"kod":"K165","bolim":"Germetik va kley","nom":"PVA kley 1 kg","birlik":"dona","xus":"Ogʻirligi: 1 kg"},{"kod":"K166","bolim":"Germetik va kley","nom":"Universal kley 125 ml","birlik":"dona","xus":"Hajmi: 125 ml"},{"kod":"K167","bolim":"Germetik va kley","nom":"Germetik pistoleti","birlik":"dona"},{"kod":"K168","bolim":"Germetik va kley","nom":"Koʻpik tozalagich 500 ml","birlik":"dona","xus":"Hajmi: 500 ml"},{"kod":"K169","bolim":"Gipsokarton va profil","nom":"Gipsokarton 12,5 mm","birlik":"list","xus":"Qalinligi: 12,5 mm"},{"kod":"K170","bolim":"Gipsokarton va profil","nom":"Gipsokarton namga chidamli","birlik":"list"},{"kod":"K171","bolim":"Gipsokarton va profil","nom":"Profil CD 60, 3 m","birlik":"dona","xus":"Turi: CD 60; Uzunlik: 3 m"},{"kod":"K172","bolim":"Gipsokarton va profil","nom":"Profil UD 27, 3 m","birlik":"dona","xus":"Turi: UD 27; Uzunlik: 3 m"},{"kod":"K173","bolim":"Gipsokarton va profil","nom":"Profil CW 50, 3 m","birlik":"dona","xus":"Turi: CW 50; Uzunlik: 3 m"},{"kod":"K174","bolim":"Gipsokarton va profil","nom":"Profil UW 50, 3 m","birlik":"dona","xus":"Turi: UW 50; Uzunlik: 3 m"},{"kod":"K175","bolim":"Gipsokarton va profil","nom":"Toʻgʻri osma","birlik":"dona"},{"kod":"K176","bolim":"Gipsokarton va profil","nom":"Krab birikma","birlik":"dona"},{"kod":"K177","bolim":"Gipsokarton va profil","nom":"Serpyanka 50 mm, 45 m","birlik":"dona","xus":"Eni: 50 mm; Uzunlik: 45 m"},{"kod":"K178","bolim":"Gipsokarton va profil","nom":"Burchak profil 3 m","birlik":"dona","xus":"Uzunlik: 3 m"},{"kod":"K179","bolim":"Izolyatsiya","nom":"Penoplast 50 mm","birlik":"list","xus":"Qalinligi: 50 mm"},{"kod":"K180","bolim":"Izolyatsiya","nom":"Penoplast 100 mm","birlik":"list","xus":"Qalinligi: 100 mm"},{"kod":"K181","bolim":"Izolyatsiya","nom":"Mineral paxta 50 mm, rulon","birlik":"rulon","xus":"Qalinligi: 50 mm"},{"kod":"K182","bolim":"Izolyatsiya","nom":"Penofol 5 mm","birlik":"m²","xus":"Qalinligi: 5 mm"},{"kod":"K183","bolim":"Izolyatsiya","nom":"Gidroizolyatsiya mastikasi, 20 kg","birlik":"dona","xus":"Ogʻirligi: 20 kg"},{"kod":"K184","bolim":"Izolyatsiya","nom":"Rubiroid","birlik":"rulon"},{"kod":"K185","bolim":"Izolyatsiya","nom":"Bugʻ izolyatsiya plyonkasi","birlik":"m²"},{"kod":"K186","bolim":"Izolyatsiya","nom":"Truba izolyatsiyasi Ø22, 2 m","birlik":"dona","xus":"Diametr: 22 mm; Uzunlik: 2 m"},{"kod":"K187","bolim":"Himoya vositalari","nom":"Qoʻlqop paxta","birlik":"juft"},{"kod":"K188","bolim":"Himoya vositalari","nom":"Qoʻlqop rezinali","birlik":"juft"},{"kod":"K189","bolim":"Himoya vositalari","nom":"Himoya koʻzoynagi","birlik":"dona"},{"kod":"K190","bolim":"Himoya vositalari","nom":"Respirator","birlik":"dona"},{"kod":"K191","bolim":"Himoya vositalari","nom":"Kaska","birlik":"dona"},{"kod":"K192","bolim":"Himoya vositalari","nom":"Signal jilet","birlik":"dona"},{"kod":"K193","bolim":"Xoʻjalik mollari","nom":"Chelak 12 l","birlik":"dona","xus":"Hajmi: 12 l"},{"kod":"K194","bolim":"Xoʻjalik mollari","nom":"Qurilish togʻorasi 40 l","birlik":"dona","xus":"Hajmi: 40 l"},{"kod":"K195","bolim":"Xoʻjalik mollari","nom":"Plyonka 200 mkm","birlik":"metr","xus":"Qalinligi: 200 mkm"},{"kod":"K196","bolim":"Xoʻjalik mollari","nom":"Qop (meshok)","birlik":"dona"},{"kod":"K197","bolim":"Xoʻjalik mollari","nom":"Supurgi","birlik":"dona"},{"kod":"K198","bolim":"Xoʻjalik mollari","nom":"Sugʻorish shlangi 1/2\"","birlik":"metr","xus":"Diametr: 1/2 dyuym"},{"kod":"K199","bolim":"Xoʻjalik mollari","nom":"Qurilish arqoni, 100 m","birlik":"dona","xus":"Uzunlik: 100 m"},{"kod":"K200","bolim":"Xoʻjalik mollari","nom":"Zambil (qurilish aravasi)","birlik":"dona"}]}, KEY = 'qo-katalog-v1', RK = 'qo-kimg-v1-';
+  const ASL = {"v":1,"bolim":["Elektr kabel","Elektr armatura","Avtomatika","Yoritish","PPR santexnika","Santexnika armatura","Kanalizatsiya","Mahkamlash","Qoʻl asboblari","Asbob sarfi","Boʻyoq va lak","Quruq aralashmalar","Germetik va kley","Gipsokarton va profil","Izolyatsiya","Himoya vositalari","Xoʻjalik mollari"],"mahsulot":[{"kod":"K001","bolim":"Elektr kabel","nom":"VVG 3×6 mm² kabel","ru":"Кабель ВВГ 3×6 мм²","en":"VVG cable 3×6 mm²","birlik":"metr","xus":"Turi: VVG; Tomirlar soni: 3; Kesim: 6 mm²; Material: mis"},{"kod":"K002","bolim":"Elektr kabel","nom":"VVG 3×2,5 mm² kabel","ru":"Кабель ВВГ 3×2,5 мм²","en":"VVG cable 3×2.5 mm²","birlik":"metr","xus":"Turi: VVG; Tomirlar soni: 3; Kesim: 2,5 mm²; Material: mis"},{"kod":"K003","bolim":"Elektr kabel","nom":"VVG 3×1,5 mm² kabel","ru":"Кабель ВВГ 3×1,5 мм²","en":"VVG cable 3×1.5 mm²","birlik":"metr","xus":"Turi: VVG; Tomirlar soni: 3; Kesim: 1,5 mm²; Material: mis"},{"kod":"K004","bolim":"Elektr kabel","nom":"VVG 2×2,5 mm² kabel","ru":"Кабель ВВГ 2×2,5 мм²","en":"VVG cable 2×2.5 mm²","birlik":"metr","xus":"Turi: VVG; Tomirlar soni: 2; Kesim: 2,5 mm²; Material: mis"},{"kod":"K005","bolim":"Elektr kabel","nom":"VVG 2×1,5 mm² kabel","ru":"Кабель ВВГ 2×1,5 мм²","en":"VVG cable 2×1.5 mm²","birlik":"metr","xus":"Turi: VVG; Tomirlar soni: 2; Kesim: 1,5 mm²; Material: mis"},{"kod":"K006","bolim":"Elektr kabel","nom":"VVG 3×4 mm² kabel","ru":"Кабель ВВГ 3×4 мм²","en":"VVG cable 3×4 mm²","birlik":"metr","xus":"Turi: VVG; Tomirlar soni: 3; Kesim: 4 mm²; Material: mis"},{"kod":"K007","bolim":"Elektr kabel","nom":"PVS 3×2,5 sim","ru":"Провод ПВС 3×2,5","en":"PVS flexible cord 3×2.5","birlik":"metr","xus":"Turi: PVS; Tomirlar soni: 3; Kesim: 2,5 mm²; Material: mis"},{"kod":"K008","bolim":"Elektr kabel","nom":"PVS 3×1,5 sim","ru":"Провод ПВС 3×1,5","en":"PVS flexible cord 3×1.5","birlik":"metr","xus":"Turi: PVS; Tomirlar soni: 3; Kesim: 1,5 mm²; Material: mis"},{"kod":"K009","bolim":"Elektr kabel","nom":"PVS 2×1,5 sim","ru":"Провод ПВС 2×1,5","en":"PVS flexible cord 2×1.5","birlik":"metr","xus":"Turi: PVS; Tomirlar soni: 2; Kesim: 1,5 mm²; Material: mis"},{"kod":"K010","bolim":"Elektr kabel","nom":"PVS 2×0,75 sim","ru":"Провод ПВС 2×0,75","en":"PVS flexible cord 2×0.75","birlik":"metr","xus":"Turi: PVS; Tomirlar soni: 2; Kesim: 0,75 mm²; Material: mis"},{"kod":"K011","bolim":"Elektr kabel","nom":"ShVVP 2×0,75 sim","ru":"Провод ШВВП 2×0,75","en":"ShVVP flat cord 2×0.75","birlik":"metr","xus":"Turi: ShVVP; Tomirlar soni: 2; Kesim: 0,75 mm²; Material: mis"},{"kod":"K012","bolim":"Elektr kabel","nom":"PV-1 2,5 mm² sim","ru":"Провод ПВ-1 2,5 мм²","en":"PV-1 wire 2.5 mm²","birlik":"metr","xus":"Turi: PV-1; Kesim: 2,5 mm²; Material: mis"},{"kod":"K013","bolim":"Elektr kabel","nom":"Antenna kabeli RG-6","ru":"Кабель антенный RG-6","en":"RG-6 antenna cable","birlik":"metr","xus":"Turi: RG-6"},{"kod":"K014","bolim":"Elektr kabel","nom":"Internet kabeli UTP 5e","ru":"Интернет-кабель UTP 5e","en":"UTP Cat 5e network cable","birlik":"metr","xus":"Turi: UTP 5e"},{"kod":"K015","bolim":"Elektr armatura","nom":"Tashqi rozetka 16A IP44","ru":"Розетка накладная 16A IP44","en":"Surface-mounted socket 16A IP44","birlik":"dona","xus":"Tok: 16 A; Himoya darajasi: IP44; Oʻrnatish: tashqi"},{"kod":"K016","bolim":"Elektr armatura","nom":"Taqsimlash qutisi 80×80 mm","ru":"Коробка распределительная 80×80 мм","en":"Junction box 80×80 mm","birlik":"dona","xus":"Oʻlcham: 80×80 mm"},{"kod":"K017","bolim":"Elektr armatura","nom":"Klemma WAGO 3 simli","ru":"Клемма WAGO, 3 провода","en":"WAGO connector, 3-wire","birlik":"dona","xus":"Simlar soni: 3 ta"},{"kod":"K018","bolim":"Elektr armatura","nom":"Ichki rozetka, 1 oʻrinli","ru":"Розетка внутренняя, 1 место","en":"Flush socket, 1-gang","birlik":"dona","xus":"Oʻrni: 1 ta; Oʻrnatish: ichki"},{"kod":"K019","bolim":"Elektr armatura","nom":"Ichki rozetka, 2 oʻrinli","ru":"Розетка внутренняя, 2 места","en":"Flush socket, 2-gang","birlik":"dona","xus":"Oʻrni: 2 ta; Oʻrnatish: ichki"},{"kod":"K020","bolim":"Elektr armatura","nom":"Viklyuchatel, 1 klavishli","ru":"Выключатель, 1 клавиша","en":"Light switch, 1-gang","birlik":"dona","xus":"Klavishi: 1 ta"},{"kod":"K021","bolim":"Elektr armatura","nom":"Viklyuchatel, 2 klavishli","ru":"Выключатель, 2 клавиши","en":"Light switch, 2-gang","birlik":"dona","xus":"Klavishi: 2 ta"},{"kod":"K022","bolim":"Elektr armatura","nom":"Uzaytirgich 3 m, 4 rozetka","ru":"Удлинитель 3 м, 4 розетки","en":"Extension cord 3 m, 4 sockets","birlik":"dona","xus":"Uzunlik: 3 m; Rozetkalar: 4 ta"},{"kod":"K023","bolim":"Elektr armatura","nom":"Vilka 16A","ru":"Вилка 16A","en":"Plug 16A","birlik":"dona","xus":"Tok: 16 A"},{"kod":"K024","bolim":"Elektr armatura","nom":"Podrozetnik Ø68","ru":"Подрозетник Ø68","en":"Flush mounting box Ø68","birlik":"dona","xus":"Diametr: 68 mm"},{"kod":"K025","bolim":"Elektr armatura","nom":"Gofra truba 20 mm","ru":"Гофротруба 20 мм","en":"Corrugated conduit 20 mm","birlik":"metr","xus":"Diametr: 20 mm"},{"kod":"K026","bolim":"Elektr armatura","nom":"Kabel kanal 25×16, 2 m","ru":"Кабель-канал 25×16, 2 м","en":"Cable trunking 25×16, 2 m","birlik":"dona","xus":"Oʻlcham: 25×16 mm; Uzunlik: 2 m"},{"kod":"K027","bolim":"Elektr armatura","nom":"Izolenta PVX 19 mm","ru":"Изолента ПВХ 19 мм","en":"PVC electrical tape 19 mm","birlik":"dona","xus":"Eni: 19 mm"},{"kod":"K028","bolim":"Elektr armatura","nom":"Klemma WAGO 2 simli","ru":"Клемма WAGO, 2 провода","en":"WAGO connector, 2-wire","birlik":"dona","xus":"Simlar soni: 2 ta"},{"kod":"K029","bolim":"Elektr armatura","nom":"Klemma WAGO 5 simli","ru":"Клемма WAGO, 5 проводов","en":"WAGO connector, 5-wire","birlik":"dona","xus":"Simlar soni: 5 ta"},{"kod":"K030","bolim":"Elektr armatura","nom":"Kabel styajka 200 mm, 100 dona","ru":"Стяжка кабельная 200 мм, 100 шт.","en":"Cable ties 200 mm, 100 pcs","birlik":"paket","xus":"Qadoqda: 100 dona; Uzunlik: 200 mm"},{"kod":"K031","bolim":"Avtomatika","nom":"Avtomat 1P 16A","ru":"Автомат 1P 16A","en":"Circuit breaker 1P 16A","birlik":"dona","xus":"Qutblar soni: 1; Tok: 16 A"},{"kod":"K032","bolim":"Avtomatika","nom":"Avtomat 1P 25A","ru":"Автомат 1P 25A","en":"Circuit breaker 1P 25A","birlik":"dona","xus":"Qutblar soni: 1; Tok: 25 A"},{"kod":"K033","bolim":"Avtomatika","nom":"Avtomat 2P 32A","ru":"Автомат 2P 32A","en":"Circuit breaker 2P 32A","birlik":"dona","xus":"Qutblar soni: 2; Tok: 32 A"},{"kod":"K034","bolim":"Avtomatika","nom":"Avtomat 3P 40A","ru":"Автомат 3P 40A","en":"Circuit breaker 3P 40A","birlik":"dona","xus":"Qutblar soni: 3; Tok: 40 A"},{"kod":"K035","bolim":"Avtomatika","nom":"UZO 2P 40A 30 mA","ru":"УЗО 2P 40A 30 мА","en":"RCD 2P 40A 30 mA","birlik":"dona","xus":"Qutblar soni: 2; Sizib chiqish toki: 30 mA; Tok: 40 A"},{"kod":"K036","bolim":"Avtomatika","nom":"Difavtomat 1P+N 16A","ru":"Дифавтомат 1P+N 16A","en":"RCBO 1P+N 16A","birlik":"dona","xus":"Qutblar soni: 1+N; Tok: 16 A"},{"kod":"K037","bolim":"Avtomatika","nom":"Shchit 12 modulli, ichki","ru":"Щит на 12 модулей, внутренний","en":"Distribution board, 12-module, flush","birlik":"dona","xus":"Modullar: 12 ta; Oʻrnatish: ichki"},{"kod":"K038","bolim":"Avtomatika","nom":"Shchit 6 modulli, tashqi","ru":"Щит на 6 модулей, накладной","en":"Distribution board, 6-module, surface","birlik":"dona","xus":"Modullar: 6 ta; Oʻrnatish: tashqi"},{"kod":"K039","bolim":"Avtomatika","nom":"Elektr hisoblagich, 1 fazali","ru":"Электросчетчик, 1 фаза","en":"Electricity meter, 1-phase","birlik":"dona","xus":"Fazasi: 1 ta"},{"kod":"K040","bolim":"Avtomatika","nom":"Kuchlanish relesi 40A","ru":"Реле напряжения 40A","en":"Voltage relay 40A","birlik":"dona","xus":"Tok: 40 A"},{"kod":"K041","bolim":"Yoritish","nom":"LED lampa E27 12W","ru":"Лампа LED E27 12W","en":"LED bulb E27 12W","birlik":"dona","xus":"Tsokol: E27; Quvvat: 12 W"},{"kod":"K042","bolim":"Yoritish","nom":"LED lampa E27 9W","ru":"Лампа LED E27 9W","en":"LED bulb E27 9W","birlik":"dona","xus":"Tsokol: E27; Quvvat: 9 W"},{"kod":"K043","bolim":"Yoritish","nom":"LED lampa E27 15W","ru":"Лампа LED E27 15W","en":"LED bulb E27 15W","birlik":"dona","xus":"Tsokol: E27; Quvvat: 15 W"},{"kod":"K044","bolim":"Yoritish","nom":"LED lampa E27 20W","ru":"Лампа LED E27 20W","en":"LED bulb E27 20W","birlik":"dona","xus":"Tsokol: E27; Quvvat: 20 W"},{"kod":"K045","bolim":"Yoritish","nom":"LED lampa E14 7W, sham","ru":"Лампа LED E14 7W, свеча","en":"LED candle bulb E14 7W","birlik":"dona","xus":"Tsokol: E14; Quvvat: 7 W"},{"kod":"K046","bolim":"Yoritish","nom":"LED panel 60×60, 40W","ru":"Панель LED 60×60, 40W","en":"LED panel 60×60, 40W","birlik":"dona","xus":"Quvvat: 40 W; Oʻlcham: 60×60 sm"},{"kod":"K047","bolim":"Yoritish","nom":"LED panel dumaloq 18W","ru":"Панель LED круглая 18W","en":"Round LED panel 18W","birlik":"dona","xus":"Quvvat: 18 W"},{"kod":"K048","bolim":"Yoritish","nom":"LED projektor 50W","ru":"Прожектор LED 50W","en":"LED floodlight 50W","birlik":"dona","xus":"Quvvat: 50 W"},{"kod":"K049","bolim":"Yoritish","nom":"LED projektor 100W","ru":"Прожектор LED 100W","en":"LED floodlight 100W","birlik":"dona","xus":"Quvvat: 100 W"},{"kod":"K050","bolim":"Yoritish","nom":"LED lenta 5 m","ru":"Лента LED 5 м","en":"LED strip 5 m","birlik":"dona","xus":"Uzunlik: 5 m"},{"kod":"K051","bolim":"Yoritish","nom":"Patron E27","ru":"Патрон E27","en":"Lamp holder E27","birlik":"dona","xus":"Tsokol: E27"},{"kod":"K052","bolim":"Yoritish","nom":"Chiroq IP65, choʻzinchoq","ru":"Светильник IP65, линейный","en":"Linear light fixture IP65","birlik":"dona","xus":"Himoya darajasi: IP65"},{"kod":"K053","bolim":"Yoritish","nom":"LED trubka T8 18W","ru":"Трубка LED T8 18W","en":"LED tube T8 18W","birlik":"dona","xus":"Turi: T8; Quvvat: 18 W"},{"kod":"K054","bolim":"Yoritish","nom":"Datchikli chiroq","ru":"Светильник с датчиком","en":"Motion sensor light","birlik":"dona"},{"kod":"K055","bolim":"PPR santexnika","nom":"PPR truba Ø20 PN20","ru":"Труба PPR Ø20 PN20","en":"PPR pipe Ø20 PN20","birlik":"metr","xus":"Bosim: PN20; Diametr: 20 mm"},{"kod":"K056","bolim":"PPR santexnika","nom":"PPR truba Ø25 PN20","ru":"Труба PPR Ø25 PN20","en":"PPR pipe Ø25 PN20","birlik":"metr","xus":"Bosim: PN20; Diametr: 25 mm"},{"kod":"K057","bolim":"PPR santexnika","nom":"PPR truba Ø32 PN20","ru":"Труба PPR Ø32 PN20","en":"PPR pipe Ø32 PN20","birlik":"metr","xus":"Bosim: PN20; Diametr: 32 mm"},{"kod":"K058","bolim":"PPR santexnika","nom":"PPR mufta Ø20","ru":"Муфта PPR Ø20","en":"PPR coupling Ø20","birlik":"dona","xus":"Diametr: 20 mm"},{"kod":"K059","bolim":"PPR santexnika","nom":"PPR burchak 90° Ø20","ru":"Угол PPR 90° Ø20","en":"PPR elbow 90° Ø20","birlik":"dona","xus":"Diametr: 20 mm; Burchagi: 90°"},{"kod":"K060","bolim":"PPR santexnika","nom":"PPR troynik Ø20","ru":"Тройник PPR Ø20","en":"PPR tee Ø20","birlik":"dona","xus":"Diametr: 20 mm"},{"kod":"K061","bolim":"PPR santexnika","nom":"PPR amerikanka Ø20","ru":"Американка PPR Ø20","en":"PPR union Ø20","birlik":"dona","xus":"Diametr: 20 mm"},{"kod":"K062","bolim":"PPR santexnika","nom":"PPR sharli kran Ø20","ru":"Кран шаровой PPR Ø20","en":"PPR ball valve Ø20","birlik":"dona","xus":"Diametr: 20 mm"},{"kod":"K063","bolim":"PPR santexnika","nom":"PPR rezbali burchak Ø20×1/2","ru":"Угол PPR с резьбой Ø20×1/2","en":"PPR threaded elbow Ø20×1/2","birlik":"dona","xus":"Diametr: 20 mm; Rezba: 1/2 dyuym"},{"kod":"K064","bolim":"PPR santexnika","nom":"PPR mufta Ø25","ru":"Муфта PPR Ø25","en":"PPR coupling Ø25","birlik":"dona","xus":"Diametr: 25 mm"},{"kod":"K065","bolim":"PPR santexnika","nom":"PPR burchak 90° Ø25","ru":"Угол PPR 90° Ø25","en":"PPR elbow 90° Ø25","birlik":"dona","xus":"Diametr: 25 mm; Burchagi: 90°"},{"kod":"K066","bolim":"PPR santexnika","nom":"PPR troynik Ø25","ru":"Тройник PPR Ø25","en":"PPR tee Ø25","birlik":"dona","xus":"Diametr: 25 mm"},{"kod":"K067","bolim":"PPR santexnika","nom":"PPR sharli kran Ø25","ru":"Кран шаровой PPR Ø25","en":"PPR ball valve Ø25","birlik":"dona","xus":"Diametr: 25 mm"},{"kod":"K068","bolim":"PPR santexnika","nom":"PPR zaglushka Ø20","ru":"Заглушка PPR Ø20","en":"PPR end cap Ø20","birlik":"dona","xus":"Diametr: 20 mm"},{"kod":"K069","bolim":"PPR santexnika","nom":"PPR aylanma (obvod) Ø20","ru":"Обвод PPR Ø20","en":"PPR bypass bend Ø20","birlik":"dona","xus":"Diametr: 20 mm"},{"kod":"K070","bolim":"PPR santexnika","nom":"PPR qisqich Ø20","ru":"Клипса PPR Ø20","en":"PPR pipe clip Ø20","birlik":"dona","xus":"Diametr: 20 mm"},{"kod":"K071","bolim":"Santexnika armatura","nom":"Smesitel rakovina uchun","ru":"Смеситель для раковины","en":"Basin faucet","birlik":"dona"},{"kod":"K072","bolim":"Santexnika armatura","nom":"Smesitel oshxona uchun","ru":"Смеситель для кухни","en":"Kitchen faucet","birlik":"dona"},{"kod":"K073","bolim":"Santexnika armatura","nom":"Smesitel vanna uchun, dush bilan","ru":"Смеситель для ванны, с душем","en":"Bath faucet with shower","birlik":"dona"},{"kod":"K074","bolim":"Santexnika armatura","nom":"Sharli kran 1/2\"","ru":"Кран шаровой 1/2\"","en":"Ball valve 1/2\"","birlik":"dona","xus":"Diametr: 1/2 dyuym"},{"kod":"K075","bolim":"Santexnika armatura","nom":"Sharli kran 3/4\"","ru":"Кран шаровой 3/4\"","en":"Ball valve 3/4\"","birlik":"dona","xus":"Diametr: 3/4 dyuym"},{"kod":"K076","bolim":"Santexnika armatura","nom":"Egiluvchan shlang 60 sm","ru":"Подводка гибкая 60 см","en":"Flexible hose 60 cm","birlik":"dona","xus":"Uzunlik: 60 sm"},{"kod":"K077","bolim":"Santexnika armatura","nom":"Sifon rakovina uchun","ru":"Сифон для раковины","en":"Basin trap","birlik":"dona"},{"kod":"K078","bolim":"Santexnika armatura","nom":"Sifon vanna uchun","ru":"Сифон для ванны","en":"Bath trap","birlik":"dona"},{"kod":"K079","bolim":"Santexnika armatura","nom":"Dush shlangi 1,5 m","ru":"Шланг для душа 1,5 м","en":"Shower hose 1.5 m","birlik":"dona","xus":"Uzunlik: 1,5 m"},{"kod":"K080","bolim":"Santexnika armatura","nom":"Unitaz bachok armaturasi","ru":"Арматура для бачка унитаза","en":"Toilet cistern fittings","birlik":"dona"},{"kod":"K081","bolim":"Santexnika armatura","nom":"FUM lenta","ru":"Лента ФУМ","en":"PTFE thread seal tape","birlik":"dona"},{"kod":"K082","bolim":"Santexnika armatura","nom":"Zigʻir tola (paket)","ru":"Лен сантехнический (упаковка)","en":"Plumber’s flax (pack)","birlik":"dona"},{"kod":"K083","bolim":"Kanalizatsiya","nom":"Kanalizatsiya trubasi Ø50, 1 m","ru":"Труба канализационная Ø50, 1 м","en":"Drain pipe Ø50, 1 m","birlik":"dona","xus":"Diametr: 50 mm; Uzunlik: 1 m"},{"kod":"K084","bolim":"Kanalizatsiya","nom":"Kanalizatsiya trubasi Ø110, 2 m","ru":"Труба канализационная Ø110, 2 м","en":"Drain pipe Ø110, 2 m","birlik":"dona","xus":"Diametr: 110 mm; Uzunlik: 2 m"},{"kod":"K085","bolim":"Kanalizatsiya","nom":"Kanalizatsiya trubasi Ø50, 2 m","ru":"Труба канализационная Ø50, 2 м","en":"Drain pipe Ø50, 2 m","birlik":"dona","xus":"Diametr: 50 mm; Uzunlik: 2 m"},{"kod":"K086","bolim":"Kanalizatsiya","nom":"Burchak Ø50, 45°","ru":"Угол Ø50, 45°","en":"Elbow Ø50, 45°","birlik":"dona","xus":"Diametr: 50 mm; Burchagi: 45°"},{"kod":"K087","bolim":"Kanalizatsiya","nom":"Burchak Ø110, 90°","ru":"Угол Ø110, 90°","en":"Elbow Ø110, 90°","birlik":"dona","xus":"Diametr: 110 mm; Burchagi: 90°"},{"kod":"K088","bolim":"Kanalizatsiya","nom":"Troynik Ø50","ru":"Тройник Ø50","en":"Tee Ø50","birlik":"dona","xus":"Diametr: 50 mm"},{"kod":"K089","bolim":"Kanalizatsiya","nom":"Troynik Ø110","ru":"Тройник Ø110","en":"Tee Ø110","birlik":"dona","xus":"Diametr: 110 mm"},{"kod":"K090","bolim":"Kanalizatsiya","nom":"Reviziya Ø110","ru":"Ревизия Ø110","en":"Inspection pipe Ø110","birlik":"dona","xus":"Diametr: 110 mm"},{"kod":"K091","bolim":"Kanalizatsiya","nom":"Unitaz gofrasi","ru":"Гофра для унитаза","en":"Toilet flexible connector","birlik":"dona"},{"kod":"K092","bolim":"Kanalizatsiya","nom":"Dush trapi","ru":"Трап душевой","en":"Shower drain","birlik":"dona"},{"kod":"K093","bolim":"Mahkamlash","nom":"Samorez 3,5×35 qora","ru":"Саморез 3,5×35 черный","en":"Drywall screw 3.5×35 black","birlik":"kg","xus":"Diametr: 3,5 mm; Uzunlik: 35 mm; Rangi: qora"},{"kod":"K094","bolim":"Mahkamlash","nom":"Samorez 3,5×25 qora","ru":"Саморез 3,5×25 черный","en":"Drywall screw 3.5×25 black","birlik":"kg","xus":"Diametr: 3,5 mm; Uzunlik: 25 mm; Rangi: qora"},{"kod":"K095","bolim":"Mahkamlash","nom":"Samorez 3,5×51 qora","ru":"Саморез 3,5×51 черный","en":"Drywall screw 3.5×51 black","birlik":"kg","xus":"Diametr: 3,5 mm; Uzunlik: 51 mm; Rangi: qora"},{"kod":"K096","bolim":"Mahkamlash","nom":"Tom samorezi 4,8×35","ru":"Саморез кровельный 4,8×35","en":"Roofing screw 4.8×35","birlik":"kg","xus":"Diametr: 4,8 mm; Uzunlik: 35 mm"},{"kod":"K097","bolim":"Mahkamlash","nom":"Metall samorez 4,2×13 (klop)","ru":"Саморез по металлу 4,2×13 (клоп)","en":"Metal screw 4.2×13 (pan head)","birlik":"kg","xus":"Diametr: 4,2 mm; Uzunlik: 13 mm"},{"kod":"K098","bolim":"Mahkamlash","nom":"Dyubel 6×40, 100 dona","ru":"Дюбель 6×40, 100 шт.","en":"Wall plug 6×40, 100 pcs","birlik":"paket","xus":"Diametr: 6 mm; Uzunlik: 40 mm; Qadoqda: 100 dona"},{"kod":"K099","bolim":"Mahkamlash","nom":"Dyubel 8×50, 100 dona","ru":"Дюбель 8×50, 100 шт.","en":"Wall plug 8×50, 100 pcs","birlik":"paket","xus":"Diametr: 8 mm; Uzunlik: 50 mm; Qadoqda: 100 dona"},{"kod":"K100","bolim":"Mahkamlash","nom":"Dyubel-mix 6×40, 100 dona","ru":"Дюбель-гвоздь 6×40, 100 шт.","en":"Nail anchor 6×40, 100 pcs","birlik":"paket","xus":"Diametr: 6 mm; Uzunlik: 40 mm; Qadoqda: 100 dona"},{"kod":"K101","bolim":"Mahkamlash","nom":"Dyubel-mix 8×60, 100 dona","ru":"Дюбель-гвоздь 8×60, 100 шт.","en":"Nail anchor 8×60, 100 pcs","birlik":"paket","xus":"Diametr: 8 mm; Uzunlik: 60 mm; Qadoqda: 100 dona"},{"kod":"K102","bolim":"Mahkamlash","nom":"Mix 50 mm","ru":"Гвоздь 50 мм","en":"Nail 50 mm","birlik":"kg","xus":"Uzunlik: 50 mm"},{"kod":"K103","bolim":"Mahkamlash","nom":"Mix 100 mm","ru":"Гвоздь 100 мм","en":"Nail 100 mm","birlik":"kg","xus":"Uzunlik: 100 mm"},{"kod":"K104","bolim":"Mahkamlash","nom":"Anker bolt M10×100","ru":"Анкерный болт M10×100","en":"Anchor bolt M10×100","birlik":"dona","xus":"Rezba: M10; Uzunlik: 100 mm"},{"kod":"K105","bolim":"Mahkamlash","nom":"Bolt M10×50 gayka bilan","ru":"Болт M10×50 с гайкой","en":"Bolt M10×50 with nut","birlik":"dona","xus":"Rezba: M10; Uzunlik: 50 mm"},{"kod":"K106","bolim":"Mahkamlash","nom":"Shpilka M10, 1 m","ru":"Шпилька M10, 1 м","en":"Threaded rod M10, 1 m","birlik":"dona","xus":"Rezba: M10; Uzunlik: 1 m"},{"kod":"K107","bolim":"Mahkamlash","nom":"Kimyoviy anker 300 ml","ru":"Анкер химический 300 мл","en":"Chemical anchor 300 ml","birlik":"dona","xus":"Hajmi: 300 ml"},{"kod":"K108","bolim":"Mahkamlash","nom":"Perforirlangan burchak 40×40","ru":"Уголок перфорированный 40×40","en":"Perforated angle bracket 40×40","birlik":"dona","xus":"Oʻlcham: 40×40 mm"},{"kod":"K109","bolim":"Qoʻl asboblari","nom":"Bolgʻa 500 g","ru":"Молоток 500 г","en":"Hammer 500 g","birlik":"dona","xus":"Ogʻirligi: 500 g"},{"kod":"K110","bolim":"Qoʻl asboblari","nom":"Ruletka 5 m","ru":"Рулетка 5 м","en":"Tape measure 5 m","birlik":"dona","xus":"Uzunlik: 5 m"},{"kod":"K111","bolim":"Qoʻl asboblari","nom":"Ruletka 7,5 m","ru":"Рулетка 7,5 м","en":"Tape measure 7.5 m","birlik":"dona","xus":"Uzunlik: 7,5 m"},{"kod":"K112","bolim":"Qoʻl asboblari","nom":"Daraja (uroven) 60 sm","ru":"Уровень 60 см","en":"Spirit level 60 cm","birlik":"dona","xus":"Uzunlik: 60 sm"},{"kod":"K113","bolim":"Qoʻl asboblari","nom":"Otvertka toʻplami, 6 dona","ru":"Набор отверток, 6 шт.","en":"Screwdriver set, 6 pcs","birlik":"dona","xus":"Qadoqda: 6 dona"},{"kod":"K114","bolim":"Qoʻl asboblari","nom":"Passatij 200 mm","ru":"Пассатижи 200 мм","en":"Combination pliers 200 mm","birlik":"dona","xus":"Uzunlik: 200 mm"},{"kod":"K115","bolim":"Qoʻl asboblari","nom":"Kusachka 160 mm","ru":"Кусачки 160 мм","en":"Side cutters 160 mm","birlik":"dona","xus":"Uzunlik: 160 mm"},{"kod":"K116","bolim":"Qoʻl asboblari","nom":"Qurilish pichogʻi","ru":"Нож строительный","en":"Utility knife","birlik":"dona"},{"kod":"K117","bolim":"Qoʻl asboblari","nom":"Shpatel 100 mm","ru":"Шпатель 100 мм","en":"Putty knife 100 mm","birlik":"dona","xus":"Eni: 100 mm"},{"kod":"K118","bolim":"Qoʻl asboblari","nom":"Shpatel 350 mm","ru":"Шпатель 350 мм","en":"Putty knife 350 mm","birlik":"dona","xus":"Eni: 350 mm"},{"kod":"K119","bolim":"Qoʻl asboblari","nom":"Kelma (mastarka)","ru":"Кельма (мастерок)","en":"Trowel","birlik":"dona"},{"kod":"K120","bolim":"Qoʻl asboblari","nom":"Kalit toʻplami 8–19","ru":"Набор ключей 8–19","en":"Wrench set 8–19","birlik":"dona","xus":"Oʻlcham: 8–19 mm"},{"kod":"K121","bolim":"Qoʻl asboblari","nom":"Indikator otvertka","ru":"Отвертка-индикатор","en":"Voltage tester screwdriver","birlik":"dona"},{"kod":"K122","bolim":"Qoʻl asboblari","nom":"Gaz kaliti №2","ru":"Ключ газовый №2","en":"Pipe wrench No. 2","birlik":"dona","xus":"Raqami: №2"},{"kod":"K123","bolim":"Asbob sarfi","nom":"Kesish diski 125 mm, metall","ru":"Диск отрезной 125 мм, по металлу","en":"Cutting disc 125 mm, metal","birlik":"dona","xus":"Diametr: 125 mm; Nima uchun: metall"},{"kod":"K124","bolim":"Asbob sarfi","nom":"Kesish diski 230 mm, metall","ru":"Диск отрезной 230 мм, по металлу","en":"Cutting disc 230 mm, metal","birlik":"dona","xus":"Diametr: 230 mm; Nima uchun: metall"},{"kod":"K125","bolim":"Asbob sarfi","nom":"Olmos disk 125 mm, beton","ru":"Диск алмазный 125 мм, по бетону","en":"Diamond disc 125 mm, concrete","birlik":"dona","xus":"Diametr: 125 mm; Nima uchun: beton"},{"kod":"K126","bolim":"Asbob sarfi","nom":"Jilvir diski 125 mm, P40","ru":"Диск шлифовальный 125 мм, P40","en":"Sanding disc 125 mm, P40","birlik":"dona","xus":"Donadorligi: P40; Diametr: 125 mm"},{"kod":"K127","bolim":"Asbob sarfi","nom":"Burgʻu uchi SDS 6 mm","ru":"Бур SDS 6 мм","en":"SDS drill bit 6 mm","birlik":"dona","xus":"Quyrugʻi: SDS; Diametr: 6 mm"},{"kod":"K128","bolim":"Asbob sarfi","nom":"Burgʻu uchi SDS 8 mm","ru":"Бур SDS 8 мм","en":"SDS drill bit 8 mm","birlik":"dona","xus":"Quyrugʻi: SDS; Diametr: 8 mm"},{"kod":"K129","bolim":"Asbob sarfi","nom":"Metall parmasi 6 mm","ru":"Сверло по металлу 6 мм","en":"Metal drill bit 6 mm","birlik":"dona","xus":"Diametr: 6 mm"},{"kod":"K130","bolim":"Asbob sarfi","nom":"Koronka 68 mm","ru":"Коронка 68 мм","en":"Core bit 68 mm","birlik":"dona","xus":"Diametr: 68 mm"},{"kod":"K131","bolim":"Asbob sarfi","nom":"Bita PH2, 10 dona","ru":"Бита PH2, 10 шт.","en":"PH2 bits, 10 pcs","birlik":"dona","xus":"Qadoqda: 10 dona; Turi: PH2"},{"kod":"K132","bolim":"Asbob sarfi","nom":"Mikser nasadkasi","ru":"Насадка-миксер","en":"Mixing paddle","birlik":"dona"},{"kod":"K133","bolim":"Boʻyoq va lak","nom":"Suv emulsiyasi oq, 25 kg","ru":"Водоэмульсионная краска белая, 25 кг","en":"Emulsion paint, white, 25 kg","birlik":"dona","xus":"Ogʻirligi: 25 kg; Rangi: oq"},{"kod":"K134","bolim":"Boʻyoq va lak","nom":"Suv emulsiyasi oq, 10 kg","ru":"Водоэмульсионная краска белая, 10 кг","en":"Emulsion paint, white, 10 kg","birlik":"dona","xus":"Ogʻirligi: 10 kg; Rangi: oq"},{"kod":"K135","bolim":"Boʻyoq va lak","nom":"Fasad boʻyogʻi, 15 kg","ru":"Краска фасадная, 15 кг","en":"Facade paint, 15 kg","birlik":"dona","xus":"Ogʻirligi: 15 kg"},{"kod":"K136","bolim":"Boʻyoq va lak","nom":"Emal PF-115 oq, 2,7 kg","ru":"Эмаль ПФ-115 белая, 2,7 кг","en":"PF-115 enamel, white, 2.7 kg","birlik":"dona","xus":"Turi: PF-115; Ogʻirligi: 2,7 kg; Rangi: oq"},{"kod":"K137","bolim":"Boʻyoq va lak","nom":"Emal PF-115 jigarrang, 2,7 kg","ru":"Эмаль ПФ-115 коричневая, 2,7 кг","en":"PF-115 enamel, brown, 2.7 kg","birlik":"dona","xus":"Turi: PF-115; Ogʻirligi: 2,7 kg; Rangi: jigarrang"},{"kod":"K138","bolim":"Boʻyoq va lak","nom":"Parket laki, 2,5 l","ru":"Лак паркетный, 2,5 л","en":"Parquet varnish, 2.5 L","birlik":"dona","xus":"Hajmi: 2,5 l"},{"kod":"K139","bolim":"Boʻyoq va lak","nom":"Gruntovka chuqur, 10 l","ru":"Грунтовка глубокого проникновения, 10 л","en":"Deep-penetration primer, 10 L","birlik":"dona","xus":"Hajmi: 10 l"},{"kod":"K140","bolim":"Boʻyoq va lak","nom":"Betonokontakt, 20 kg","ru":"Бетоноконтакт, 20 кг","en":"Bonding primer (Betonokontakt), 20 kg","birlik":"dona","xus":"Ogʻirligi: 20 kg"},{"kod":"K141","bolim":"Boʻyoq va lak","nom":"Kolor (pigment) 100 ml","ru":"Колер (пигмент) 100 мл","en":"Paint tint (pigment) 100 ml","birlik":"dona","xus":"Hajmi: 100 ml"},{"kod":"K142","bolim":"Boʻyoq va lak","nom":"Erituvchi 646, 1 l","ru":"Растворитель 646, 1 л","en":"Solvent 646, 1 L","birlik":"dona","xus":"Turi: 646; Hajmi: 1 l"},{"kod":"K143","bolim":"Boʻyoq va lak","nom":"Valik 250 mm","ru":"Валик 250 мм","en":"Paint roller 250 mm","birlik":"dona","xus":"Eni: 250 mm"},{"kod":"K144","bolim":"Boʻyoq va lak","nom":"Moʻyqalam 50 mm","ru":"Кисть 50 мм","en":"Paintbrush 50 mm","birlik":"dona","xus":"Eni: 50 mm"},{"kod":"K145","bolim":"Boʻyoq va lak","nom":"Malyar lentasi 48 mm","ru":"Малярная лента 48 мм","en":"Masking tape 48 mm","birlik":"dona","xus":"Eni: 48 mm"},{"kod":"K146","bolim":"Boʻyoq va lak","nom":"Aerozol boʻyoq","ru":"Аэрозольная краска","en":"Spray paint","birlik":"dona"},{"kod":"K147","bolim":"Quruq aralashmalar","nom":"Sement M400, 50 kg","ru":"Цемент М400, 50 кг","en":"Cement M400, 50 kg","birlik":"qop","xus":"Markasi: M400; Ogʻirligi: 50 kg"},{"kod":"K148","bolim":"Quruq aralashmalar","nom":"Sement M500, 50 kg","ru":"Цемент М500, 50 кг","en":"Cement M500, 50 kg","birlik":"qop","xus":"Markasi: M500; Ogʻirligi: 50 kg"},{"kod":"K149","bolim":"Quruq aralashmalar","nom":"Kafel kleyi, 25 kg","ru":"Клей для плитки, 25 кг","en":"Tile adhesive, 25 kg","birlik":"qop","xus":"Ogʻirligi: 25 kg"},{"kod":"K150","bolim":"Quruq aralashmalar","nom":"Shpaklyovka start, 25 kg","ru":"Шпаклевка стартовая, 25 кг","en":"Base coat filler, 25 kg","birlik":"qop","xus":"Ogʻirligi: 25 kg"},{"kod":"K151","bolim":"Quruq aralashmalar","nom":"Shpaklyovka finish, 20 kg","ru":"Шпаклевка финишная, 20 кг","en":"Finish coat filler, 20 kg","birlik":"qop","xus":"Ogʻirligi: 20 kg"},{"kod":"K152","bolim":"Quruq aralashmalar","nom":"Gips suvoq, 30 kg","ru":"Штукатурка гипсовая, 30 кг","en":"Gypsum plaster, 30 kg","birlik":"qop","xus":"Ogʻirligi: 30 kg"},{"kod":"K153","bolim":"Quruq aralashmalar","nom":"Alebastr, 25 kg","ru":"Алебастр, 25 кг","en":"Alabaster, 25 kg","birlik":"qop","xus":"Ogʻirligi: 25 kg"},{"kod":"K154","bolim":"Quruq aralashmalar","nom":"Qum-sement aralashmasi, 40 kg","ru":"Пескобетон, 40 кг","en":"Sand-cement mix, 40 kg","birlik":"qop","xus":"Ogʻirligi: 40 kg"},{"kod":"K155","bolim":"Quruq aralashmalar","nom":"Quyma pol, 25 kg","ru":"Наливной пол, 25 кг","en":"Self-leveling floor mix, 25 kg","birlik":"qop","xus":"Ogʻirligi: 25 kg"},{"kod":"K156","bolim":"Quruq aralashmalar","nom":"Fuga (zatirka), 2 kg","ru":"Затирка (фуга), 2 кг","en":"Tile grout, 2 kg","birlik":"dona","xus":"Ogʻirligi: 2 kg"},{"kod":"K157","bolim":"Quruq aralashmalar","nom":"Gipsokarton kleyi, 30 kg","ru":"Клей для гипсокартона, 30 кг","en":"Drywall adhesive, 30 kg","birlik":"qop","xus":"Ogʻirligi: 30 kg"},{"kod":"K158","bolim":"Quruq aralashmalar","nom":"Ohak, 25 kg","ru":"Известь, 25 кг","en":"Lime, 25 kg","birlik":"qop","xus":"Ogʻirligi: 25 kg"},{"kod":"K159","bolim":"Germetik va kley","nom":"Montaj koʻpigi 750 ml","ru":"Пена монтажная 750 мл","en":"Expanding foam 750 ml","birlik":"dona","xus":"Hajmi: 750 ml"},{"kod":"K160","bolim":"Germetik va kley","nom":"Montaj koʻpigi, pistoletli 750 ml","ru":"Пена монтажная под пистолет 750 мл","en":"Gun-grade expanding foam 750 ml","birlik":"dona","xus":"Hajmi: 750 ml"},{"kod":"K161","bolim":"Germetik va kley","nom":"Silikon germetik, shaffof 280 ml","ru":"Герметик силиконовый прозрачный 280 мл","en":"Silicone sealant, clear, 280 ml","birlik":"dona","xus":"Hajmi: 280 ml; Rangi: shaffof"},{"kod":"K162","bolim":"Germetik va kley","nom":"Silikon germetik, oq 280 ml","ru":"Герметик силиконовый белый 280 мл","en":"Silicone sealant, white, 280 ml","birlik":"dona","xus":"Hajmi: 280 ml; Rangi: oq"},{"kod":"K163","bolim":"Germetik va kley","nom":"Akril germetik 280 ml","ru":"Герметик акриловый 280 мл","en":"Acrylic sealant 280 ml","birlik":"dona","xus":"Hajmi: 280 ml"},{"kod":"K164","bolim":"Germetik va kley","nom":"Suyuq mix 400 g","ru":"Жидкие гвозди 400 г","en":"Construction adhesive 400 g","birlik":"dona","xus":"Ogʻirligi: 400 g"},{"kod":"K165","bolim":"Germetik va kley","nom":"PVA kley 1 kg","ru":"Клей ПВА 1 кг","en":"PVA glue 1 kg","birlik":"dona","xus":"Ogʻirligi: 1 kg"},{"kod":"K166","bolim":"Germetik va kley","nom":"Universal kley 125 ml","ru":"Клей универсальный 125 мл","en":"All-purpose glue 125 ml","birlik":"dona","xus":"Hajmi: 125 ml"},{"kod":"K167","bolim":"Germetik va kley","nom":"Germetik pistoleti","ru":"Пистолет для герметика","en":"Caulking gun","birlik":"dona"},{"kod":"K168","bolim":"Germetik va kley","nom":"Koʻpik tozalagich 500 ml","ru":"Очиститель пены 500 мл","en":"Foam cleaner 500 ml","birlik":"dona","xus":"Hajmi: 500 ml"},{"kod":"K169","bolim":"Gipsokarton va profil","nom":"Gipsokarton 12,5 mm","ru":"Гипсокартон 12,5 мм","en":"Drywall 12.5 mm","birlik":"list","xus":"Qalinligi: 12,5 mm"},{"kod":"K170","bolim":"Gipsokarton va profil","nom":"Gipsokarton namga chidamli","ru":"Гипсокартон влагостойкий","en":"Moisture-resistant drywall","birlik":"list"},{"kod":"K171","bolim":"Gipsokarton va profil","nom":"Profil CD 60, 3 m","ru":"Профиль CD 60, 3 м","en":"CD 60 profile, 3 m","birlik":"dona","xus":"Turi: CD 60; Uzunlik: 3 m"},{"kod":"K172","bolim":"Gipsokarton va profil","nom":"Profil UD 27, 3 m","ru":"Профиль UD 27, 3 м","en":"UD 27 profile, 3 m","birlik":"dona","xus":"Turi: UD 27; Uzunlik: 3 m"},{"kod":"K173","bolim":"Gipsokarton va profil","nom":"Profil CW 50, 3 m","ru":"Профиль CW 50, 3 м","en":"CW 50 stud, 3 m","birlik":"dona","xus":"Turi: CW 50; Uzunlik: 3 m"},{"kod":"K174","bolim":"Gipsokarton va profil","nom":"Profil UW 50, 3 m","ru":"Профиль UW 50, 3 м","en":"UW 50 track, 3 m","birlik":"dona","xus":"Turi: UW 50; Uzunlik: 3 m"},{"kod":"K175","bolim":"Gipsokarton va profil","nom":"Toʻgʻri osma","ru":"Подвес прямой","en":"Direct hanger","birlik":"dona"},{"kod":"K176","bolim":"Gipsokarton va profil","nom":"Krab birikma","ru":"Соединитель «краб»","en":"Cross connector (crab)","birlik":"dona"},{"kod":"K177","bolim":"Gipsokarton va profil","nom":"Serpyanka 50 mm, 45 m","ru":"Серпянка 50 мм, 45 м","en":"Mesh joint tape 50 mm, 45 m","birlik":"dona","xus":"Eni: 50 mm; Uzunlik: 45 m"},{"kod":"K178","bolim":"Gipsokarton va profil","nom":"Burchak profil 3 m","ru":"Профиль угловой 3 м","en":"Corner bead 3 m","birlik":"dona","xus":"Uzunlik: 3 m"},{"kod":"K179","bolim":"Izolyatsiya","nom":"Penoplast 50 mm","ru":"Пенопласт 50 мм","en":"Polystyrene foam 50 mm","birlik":"list","xus":"Qalinligi: 50 mm"},{"kod":"K180","bolim":"Izolyatsiya","nom":"Penoplast 100 mm","ru":"Пенопласт 100 мм","en":"Polystyrene foam 100 mm","birlik":"list","xus":"Qalinligi: 100 mm"},{"kod":"K181","bolim":"Izolyatsiya","nom":"Mineral paxta 50 mm, rulon","ru":"Минвата 50 мм, рулон","en":"Mineral wool 50 mm, roll","birlik":"rulon","xus":"Qalinligi: 50 mm"},{"kod":"K182","bolim":"Izolyatsiya","nom":"Penofol 5 mm","ru":"Пенофол 5 мм","en":"Foil foam insulation 5 mm","birlik":"m²","xus":"Qalinligi: 5 mm"},{"kod":"K183","bolim":"Izolyatsiya","nom":"Gidroizolyatsiya mastikasi, 20 kg","ru":"Мастика гидроизоляционная, 20 кг","en":"Waterproofing mastic, 20 kg","birlik":"dona","xus":"Ogʻirligi: 20 kg"},{"kod":"K184","bolim":"Izolyatsiya","nom":"Rubiroid","ru":"Рубероид","en":"Roofing felt","birlik":"rulon"},{"kod":"K185","bolim":"Izolyatsiya","nom":"Bugʻ izolyatsiya plyonkasi","ru":"Пленка пароизоляционная","en":"Vapor barrier film","birlik":"m²"},{"kod":"K186","bolim":"Izolyatsiya","nom":"Truba izolyatsiyasi Ø22, 2 m","ru":"Изоляция для труб Ø22, 2 м","en":"Pipe insulation Ø22, 2 m","birlik":"dona","xus":"Diametr: 22 mm; Uzunlik: 2 m"},{"kod":"K187","bolim":"Himoya vositalari","nom":"Qoʻlqop paxta","ru":"Перчатки хлопковые","en":"Cotton gloves","birlik":"juft"},{"kod":"K188","bolim":"Himoya vositalari","nom":"Qoʻlqop rezinali","ru":"Перчатки прорезиненные","en":"Rubber-coated gloves","birlik":"juft"},{"kod":"K189","bolim":"Himoya vositalari","nom":"Himoya koʻzoynagi","ru":"Очки защитные","en":"Safety glasses","birlik":"dona"},{"kod":"K190","bolim":"Himoya vositalari","nom":"Respirator","ru":"Респиратор","en":"Respirator","birlik":"dona"},{"kod":"K191","bolim":"Himoya vositalari","nom":"Kaska","ru":"Каска","en":"Hard hat","birlik":"dona"},{"kod":"K192","bolim":"Himoya vositalari","nom":"Signal jilet","ru":"Жилет сигнальный","en":"Hi-vis vest","birlik":"dona"},{"kod":"K193","bolim":"Xoʻjalik mollari","nom":"Chelak 12 l","ru":"Ведро 12 л","en":"Bucket 12 L","birlik":"dona","xus":"Hajmi: 12 l"},{"kod":"K194","bolim":"Xoʻjalik mollari","nom":"Qurilish togʻorasi 40 l","ru":"Таз строительный 40 л","en":"Mixing tub 40 L","birlik":"dona","xus":"Hajmi: 40 l"},{"kod":"K195","bolim":"Xoʻjalik mollari","nom":"Plyonka 200 mkm","ru":"Пленка 200 мкм","en":"Plastic sheeting 200 µm","birlik":"metr","xus":"Qalinligi: 200 mkm"},{"kod":"K196","bolim":"Xoʻjalik mollari","nom":"Qop (meshok)","ru":"Мешок","en":"Sack","birlik":"dona"},{"kod":"K197","bolim":"Xoʻjalik mollari","nom":"Supurgi","ru":"Веник","en":"Broom","birlik":"dona"},{"kod":"K198","bolim":"Xoʻjalik mollari","nom":"Sugʻorish shlangi 1/2\"","ru":"Шланг поливочный 1/2\"","en":"Garden hose 1/2\"","birlik":"metr","xus":"Diametr: 1/2 dyuym"},{"kod":"K199","bolim":"Xoʻjalik mollari","nom":"Qurilish arqoni, 100 m","ru":"Шнур строительный, 100 м","en":"Mason’s line, 100 m","birlik":"dona","xus":"Uzunlik: 100 m"},{"kod":"K200","bolim":"Xoʻjalik mollari","nom":"Zambil (qurilish aravasi)","ru":"Тачка строительная","en":"Wheelbarrow","birlik":"dona"}]}, KEY = 'qo-katalog-v1', RK = 'qo-kimg-v1-';
   const B = () => W.qoDB;
   const io = {
     get(k) { try { return W.qoDisk ? W.qoDisk.read(k) : W.localStorage.getItem(k); } catch (e) { return null; } },
@@ -9255,10 +10821,10 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     'Ishlab chiqaruvchi': [/ishlab chiq(?!arilgan)|proizvoditel|manufactur|^zavod/, 'Nobel', 'Jurabek'], 'Taʼsir moddasi': [/tasir|deystvu|\bmnn\b|active|ingredient|veshestv/, 'paratsetamol', 'ibuprofen'],
     'Retsept': [/retsept|resept|recipe|prescri|otpusk|^rx$/, 'Yoʻq', 'Ha'], 'Saqlash sharti': [/saqlash|xranen|storage/, 'salqin joyda', 'quruq joyda'],
     'Ogʻirligi': [/ogirlig|vazn|\bves\b|weight|massa/, '1 kg', '500 g'], 'Tarkibi': [/tarkib|sostav|composition|ingredient/, 'bugʻdoy uni', 'sut'],
-    'Oʻlchami': [/olcham|razmer|\bsize\b/, 'M', 'L'], 'Rangi': [/\brang|\bsvet|colou?r/, 'oq', 'qora'], 'Materiali': [/material/, 'paxta', 'charm'], 'Kimga': [/kimga|^pol$|gender|dlya kogo/, 'erkaklar', 'ayollar'], 'Mavsumi': [/mavsum|sezon|season/, 'qish', 'yoz'],
+    'Oʻlchami': [/olcham|razmer|\bsize\b/, 'M', 'L'], 'Rangi': [/\brang|\bsvet|colou?r/, 'oq', 'qora'], 'Materiali': [/material/, 'paxta', 'charm'], 'Kimga': [/kimga|^pol$|gender|dlya kogo|for whom/, 'erkaklar', 'ayollar'], 'Mavsumi': [/mavsum|sezon|season/, 'qish', 'yoz'],
     'Modeli': [/model/, 'A54', 'S2'], 'Quvvati': [/quvvat|moshnost|\bpower\b|watt/, '60 Vt', '1500 Vt'], 'Kafolat muddati': [/kafolat|garant|warrant/, '1 yil', '6 oy'], 'Seriya raqami': [/seriya (raqam|nomer)|seriyn|serial|^seriya$/, 'SN10021', 'SN10022'],
-    'Mashina rusumi': [/mashin|rusum|avto|car model|primenim/, 'Cobalt', 'Nexia 3'], 'Original raqami': [/original|\boem\b/, '96535062', '25183779'], 'Oʻrindosh raqami': [/orindosh|zamen|analog|cross|kross/, 'W712', 'OP520'], 'Yili': [/\byili?\b|\bgod\b|year/, '2020', '2022'],
-    'Hajmi': [/hajm|obem|volume|emkost/, '250 ml', '50 ml'], 'Varaq soni': [/varaq|listov|sheets|pages|stranis/, '48', '96'], 'Navi': [/\bsort|\bnavi?\b|grade/, '1-nav', '2-nav'], 'Qalinligi': [/qalinlig|tolshin|thickness/, '10 mm', '12 mm']
+    'Mashina rusumi': [/mashin|rusum|avto|car model|primenim/, 'Cobalt', 'Nexia 3'], 'Original raqami': [/original|\boem\b/, '96535062', '25183779'], 'Oʻrindosh raqami': [/orindosh|zamen|analog|cross|kross|replac/, 'W712', 'OP520'], 'Yili': [/\byili?\b|\bgod\b|year/, '2020', '2022'],
+    'Hajmi': [/hajm|obem|volume|emkost/, '250 ml', '50 ml'], 'Varaq soni': [/varaq|listov|sheet|pages|stranis/, '48', '96'], 'Navi': [/\bsort|\bnavi?\b|grade/, '1-nav', '2-nav'], 'Qalinligi': [/qalinlig|tolshin|thickness/, '10 mm', '12 mm']
   };
   const SOHA = [
     ['qurilish', 'Qurilish mollari', 'Oʻlchami|Rangi|Navi|Qalinligi|Ogʻirligi', 'Sement M400, 50 kg|Gipsokarton 12,5 mm'],
@@ -9294,6 +10860,9 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   const kodlar = (s) => String(s || '').split(/[,;\s]+/)          // massiv ham, vergulli matn ham boʻladi
     .filter((x) => /^\d{6,14}$/.test(x));
   let K = null;
+  // mahsulot nomi ilova tilida: ruschasi Drive jadvalidagi «ruscha nomi» ustunidan, boʻlmasa ilova ichidagi nusxadan (oʻzbekcha nomi oʻzgarmagan boʻlsa). Doʻkonga ham shu nom bilan qoʻshiladi
+  const tilda = (n3) => n3[W.QOTil ? W.QOTil.til() : 'uz'] || n3.uz, ICH = {};
+  ((ASL || {}).mahsulot || []).forEach((m) => { ICH[m.kod] = m; });
   function yasa(o, manba) {
     const CA = B().CA.map((c) => c[0]), BL = [], bi = {}, M = [], byK = {}, byS = {};
     const qosh = (n) => { const k = tek(n); if (bi[k] === undefined) { bi[k] = BL.length; const c = CA.findIndex((x) => tek(x) === k); BL.push({ nom: n, cat: c < 0 ? QURILISH : c, yangi: c < 0, n: 0 }); } return bi[k]; };
@@ -9301,8 +10870,9 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     (o.mahsulot || []).forEach((m) => {
       if (!m || !m.kod || !m.nom || /^(yopiq|yashirin|oʻchirilgan|ochirilgan|kerak emas)/i.test(m.holat || '')) return;
       const b = qosh(m.bolim || BL[BL.length - 1].nom), S = kodlar(m.shtrix), x = oqXus(m.xus);
-      const r = { kod: String(m.kod), nom: String(m.nom).trim(), b, cat: BL[b].cat, u: birlik(m.birlik) || 'dona', xus: x, shtrix: S, brend: String(m.brend || '').trim(), rasm: (o.rasm && o.rasm[m.kod]) || '' };
-      r.q = ' ' + tek([r.nom, m.ru || '', r.brend, BL[b].nom, x.map((z) => z[1] + z[2]).join(' '), r.kod].concat(S).join(' '));
+      const ich = ICH[m.kod] && tek(ICH[m.kod].nom) === tek(m.nom) ? ICH[m.kod] : {}, n3 = { uz: String(m.nom).trim(), ru: String(m.ru || ich.ru || '').trim(), en: String(m.en || ich.en || '').trim() };
+      const r = { kod: String(m.kod), get nom() { return tilda(n3); }, nomlar: [n3.uz, n3.ru, n3.en].filter(Boolean), b, cat: BL[b].cat, u: birlik(m.birlik) || 'dona', xus: x, shtrix: S, brend: String(m.brend || '').trim(), rasm: (o.rasm && o.rasm[m.kod]) || '' };
+      r.q = ' ' + tek(r.nomlar.concat([r.brend, BL[b].nom, x.map((z) => z[1] + z[2]).join(' '), r.kod], S).join(' '));
       BL[b].n++; M.push(r); byK[r.kod] = r; S.forEach((s) => { byS[s] = r; });
     });
     return { v: o.v || 0, manba, bolim: BL, M, byK, byS };
@@ -9353,7 +10923,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   ].map((s) => s.split(' '));
   let TX = null;
   function taxmin(nom) {
-    if (!TX) { TX = {}; ol().M.forEach((m) => { tek(m.nom).split(' ').forEach((w) => { if (w.length < 3 || /^\d/.test(w)) return; const t = TX[w] = TX[w] || {}; t[m.cat] = (t[m.cat] || 0) + 1; }); }); }
+    if (!TX) { TX = {}; ol().M.forEach((m) => { new Set(tek(m.nomlar.join(' ')).split(' ')).forEach((w) => { if (w.length < 3 || /^\d/.test(w)) return; const t = TX[w] = TX[w] || {}; t[m.cat] = (t[m.cat] || 0) + 1; }); }); }
     const d = {}, W1 = tek(nom).split(' '), qos = (c, n) => { d[c] = (d[c] || 0) + n; };
     W1.forEach((w, i) => {
       if (w.length < 2) return;
@@ -9366,7 +10936,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   }
   /* shu nomga eng yaqin tayyor mahsulot (Excel qatorini umumiy katalogga bogʻlash uchun): hamma soʻz va raqam mos kelsagina */
   let AN = null, ANK = null;
-  function aynan(nom) { const G = ol(); if (ANK !== G) { AN = {}; ANK = G; G.M.forEach((m) => { AN[soz(m.nom)] = m; }); } return AN[soz(nom)] || null; }
+  function aynan(nom) { const G = ol(); if (ANK !== G) { AN = {}; ANK = G; G.M.forEach((m) => m.nomlar.forEach((n) => { if (!AN[soz(n)]) AN[soz(n)] = m; })); } return AN[soz(nom)] || null; }
   const soz = (s) => tek(s).split(' ').filter(Boolean).sort().join(' ');
 
   // ---------------------------------------------------------------- rasm: Drive ulanishi (window.QOBulut) beradi, bir marta olingani shu qurilmada qoladi
@@ -9383,7 +10953,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   // ---------------------------------------------------------------- doʻkon katalogi bilan bogʻlanish
   /* doʻkonda borlari: {K002: mahsulot} — p.kat boʻyicha, boʻlmasa bir xil nom boʻyicha */
   function borlar(db) {
-    const R = {}, N = {}; ol().M.forEach((m) => { N[soz(m.nom)] = m.kod; });
+    const R = {}, N = {}; ol().M.forEach((m) => m.nomlar.forEach((n) => { if (!N[soz(n)]) N[soz(n)] = m.kod; }));
     B().list(db).forEach((p) => { const k = p.kat && kod(p.kat) ? p.kat : N[soz(p.name)]; if (k && !R[k]) R[k] = p; });
     return R;
   }
@@ -9556,7 +11126,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   const son = (v) => { let s = String(v === undefined || v === null ? '' : v).replace(/[\s\u00A0']/g, '').replace(/(soʻm|so'm|som|sum|сум|сўм|uzs)\.?$/i, ''); if (!s) return null; if (/,\d{3}(,|\.|$)/.test(s) && !/,\d{3}\d/.test(s) && (s.indexOf('.') > 0 || /^\d{1,3}(,\d{3})+$/.test(s))) s = s.replace(/,/g, ''); else s = s.replace(',', '.'); const n = /^-?\d+(\.\d+)?$/.test(s) ? parseFloat(s) : NaN; return isFinite(n) ? n : null; };
   // ustun nomlari (lotincha koʻrinishda): aniqrogʻi oldin
   const NOM = [
-    ['tan', /tannarx|kelish|kirim narx|olish narx|olingan|zakup|sebest|prixod.*(sena|narx)|(sena|narx).*prixod|vxod|optov.*zakup|cost/], ['narx', /sotuv|sotish|rozn|prodaj|price|narx|sena|stoim/], ['bc', /shtrix|shtrih|barcode|bar.?kod|ean|gtin/],
+    ['tan', /tannarx|kelish|kirim narx|olish narx|olingan|zakup|sebest|prixod.*(sena|narx)|(sena|narx).*prixod|vxod|optov.*zakup|cost|purchase|buying/], ['narx', /sotuv|sotish|rozn|prodaj|price|narx|sena|stoim/], ['bc', /shtrix|shtrih|barcode|bar.?kod|ean|gtin/],
     ['son', /[qk]oldi[qgk]|ostat|kol.?vo|kolich|mi[qk]dor|soni|dona soni|nalich|stock|qty|quantity|zapas/], ['u', /birli[kg]|ed.? ?izm|edinis|[ou]lchov|unit|^ed\.?$/], ['bol', /bolim|kategor|grupp|guruh|tur(i|kum)|category|group|razdel/],
     ['brend', /brend|brand|firma|proizvod|ishlab chiq|marka/], ['art', /artikul|^art\.?$|^kod|^код|^code|sku|vendor/], ['nom', /nom|naimen|nazvan|tovar|mahsulot|maxsulot|name|product|item|nomenkl/], ['tr', /^(№|n|no|t r|tr|#|p p|pp|№ p p)\.?$/]
   ];
@@ -9780,9 +11350,11 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
 
   // ---------------------------------------------------------------- 3) skaner: ketma-ket oʻqish
   const skanBor = () => !!W.QOScan;
+  const tosiq = () => !!(W.QOBulut && W.QOBulut.tosiq && W.QOBulut.tosiq('mahsulot'));
   function skaner() {
     if (!skanBor()) { O.toast('Bu qurilmada kamera yoʻq'); return; }
     if (!mumkin()) { O.toast('Yangi mahsulot qoʻshishga huquqingiz yoʻq'); return; }
+    if (tosiq()) return;
     const V = O.holat(); if (!V || V.n !== 'qkat') O.och('qkat', { q: '', b: -1 }, V ? { almash: 1 } : {});          // skaner ustida, katalog ostida turadi
     let n = 0, nx = 0;          // skanerning oʻzida yozilib, doʻkonga qoʻshilganlari
     const p = W.QOScan.open({ shtrix: 1, title: 'Mahsulotlarni skanerlash', tayyor: 'Tayyor', kod: { label: 'Kod raqamini yozish', ph: 'Shtrix-kod raqami', num: 1 },
@@ -9872,7 +11444,8 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   const namunaMumkin = () => !!(W.QOIsh && W.QOIsh.csv && ((W.QOApp && W.QOApp.saqla) || (W.QOSinx ? W.QOSinx.ulash : W.QOIsh.fayl)));
   function namuna(id) {
     const z = sohaZ(id), H = ['Nomi', 'Sotuv narxi', 'Kelish narxi', 'Qoldiq', 'Birligi', 'Shtrix-kodi', 'Chegirma, %'].concat(z.xus);
-    return W.QOIsh.csv([H].concat([0, 1].map((i) => [z.misol[i], [12000, 25000][i], [9000, 20000][i], [10, 5][i], 'dona', '', ['10', ''][i]].concat(z.xus.map((n) => K.xus[n][1 + i])))));
+    const til = (v) => (typeof v === 'string' && W.QOTil ? W.QOTil.tk('namuna', v) : v);
+    return W.QOIsh.csv([H].concat([0, 1].map((i) => [z.misol[i], [12000, 25000][i], [9000, 20000][i], [10, 5][i], 'dona', '', ['10', ''][i]].concat(z.xus.map((n) => K.xus[n][1 + i])).map(til))));
   }
   AM.qshn = (v, x) => {
     const nom = 'namuna-' + x.soha + '.csv', m = namuna(x.soha);
@@ -9995,6 +11568,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   function och(tur, o) {
     qol = (o && o.tugadi) || null;
     if (!mumkin() && tur !== 'ochirilgan' && tur !== 'namuna') { O.toast('Yangi mahsulot qoʻshishga huquqingiz yoʻq. Egasiga ayting'); return false; }
+    if (tur !== 'ochirilgan' && tur !== 'namuna' && tosiq()) return false;          // pilot kodisiz doʻkon uch kundan keyin roʻyxatdan oʻtmagan
     if (tur === 'skaner') skaner(); else O.och({ excel: 'qexc', qolda: 'qqol', ochirilgan: 'qoch', namuna: 'qnam' }[tur] || 'qkat', tur === 'qolda' ? yangiQ(o && o.x) : Object.assign({}, o && o.x));
     return true;
   }
@@ -10003,6 +11577,1384 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   W.QOQosh = { och, kod, ochdi, mumkin, ochirilgan, qaytar, surat, suratBor: kamBor, natija, tanlangan: () => T.length };
 })(typeof window !== 'undefined' ? window : globalThis);
 /*qo-qosh:end*/
+
+/*qo-pc:begin v1 — kompyuter sahifalari (planshetda ham): doʻkon ulangan boʻlsa, Bosh sahifadagi kartalar, izohlar va ishlar roʻyxati haqiqiy maʼlumotdan olinadi.
+  Ulanmagan ilovada sahifaning oʻz namunasi qoladi. Sahifa kodi shu funksiyalarni ulash/pc.py qoʻygan joylardan chaqiradi.
+  QOPc.on() · bosh(D, per, db, E) — kartalar · rl(self) — kartalardagi qoʻzgʻalmas yozuvlar · boshD(D0, k, E) — «batafsil» oynalari · ishlar(X, tun) — bugungi ishlar*/
+(function (W) {
+  'use strict';
+  if (W.QOPc) return;
+  const H = () => W.QOHis, on = () => !!(W.QOHis && W.QOHis.on()), A = () => W.QOAmal, I = () => W.QOIsh, B = () => W.qoDB;
+  const boshH = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
+  const sahifa = (n, tun) => 'QO-' + n + (tun ? 'Tun' : '') + '.dc.html';
+  const och = (n, tun) => { if (W.qoGo) W.qoGo('QO-' + n + (tun ? 'Tun' : '')); };
+  const joy = (X, br) => br || A().joy(X, B().load());
+  const kartochka = (k, tun, qayerdan) => { B().pick(k, qayerdan || 'QO-Bosh'); och('Mahsulot', tun); };
+  const nomlar = (L, n) => L.slice(0, n || 2).join(', ') + (L.length > (n || 2) ? ' va yana ' + (L.length - (n || 2)) + ' ta' : '');
+  /* sahifa modellari kunduzgi ranglarda tuziladi, tungi sahifada jadval boʻyicha almashtiriladi (ulash/pc_tun.json) */
+  const TUN = {"#0B6644":"#22E0A1","#0F7C86":"#2DD4E8","#141A2E":"#ECEFF3","#167F55":"#14B87C","#16A34A":"#22E0A1","#18202C":"#ECEFF3","#1C4489":"#4D9DFF","#1F6FC0":"#4D9DFF","#1F9D69":"#22E0A1","#2A5DBF":"#4D9DFF","#39465C":"#A0A9B4","#3B4554":"#C5CCD5","#3B74D9":"#4D9DFF","#3D6BF5":"#4D9DFF","#3F7A2A":"#7CD75B","#45309A":"#A57CFF","#46607E":"#A0A9B4","#4A5463":"#C5CCD5","#526070":"#A0A9B4","#57C08F":"#22E0A1","#5E6875":"#A0A9B4","#6146C9":"#A57CFF","#667085":"#A0A9B4","#6E3A1F":"#F5BC9C","#6E5000":"#FFD25E","#7A5A3A":"#C8996A","#7B5FE0":"#A57CFF","#7C5CF6":"#A57CFF","#7C6A4A":"#C9B48C","#7FA6EC":"#4D9DFF","#8A1F62":"#FF5DB1","#8A4B00":"#FFC11F","#98A2B3":"#7D8793","#9A5430":"#F0A57C","#9A6B00":"#F1BB41","#9AA5B9":"#7D8793","#9B87F5":"#8566E0","#A6E0C4":"rgba(34, 224, 161, 0.4)","#A8261F":"#FF6464","#A87A00":"#F1C141","#A894EE":"#A57CFF","#B0337F":"#FF5DB1","#B08A00":"#F1CB41","#B4332B":"#E5564D","#B45309":"#FFC11F","#B5541C":"#F18141","#B6BECC":"#6B7683","#B9A8F2":"rgba(165, 124, 255, 0.5)","#BDD2F7":"rgba(77, 157, 255, 0.35)","#C2620A":"#F19541","#C3CAD6":"#4A525C","#C8EBD8":"rgba(34, 224, 161, 0.35)","#C9BDFA":"#644CB0","#C9CFDD":"#4A525C","#C9D6FD":"rgba(77, 157, 255, 0.45)","#CC4C97":"#FF5DB1","#CDD3DE":"#4A525C","#D0D7E6":"#4A525C","#D3C8F8":"rgba(165, 124, 255, 0.35)","#D5EFE2":"rgba(34, 224, 161, 0.3)","#D5F2E3":"rgba(38, 43, 50, 0.78)","#D93A33":"#FF6464","#DC2626":"#FF6464","#DCE7FB":"rgba(77, 157, 255, 0.28)","#DCFCE7":"rgba(34, 224, 161, 0.18)","#DDE1E6":"#3A414A","#E08A00":"#FFC11F","#E2468F":"#FF5DB1","#E28BBF":"rgba(255, 93, 177, 0.5)","#E3E6EB":"#343B44","#E3EAFF":"rgba(77, 157, 255, 0.18)","#E3F6F7":"rgba(65, 226, 241, 0.18)","#E4C3B0":"rgba(240, 165, 124, 0.4)","#E4DDFC":"#4A3D80","#E4E7EC":"#111418","#E4E8F3":"#343B44","#E6F2FF":"rgba(77, 157, 255, 0.16)","#E8C79A":"rgba(255, 193, 31, 0.4)","#E8ECF2":"#2E343C","#E8F0FF":"#1B1F24","#E8F1FF":"rgba(74, 128, 232, 0.18)","#E8F7EF":"rgba(34, 224, 161, 0.16)","#E9ECF1":"#353C45","#E9F7EF":"#1B1F24","#EAF0FB":"rgba(77, 157, 255, 0.14)","#EBF2FD":"rgba(77, 157, 255, 0.16)","#ECF6E9":"rgba(124, 215, 91, 0.18)","#EDF0F3":"#343B44","#EEE9FE":"rgba(165, 124, 255, 0.18)","#EEF0F3":"#2E343C","#EEF1F4":"#353C45","#EEF1F8":"#353C45","#EEF2F7":"rgba(160, 169, 180, 0.14)","#EF4444":"#FF6464","#F0A8A0":"rgba(255, 100, 100, 0.6)","#F1EEFB":"rgba(113, 84, 222, 0.18)","#F1F3F6":"#2E343C","#F3C6DF":"rgba(255, 93, 177, 0.35)","#F3EFEA":"rgba(200, 153, 106, 0.18)","#F3F0FE":"rgba(165, 124, 255, 0.16)","#F3FBF7":"rgba(34, 224, 161, 0.08)","#F4F1EA":"rgba(201, 180, 140, 0.16)","#F4F5F7":"#2E343C","#F4F6FC":"#1B1F24","#F4F6FD":"#2E343C","#F4FBF7":"rgba(34, 224, 161, 0.10)","#F59E0B":"#FFC11F","#F5C99A":"rgba(255, 193, 31, 0.4)","#F5C9C4":"rgba(255, 100, 100, 0.35)","#F5D8AE":"rgba(255, 193, 31, 0.35)","#F6DDB4":"rgba(255, 193, 31, 0.35)","#F6F3FF":"rgba(165, 124, 255, 0.08)","#F7F8FA":"#2E343C","#F7FAFE":"#2E343C","#F8C9C4":"rgba(255, 100, 100, 0.35)","#FAFBFC":"#2E343C","#FAFCFF":"#2E343C","#FBE3BF":"rgba(255, 193, 31, 0.35)","#FBEFE7":"rgba(240, 165, 124, 0.14)","#FBFAFF":"#2E343C","#FCE4F1":"rgba(255, 93, 177, 0.16)","#FCE7F3":"rgba(255, 93, 177, 0.18)","#FDECEA":"rgba(255, 100, 100, 0.16)","#FDECEC":"rgba(255, 100, 100, 0.16)","#FDEEF6":"rgba(255, 93, 177, 0.16)","#FEE2E2":"rgba(255, 100, 100, 0.18)","#FEF3C7":"rgba(255, 193, 31, 0.18)","#FEF6FA":"rgba(255, 93, 177, 0.12)","#FEFEFE":"#FFFFFF","#FFF0E6":"rgba(241, 129, 65, 0.18)","#FFF1E0":"rgba(241, 149, 65, 0.18)","#FFF3E0":"rgba(255, 193, 31, 0.16)","#FFF7D6":"rgba(255, 193, 31, 0.16)","#FFF8DC":"rgba(255, 194, 26, 0.12)","#FFF8E1":"rgba(241, 187, 65, 0.18)","#FFF8EC":"rgba(255, 193, 31, 0.1)","#FFF8EE":"rgba(255, 193, 31, 0.08)","#FFFBE0":"rgba(241, 203, 65, 0.18)","#FFFBFA":"#2E343C","#FFFCF7":"rgba(255, 193, 31, 0.06)","#FFFFFF":"#262B32","rgba(0,0,0,.12)":"#ECEFF3","rgba(12, 18, 34, 0.5)":"rgba(0, 0, 0, 0.6)","rgba(12, 18, 34, 0.58)":"rgba(0, 0, 0, 0.66)","rgba(20, 26, 46, 0.04)":"rgba(0, 0, 0, 0.2)","rgba(20, 26, 46, 0.28)":"rgba(0, 0, 0, 0.55)","rgba(24,32,44,.16)":"rgba(0, 0, 0, 0.5)","rgba(255, 255, 255, 0.45)":"rgba(27, 31, 36, 0.34)","rgba(61, 107, 245, 0.06)":"rgba(0, 0, 0, 0.25)","rgba(61, 107, 245, 0.07)":"rgba(0, 0, 0, 0.25)","rgba(61,107,245,.035)":"rgba(255,255,255,.035)"}, RG = /#[0-9A-Fa-f]{6}\b/g;
+  function rang(v) {
+    if (typeof v === 'string') return v.indexOf('#') < 0 ? v : v.replace(RG, (m) => TUN[m.toUpperCase()] || m);
+    if (Array.isArray(v)) return v.map(rang);
+    if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) { const o = {}; for (const k in v) o[k] = k === 'icon' ? v[k] : rang(v[k]); return o; }
+    return v;
+  }
+  const qisqaNom = (n) => String(n || '').split(/,\s|\s\(/)[0].trim();          // «VVG 3×2,5 mm² kabel» dagi vergul ajratuvchi emas
+  const ini = (n) => { const w = String(n || '').split(/[\s-]+/).filter(Boolean); return ((w[0] || '?')[0] + ((w[1] || '')[0] || (w[0] || '')[1] || '')).toUpperCase(); };
+  const KART = ['or', 'jm', 'b3', 'b4'];          // filial kartalarining oʻrni: birinchi, ikkinchi … filial
+
+  /* kunlik savdo rejasi: butun doʻkon yoki bitta filial uchun */
+  function reja(X, b, self) {
+    const h = H(), hamma = !b || b === '*';
+    I().son({ t: 'Kunlik savdo rejasi', s: (hamma ? (B().load().br.length > 1 ? 'Hamma filial birga' : h.nomi(h.ids()[0])) : h.nomi(b)) + '. Haftalik va oylik reja shundan hisoblanadi. 0 yozilsa, reja olib tashlanadi.', v: h.reja(b || '*'), u: 'soʻm', pul: 1, tez: [['+1 mln', 1e6], ['+5 mln', 5e6], ['+10 mln', 1e7]],
+      ok: (n) => { const r = h.rejaQoy(X, b || '*', n); self.say(r.ok ? (n ? 'Kunlik reja saqlandi: ' + A().pul(n) + ' soʻm' : 'Reja olib tashlandi') : r.err); } });
+  }
+
+  // ---------------------------------------------------------------- Bosh sahifa kartalari
+  function bosh(D, per, db, E) {
+    const h = H(), by = {}, L = [], BR = db.br, KP = E.KP, CA = E.QDB.CA;
+    D.cards.forEach((c) => { by[c.k] = c; });
+    const add = (k, o) => { if (by[k]) L.push(Object.assign({}, by[k], o)); };
+    const nm = (b) => h.joyN(b);
+    add('savdo', { x: (p, b) => Object.assign(KP.savdo(p || per, b), { br: nm(b) }) });
+    add('zaxira', { v: h.zaxira('*').ser.length ? by.zaxira && by.zaxira.v : ['asl', 'raqam'], x: (p, b) => { const z = h.zaxira(b); return { ser: z.ser, lab: z.lab, f: z.f, v0: z.val, val: z.val + ' soʻm' }; } });
+    add('past', { v: ['asl', 'raqam'], x: (p, b) => { const q = h.past(b), n = q.n; return { n: String(n), a: String(q.xarid), b: String(q.kochirish), aw: n ? Math.round(100 * q.xarid / n) + '%' : '0%', bw: n ? Math.round(100 * q.kochirish / n) + '%' : '0%', al: 'Sotib olish kerak ' + q.xarid + ', boshqa filialda bor ' + q.kochirish, val: n + ' ta tovar' }; } });
+    add('olik', { v: ['asl', 'raqam'], x: (p, b) => { const o = h.olik(b), O = o.L.filter((x) => x.olik); return { v0: o.val, val: o.val + ' soʻm', nm: o.n ? o.n + ' ta oʻlik (' + nomlar(O.map((x) => qisqaNom(x.nom))) + ')' + (o.sekin ? ' · ' + o.sekin + ' ta sekin' : '') : o.sekin ? 'Oʻlik tovar yoʻq · ' + o.sekin + ' ta sekin' : 'Sotilmay turgan tovar yoʻq' }; } });
+    if (by.hafta7) { const x0 = by.hafta7.x; add('hafta7', { x: (p, b) => Object.assign(x0(p, b), { br: nm(b) }) }); }
+    add('top', { x: (p, b) => { const T = h.top(p === 'oy' ? 'oy' : 'hafta', b, 5), rows = T.L.map((r) => { const c = CA[r.cat] || CA[0]; return { n: r.nom, v: r.val, w: r.w + '%', bg: c[1], fg: c[2], ic: c[3] }; }); return { p: p === 'oy' ? 'oy' : 'hafta', b, val: rows.length ? rows[0].n : 'Hali savdo yozilmagan', sub: T.izoh + ' · ' + nm(b), rows: rows.length ? rows : [{ n: 'Bu davrda hali savdo yozilmagan', v: '', w: '0%', bg: (CA[0] || [])[1], fg: (CA[0] || [])[2], ic: E.IC.chart }] }; } });
+    BR.slice(0, 4).forEach((br, i) => {
+      const k = KART[i], q = by[k] || by.jm;
+      if (q) L.push(Object.assign({}, q, { k, nb: br.id, t: br.name, x: (p) => { const S = KP.savdo(p || per, br.id), mx = Math.max.apply(null, BR.map((z) => h.savdo(S.p, z.id).raw)); return Object.assign(S, { w: (mx > 0 ? Math.max(0, Math.round(100 * S.raw / mx)) : 0) + '%' }); } }));
+    });
+    if (BR.length > 1) add('transfer', {});
+    add('vazifa', {});
+    return Object.assign({}, D, { br: BR.slice(0, 4).map((b) => [b.id, h.qisqa(b.id)]), cards: L });
+  }
+
+  // kartalardagi qoʻzgʻalmas yozuvlar: chap tomoni — namuna, oʻngi — haqiqiy
+  const NAMUNA = {
+    on: false, off: true, z1: '55%', z2: '45%', z1t: 'Oʻrikzor 374,6 mln', z2t: 'Jomiy 301,9 mln', zal: 'Oʻrikzor 55%, Jomiy bozori 45%', zb: true, o1: [1, 1], o2: [1, 1, 1],
+    or: { nom: 'Oʻrikzor', izoh: 'Doʻkon + ombor · 36 m²', g: '47.1', b: '50%', p: '8 ta past' }, jm: { nom: 'Jomiy bozori', izoh: 'Konteyner doʻkon · 28 m²', g: '48.1', b: '51%', p: '11 ta past' }, b3: {}, b4: {},
+    tr: { bor: true, yoq: false, a: 'Jomiy bozori', a1: '90', a2: '60', q: '30 dona', b: 'Oʻrikzor', b1: '32', b2: '62', txt: 'LED lampa E27 12W · xarid shart emas, ikkala filialda yetadi' }
+  };
+  function rl() {
+    if (!on()) return NAMUNA;
+    const h = H(), db = B().load(), z = h.zaxira('*'), o = h.olik('*'), son = A().son, J = h.joylar('kun'), t = db.br.length > 1 ? h.kochir()[0] : null;
+    const R = { on: true, off: false }, z1 = z.L[0] || { qisqa: '', val: '0', ulush: 0, sum: 0 }, qol = z.L.slice(1), s2 = qol.reduce((a, x) => a + x.sum, 0);
+    R.z1 = (z.sum ? z1.ulush : 0) + '%'; R.z2 = (z.sum ? 100 - z1.ulush : 0) + '%'; R.zb = qol.length > 0;
+    R.z1t = z1.qisqa + ' ' + z1.val; R.z2t = (qol.length === 1 ? qol[0].qisqa : 'Qolgan filiallar') + ' ' + h.pul(s2); R.zal = z.L.map((x) => x.nom + ' ' + x.ulush + '%').join(', ');
+    R.o1 = new Array(Math.min(5, o.n)).fill(1); R.o2 = new Array(Math.min(Math.max(0, 8 - R.o1.length), o.sekin)).fill(1);
+    KART.forEach((k, i) => { const x = J[i]; R[k] = x ? { nom: x.nom, izoh: x.izoh, g: (94.2 * Math.max(0, x.band) / 100).toFixed(1), b: x.band < 0 ? '—' : x.band + '%', p: x.past ? x.past + ' ta past' : 'hammasi yetarli' } : {}; });
+    R.tr = t ? { bor: true, yoq: false, a: h.nomi(t.dan), a1: son(t.danN[0]), a2: son(t.danN[1]), q: son(t.q) + ' ' + t.u, b: h.nomi(t.br), b1: son(t.brN[0]), b2: son(t.brN[1]), txt: t.nom + ' · sotib olish shart emas, boshqa filialda ortiqcha turibdi' }
+      : { bor: false, yoq: true, txt: 'Hozir koʻchirishga arziydigan tovar yoʻq. Boshqa filialdan tovar kerak boʻlsa, oʻzingiz soʻrashingiz mumkin.' };
+    return R;
+  }
+  // koʻchirish kartasidagi tugma
+  const trTxt = (X) => { const t = H().kochir()[0]; return t && X.can('kochirish', { br: t.br }).ok ? 'Koʻchirishni soʻrash' : 'Koʻchirish oynasi'; };
+  function trGo(X, self) {
+    const h = H(), t = h.kochir()[0];
+    if (!t || !X.can('kochirish', { br: t.br }).ok) { I().kochir({ X }); return; }
+    const r = A().kochir(X, { dan: t.dan, br: t.br, lines: [[t.k, t.q]] });
+    self.say(r.ok ? t.nom + ': ' + A().son(t.q) + ' ' + t.u + ' soʻraldi. ' + h.nomi(t.dan) + ' joʻnatishi kutilmoqda' : r.txt || r.err);
+  }
+
+  // ---------------------------------------------------------------- bugungi ishlar
+  function ishlar(X, tun) {
+    return H().vazifa(X).map((v) => Object.assign({}, v, {
+      href: sahifa(v.mahsulot ? 'Mahsulot' : v.page, tun),
+      och: v.oyna === 'qosh' ? (e) => { if (e && e.preventDefault) e.preventDefault(); W.QOQosh.och('katalog'); } : v.oyna === 'qoldiq' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().qoldiq({ X, br: v.br, K: v.K }); } : v.oyna === 'narx' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().narx({ X, K: v.K }); } : v.oyna === 'kochir' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().kochir({ X }); } : v.oyna === 'mijozlar' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().mijozlar({ X, f: 'kech' }); } : v.oyna === 'kommunal' ? (e) => { if (e && e.preventDefault) e.preventDefault(); W.QOKommunal.oyna.och({ X, id: v.kom }); } : v.mahsulot ? () => { B().pick(v.mahsulot, 'QO-Bosh'); } : undefined
+    }));
+  }
+
+  // ---------------------------------------------------------------- «batafsil» oynalari
+  function boshD(D0, k, E) {
+    const h = H(), X = E.QX, self = E.self, tun = E.tun, db = B().load(), BR = db.br, son = A().son, D = {};
+    const ega = X.can('sozlama', {}).ok, bir = BR.length < 2, m1 = (t, b, f) => [t, b, f];
+    const qoy = (kk, o) => { if (D0[kk] || o.icon) D[kk] = Object.assign({}, D0[kk] || {}, { tips: [], meter: '0%', mLo: '', mHi: '' }, o); };
+    const kun30 = h.davr('oy', '*').cur.s / Math.max(1, Math.min(30, h.davr('oy', '*').L.filter((x) => x.s > 0).length || 1));
+    const eng = (S) => { const L = h.davr(S.p, S.b).L; let a = -1, z = -1; L.forEach((x, i) => { if (x.s > 0 && (a < 0 || x.s > L[a].s)) a = i; if (x.s > 0 && (z < 0 || x.s < L[z].s)) z = i; }); return { L, a, z }; };
+    const kNom = (S, x) => (S.p === 'kun' ? 'soat ' + x.l + ' da' : x.k ? h.kunNomi(x.k) : x.l);
+
+    // savdo
+    const S = k.cx('savdo');
+    if (S.p) qoy('savdo', { title: 'Savdo', kicker: S.lbl + ' · ' + S.br, value: S.val + ' soʻm', sub: S.reja ? 'Reja: ' + S.tgt + ' · bajarildi ' + S.pct : 'Kunlik reja hali qoʻyilmagan', meter: S.reja ? Math.min(100, Math.round(100 * S.raw / S.reja / { kun: 1, hafta: 7, oy: 30, yil: 365 }[S.p])) + '%' : '0%', mLo: S.reja ? '0' : '', mHi: S.reja ? 'Reja' : '',
+      v: S.bor ? (S.up ? 'good' : 'warn') : 'ok', why: S.bor ? S.d + ', ' + S.ds + ' nisbatan. ' + (S.up ? 'Savdo oʻsgan.' : 'Savdo kamaygan.') : S.n ? 'Taqqoslash uchun hali oldingi davr maʼlumoti yetarli emas.' : 'Bu davrda hali savdo yozilmagan.',
+      what: 'Tanlangan davr va filialda sotilgan tovarlar summasi. Qaytarilgan tovar puli ayirilgan.',
+      tips: (ega ? [m1('Kunlik rejani yozib qoʻysangiz, karta rejaning necha foizi bajarilganini koʻrsatib turadi.', S.reja ? 'Rejani oʻzgartirish' : 'Rejani yozish', () => reja(X, S.b, self))] : [])
+        .concat(S.n ? [m1(S.checks + ' ta chek yozilgan, oʻrtachasi ' + h.ortacha(S.p, S.b).val + ' soʻm. Kassada qoʻshimcha mayda tovar taklif qilinsa, oʻrtacha chek oshadi.', 'Koʻp sotilganlarni koʻrish', () => self.setState({ det: 'top' }))] : []) });
+
+    // zaxira qiymati
+    const z = h.zaxira('*'), O = h.olik('*'), yet = kun30 > 0 ? Math.round(z.sum / kun30) : 0;
+    qoy('zaxira', { value: z.val + ' soʻm', sub: z.L.map((x) => x.nom + ' ' + x.val).join(' · '), meter: (z.L[0] || {}).ulush + '%', mLo: bir ? '' : z.L[0].qisqa + ' ulushi', mHi: '', v: !yet ? 'ok' : yet <= 45 ? 'good' : yet <= 90 ? 'ok' : 'warn',
+      why: yet ? 'Hozirgi savdo tezligida zaxira taxminan ' + yet + ' kunga yetadi.' + (yet > 90 ? ' Pulning koʻp qismi omborda turibdi.' : '') : 'Savdo yozilgach, zaxira necha kunga yetishi shu yerda chiqadi.', what: 'Ombordagi barcha tovarlarning sotuv narxidagi qiymati.',
+      tips: (O.n || O.sekin ? [m1((O.n + O.sekin) + ' ta tovar 45 kundan beri sotilmagan, ularda ' + h.pul(O.sum + O.sekinSum) + ' soʻm turibdi.', 'Roʻyxatini koʻrish', () => self.setState({ det: 'olik' }))] : [])
+        .concat(X.has('sanoq') ? [m1('Qoldiq haqiqatga mos boʻlsa, buyurtma roʻyxati ham toʻgʻri chiqadi. Haftada bir necha javonni sanab turing.', 'Sanashni boshlash', () => I().tovar({ tur: 'sanoq', X, br: joy(X) }))] : []) });
+
+    // kam qolgan tovarlar
+    const P = h.past('*'), T = P.L.filter((x) => x.st === 'tugagan'), pn = (L) => nomlar(L.map((x) => x.nom + (bir ? '' : ' (' + h.qisqa(x.br) + ')')), 3);
+    qoy('past', { title: 'Past zaxira', value: P.n + ' ta tovar', sub: 'Sotib olish kerak: ' + P.xarid + (bir ? '' : ' · boshqa filialdan olsa boʻladi: ' + P.kochirish), meter: (P.n ? Math.round(100 * P.kochirish / P.n) : 0) + '%', mLo: bir || !P.n ? '' : 'Koʻchirish bilan yopiladi', mHi: '', v: P.tugagan ? 'bad' : P.n ? 'warn' : 'good',
+      why: P.tugagan ? P.tugagan + ' ta tovar butunlay tugagan: ' + pn(T) + '.' : P.n ? 'Tez tugaydiganlari: ' + pn(P.L) + '.' : 'Hamma tovar buyurtma chegarasidan yuqori.', what: 'Erkin qoldigʻi buyurtma chegarasidan pastga tushgan tovarlar. Chegara har tovarning kunlik sotuvidan hisoblanadi, kartochkada oʻzgartirsa boʻladi.',
+      tips: (P.kochirish ? [m1(P.kochirish + ' ta tovar boshqa filialda ortiqcha turibdi. Avval shuni koʻchiring, pul sarflanmaydi.', 'Koʻchirish oynasi', () => I().kochir({ X }))] : [])
+        .concat(P.xarid && X.has('buyurtma') ? [m1(P.xarid + ' ta tovar uchun buyurtma roʻyxati tayyor, necha dona kerakligi ham hisoblangan.', 'Buyurtma roʻyxati', () => och('Xarid', tun))] : []) });
+
+    // sotilmay turgan tovarlar
+    const o1 = O.L[0];
+    qoy('olik', { value: O.val + ' soʻm', sub: O.n + ' ta tovar 90 kundan beri sotilmagan · yana ' + O.sekin + ' tasi sekin', meter: (O.n + O.sekin ? Math.round(100 * O.n / (O.n + O.sekin)) : 0) + '%', mLo: O.n + O.sekin ? 'Oʻlik tovarlar ulushi' : '', mHi: '', v: O.n ? 'bad' : O.sekin ? 'warn' : 'good',
+      why: o1 ? O.L.slice(0, 2).map((x) => x.nom + ' ' + x.kun + ' kun').join(', ') + ' turibdi. Bu pul aylanmaga qaytmayapti.' : 'Hamma tovar oxirgi 45 kunda sotilgan.', what: '90 kundan ortiq sotilmagan tovarlar va ularda turib qolgan pul. 45 kundan oshgani «sekin» deb belgilanadi.',
+      tips: O.L.slice(0, 2).map((x) => m1(x.nom + ': ' + son(x.q) + ' ' + x.u + ', ' + x.val + ' soʻm. Narxini tushirish yoki koʻrinadigan joyga qoʻyish yordam beradi.', 'Kartochkasini ochish', () => kartochka(x.k, tun, E.dan))) });
+
+    // savdo dinamikasi
+    const S7 = k.cx('hafta7');
+    if (S7.p) {
+      const g = eng(S7), a = g.L[g.a], q = g.L[g.z];
+      qoy('hafta7', { title: S7.t, kicker: S7.br, value: S7.val + ' soʻm', sub: a ? 'Eng yuqori: ' + kNom(S7, a) + ', ' + h.pul(a.s) + (q && q !== a ? ' · eng past: ' + kNom(S7, q) + ', ' + h.pul(q.s) : '') : 'Hali savdo yozilmagan', meter: a ? Math.max(0, Math.round(100 * (g.L[g.L.length - 1].s) / a.s)) + '%' : '0%', mLo: a && S7.p !== 'kun' ? 'Bugun, eng yuqori kunga nisbatan' : '', mHi: '',
+        v: S7.bor ? (S7.up ? 'good' : 'warn') : 'ok', why: S7.bor ? S7.d + ', ' + S7.ds + ' nisbatan.' : 'Bir necha kun savdo yozilgach, oʻsish yoki pasayish shu yerda chiqadi.', what: 'Har ustun bir kunlik savdo (bugungi koʻrinishda bir soatlik).',
+        tips: a && S7.p !== 'kun' && X.has('buyurtma') ? [m1('Eng koʻp savdo ' + kNom(S7, a) + ' kuni boʻlgan. Shunday kun oldidan koʻp sotiladigan tovarlarni toʻldirib qoʻying.', 'Buyurtma roʻyxati', () => och('Xarid', tun))] : [] });
+    }
+
+    // bugungi ishlar
+    const V = ishlar(X, tun);
+    qoy('vazifa', { title: 'Bugungi ishlar', kicker: h.sana(), value: V.length ? V.length + ' ta ish' : 'Hammasi joyida', sub: V.length ? V[0].title : 'Hozir kutayotgan ish yoʻq', v: V.some((x) => x.prio === 'y') ? 'warn' : 'good', why: V.length ? V[0].sub || V[0].title : 'Roʻyxat, buyurtma va qoldiqda eʼtibor talab qiladigan narsa yoʻq.',
+      what: 'Dastur roʻyxatni doʻkondagi haqiqiy holatdan oʻzi tuzadi: kassada kutayotgan roʻyxatlar, tasdiq kutayotgan buyurtmalar, yoʻldagi yuk, kam qolgan tovar. Ish bajarilsa, qator oʻzi yoʻqoladi.',
+      tips: V.slice(0, 3).map((x) => m1(x.title + (x.sub ? '. ' + x.sub : ''), x.btn, (e) => { if (x.och) x.och(e); if (!/^(kochir|qosh|qoldiq|kommunal)$/.test(x.oyna || '')) och(x.mahsulot ? 'Mahsulot' : x.page, tun); })) });
+
+    // filiallar
+    const J = h.joylar('kun'), jamiS = J.reduce((s, x) => s + Math.max(0, x.raw), 0);
+    BR.slice(0, 4).forEach((br, i) => {
+      const kk = KART[i], C = k.cx(kk), j = J[i], p1 = h.past(br.id);
+      if (!C.p) return;
+      qoy(kk, Object.assign({}, D0[kk] || D0.jm, { title: br.name, kicker: C.lbl, value: C.val + ' soʻm', sub: C.checks + ' ta chek' + (j.band >= 0 ? ' · ombor ' + j.band + '% band' : '') + ' · ' + j.past + ' ta past zaxira' + (j.kassa.length ? ' · hozir ishda: ' + nomlar(j.kassa) : ''), meter: Math.max(0, j.band) + '%', mLo: 'Ombor bandligi', mHi: '100%', v: p1.tugagan ? 'warn' : C.bor && !C.up ? 'warn' : 'good',
+        why: (jamiS > 0 && !bir ? 'Bugungi savdoning ' + Math.round(100 * Math.max(0, j.raw) / jamiS) + '% i shu yerda. ' : '') + (C.bor ? C.d + ', ' + C.ds + ' nisbatan. ' : '') + (p1.tugagan ? p1.tugagan + ' ta tovar tugagan.' : p1.n ? p1.n + ' ta tovar kam qolgan.' : 'Tovar yetarli.'),
+        what: 'Filialning savdosi, chek soni, ombor bandligi va kam qolgan tovarlari.',
+        tips: (p1.n ? [m1('Kam qolgan: ' + nomlar(p1.L.map((x) => x.nom), 3) + '.', X.has('buyurtma') ? 'Buyurtma roʻyxati' : 'Omborni ochish', () => och(X.has('buyurtma') ? 'Xarid' : 'Ombor', tun))] : []).concat(ega && !bir ? [m1('Shu filial uchun alohida kunlik reja qoʻysa boʻladi.', h.reja(br.id) ? 'Rejani oʻzgartirish' : 'Rejani yozish', () => reja(X, br.id, self))] : []) }));
+    });
+
+    // koʻchirish imkoniyati
+    if (!bir) {
+      const K = h.kochir(), t = K[0];
+      qoy('transfer', { title: 'Filiallararo imkoniyat', kicker: t ? t.nom : 'Hozirgi holat', value: t ? son(t.q) + ' ' + t.u : 'Hozircha yoʻq', sub: t ? h.nomi(t.dan) + ' ' + son(t.danN[0]) + ' → ' + son(t.danN[1]) + ' · ' + h.nomi(t.br) + ' ' + son(t.brN[0]) + ' → ' + son(t.brN[1]) : 'Bir filialda kam, boshqasida ortiqcha tovar chiqsa, shu yerda koʻrinadi', meter: t ? '100%' : '0%', mLo: t ? 'Sotib olishga ketmaydigan pul: ' + h.pul(t.sum) + ' soʻm' : '', v: 'good',
+        why: K.length > 1 ? 'Shunday tovarlar jami ' + K.length + ' ta, ' + h.pul(K.reduce((s, x) => s + x.sum, 0)) + ' soʻmlik xarid tejaladi.' : t ? 'Bir filialda ortiqcha, boshqasida kam. Sotib olmasdan ikkalasida ham yetarli boʻladi.' : 'Filiallar qoldigʻi muvozanatda.', what: 'Dastur filiallar qoldigʻini solishtirib, koʻchirish foydali boʻlgan tovarlarni topadi.',
+        tips: K.slice(0, 3).filter((x) => X.can('kochirish', { br: x.br }).ok).map((x) => m1(x.nom + ': ' + h.nomi(x.dan) + 'dan ' + h.nomi(x.br) + 'ga ' + son(x.q) + ' ' + x.u + '.', 'Koʻchirishni soʻrash', () => { const r = A().kochir(X, { dan: x.dan, br: x.br, lines: [[x.k, x.q]] }); self.setState({ det: null }); self.say(r.ok ? x.nom + ' soʻraldi, ' + h.nomi(x.dan) + ' joʻnatishi kutilmoqda' : r.txt || r.err); })) });
+    }
+
+    // koʻp sotilganlar
+    const st = k.cx('top'), sp = st.p || 'hafta', TP = h.top(sp === 'oy' ? 'oy' : 'hafta', st.b || '*', 5), t1 = TP.L[0];
+    qoy('top', { title: 'Koʻp sotilganlar', kicker: st.sub || '', value: t1 ? t1.nom : 'Hali savdo yozilmagan', sub: t1 ? t1.val + ' soʻm · ' + son(t1.q) + ' ' + t1.u + ' sotilgan' : 'Birinchi sotuvlardan keyin toʻladi', meter: t1 ? TP.ulush + '%' : '0%', mLo: t1 ? 'Shu ' + TP.L.length + ' ta tovarning savdodagi ulushi' : '', mHi: t1 ? TP.ulush + '%' : '', v: 'good', why: t1 ? 'Shu ' + TP.L.length + ' ta tovar savdoning ' + TP.ulush + '% ini berdi. Ular hech qachon tugab qolmasin.' : 'Maʼlumot yigʻilmoqda.', what: 'Tanlangan davrda eng koʻp pul keltirgan tovarlar.',
+      tips: TP.L.map((x) => { const q = h.ids().map((b) => [b, B().calc(x.p, b)]).filter((y) => y[1].free < y[1].rop); return q.length ? m1(x.nom + ' ' + q.map((y) => (bir ? '' : h.qisqa(y[0]) + 'da ') + son(y[1].free) + ' ' + x.u).join(', ') + ' qolgan, bu kam.', 'Kartochkasini ochish', () => kartochka(x.k, tun, E.dan)) : null; }).filter(Boolean).slice(0, 2) });
+
+    Object.keys(D).forEach((kk) => { const d = D[kk]; if (d.href) { const n = (d.href.match(/QO-([A-Za-z]+?)(Tun)?\.dc/) || [])[1]; if (n && !X.page('QO-' + n)) { delete d.href; delete d.hrefLbl; } } });
+    return D;
+  }
+
+  W.QOPc = { v: 1, rang: (tun, v) => (tun ? rang(v) : v), ini, qisqaNom, on, bosh, rl, trTxt, trGo, ishlar, boshD, reja, och, sahifa, kartochka, joy, nomlar, boshH, KART };
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-pc:end*/
+
+/*qo-pc-qobiq:begin v1 — kompyuter ilovasining yon menyusi va yuqori paneli (planshetda ham): doʻkon nomi, qurilmalar holati, kutayotgan roʻyxatlar soni,
+  bildirishnomalar va Excel uchun fayllar. Fayllar ulanmagan ilovada ham shu kompyuterdagi bazadan olinadi. Joylari: ulash/pc_sahifa.py qobiq()*/
+(function (W) {
+  'use strict';
+  const P = W.QOPc;
+  if (!P || P.qobiq) return;
+  const A = () => W.QOAmal, I = () => W.QOIsh, H = () => W.QOHis, B = () => W.qoDB, Q = () => W.QSync, on = P.on;
+  const joylar = (X, db) => { const c = X.ctx(db); return c.owner ? db.br.map((b) => b.id) : c.places.filter((p) => p.open).map((p) => p.br); };
+
+  // kassada kutayotgan roʻyxatlar: sota oladigan odam hammasini, boshqalar faqat oʻzinikini koʻradi
+  function navbat(X) {
+    const db = B().load(), me = X.meId(db);
+    return joylar(X, db).reduce((n, b) => n + A().kutgan(X, b).filter((r) => r.sid === me || X.can('sotuv', { br: b }).ok).length, 0);
+  }
+  const tasdiq = (X) => { const db = B().load(), J = joylar(X, db); return X.has('buyurtmaok') ? Object.keys(db.buy || {}).filter((k) => db.buy[k].st === 'kut' && J.indexOf(db.buy[k].br) >= 0).length : 0; };
+
+  function holat() {
+    let h = null; try { h = Q() && Q().open && Q().holat ? Q().holat() : null; } catch (e) { /* sinxron moduli hali tayyor emas */ }
+    const go = () => { if (Q() && Q().open) Q().open('qurilmalar'); };
+    if ((!h || !h.dokon) && B().haq && B().haq()) return { nom: '', dot: '#9AA5B9', t: W.qoHost ? 'Telefonlarni ulash' : 'Qurilma ulash', s: (W.qoHost ? 'Telefon va planshetlaringiz' : 'Telefon va kompyuteringiz') + ' ham shu doʻkonda ishlasin.', go };
+    if (!h || !h.dokon) return { nom: '', dot: '#9AA5B9', t: 'Doʻkonni ulash', s: (B().load().ev.some((x) => !x.demo) ? 'Maʼlumot faqat shu qurilmada.' : 'Hozir namuna maʼlumot.') + ' Doʻkon ochsangiz, kompyuter va telefonlaringiz bitta boʻlib ishlaydi.', go };
+    const uz = h.aloqa === 'uzildi', n = h.navbat || 0;
+    return { nom: h.dokon.nom, dot: h.qayta ? '#D93A33' : uz ? '#E08A00' : '#1F9D69', t: 'Qurilmalarim', s: h.qayta ? 'Qayta kirish kerak' : uz ? 'Aloqa yoʻq, ishlayvering' + (n ? '. Navbatda ' + n + ' ta ish' : '') : n > 3 ? 'Yuborilmoqda: ' + n + ' ta' : 'Hamma narsa saqlangan', go };
+  }
+
+  function yon(X, V) {
+    const h = holat(), U = on(), sn = U ? { royxat: navbat(X), xarid: tasdiq(X) } : null;
+    if (sn) V.items.forEach((n) => { const s = sn[n.k] || 0; n.badge = s ? String(s) : ''; n.hasBadge = s > 0; });
+    const br = B().load().br, takror = !!h.nom && br.length === 1 && br[0].name === h.nom;          // bitta joyli doʻkonning nomi ikki qatorda takrorlanmasin
+    return Object.assign(V, { sarl: takror ? '' : h.nom || '', yozuv: !h.nom || takror, canUp: V.canUp && !U, ver: 'v' + String(W.QO_VERSION || '').replace(/\.0$/, ''), hl: h });
+  }
+
+  // ---------------------------------------------------------------- Excel uchun fayllar
+  const kunv = (t) => { const d = new Date(t + 5 * 3600e3), z = (n) => String(n).padStart(2, '0'); return [z(d.getUTCDate()) + '.' + z(d.getUTCMonth() + 1) + '.' + d.getUTCFullYear(), z(d.getUTCHours()) + ':' + z(d.getUTCMinutes())]; };
+  const PAY = { naqd: 'Naqd', karta: 'Karta', nasiya: 'Nasiya', aralash: 'Aralash' };
+  const cuNom = (id) => { const m = id ? (A().mijozi && A().mijozi(id)) || (B().CU || []).find((c) => c.id === id) : null; return m ? m.name : ''; };
+  const FAYL = {
+    tovar(X) {
+      const db = B().load(), BR = joylar(X, db), tan = X.owner() || X.has('tannarx'), CA = B().CA || [];
+      const bosh = ['Artikul', 'Nomi', 'Kategoriya', 'Birligi', 'Shtrix-kod', 'Narxi'].concat(tan ? ['Tannarxi'] : [], [].concat.apply([], BR.map((b) => [B().bname(db, b) + ': qoldiq', B().bname(db, b) + ': band'])));
+      const L = B().list(db).map((p) => [p.art, p.name, (CA[p.cat] || [''])[0], p.unit, p.bc ? '\'' + p.bc : '', +p.price || 0].concat(tan ? [+p.cost || 0] : [], [].concat.apply([], BR.map((b) => { const s = p.s[b] || {}; return [+s.q || 0, +s.band || 0]; }))));
+      return { nom: 'tovarlar-va-qoldiq', tar: ['Kategoriya', 'Birligi'], L: [bosh].concat(L), t: L.length + ' ta tovar' };
+    },
+    sotuv(X) {
+      const db = B().load(), J = joylar(X, db), hamma = X.owner() || X.has('hisobot'), me = X.meId(db), chek = Date.now() - 31 * 864e5;
+      const E = db.ev.filter((e) => (e.t === 'sale' || e.t === 'ret') && e.at >= chek && J.indexOf(e.b) >= 0 && (hamma || (e.bk ? e.ks : e.sid) === me)).sort((a, b) => a.at - b.at);
+      const L = E.map((e) => { const p = db.p[e.p] || {}, i = e.t === 'ret' ? -1 : 1, d = kunv(e.at); return [d[0], d[1], B().bname(db, e.b), e.chek || '', e.bk ? 'Bekor qilindi' : e.t === 'ret' ? 'Qaytarish' : 'Sotuv', p.name || '', i * e.q, p.unit || '', +e.price || 0, i * Math.round(e.q * (+e.price || 0)), PAY[e.pay] || '', cuNom(e.cust), e.by || '']; });
+      return { nom: 'sotuvlar', tar: ['Turi', 'Birligi', 'Toʻlov'], L: [['Sana', 'Vaqt', 'Filial', 'Chek', 'Turi', 'Tovar', 'Miqdori', 'Birligi', 'Narxi', 'Summasi', 'Toʻlov', 'Mijoz', 'Kim yozgan']].concat(L), t: L.length ? kunv(E[0].at)[0] + ' dan ' + kunv(E[E.length - 1].at)[0] + ' gacha, ' + L.length + ' qator' : '' };
+    },
+    mijoz() {
+      const C = on() ? A().mijozlar('') : B().CU, L = C.map((c) => [c.name, c.typ || '', c.tel || c.phone || '', +c.debt || 0, +c.limit || 0, (A().HOLAT[c.st] || [''])[0]]);          // status nomi hamma joyda bir xil: umumiy/qo-amal.js HOLAT
+      return { nom: 'mijozlar', tar: ['Turi', 'Toʻlov intizomi'], L: [['Ismi', 'Turi', 'Telefon', 'Qarzi', 'Qarz chegarasi', 'Toʻlov intizomi']].concat(L), t: L.length + ' ta mijoz' };
+    },
+    kam(X) {
+      const db = B().load(), J = joylar(X, db), L = []; H().kamlar().forEach((x) => { if (J.indexOf(x.br) >= 0) { const p = db.p[x.k] || {}; L.push([p.art, p.name, p.unit, B().bname(db, x.br), +((p.s[x.br] || {}).q) || 0, (B().SUP[p.sup] || [''])[0]]); } });
+      return { nom: 'kam-qolgan-tovarlar', tar: ['Birligi'], L: [['Artikul', 'Nomi', 'Birligi', 'Filial', 'Qoldiq', 'Taʼminotchi']].concat(L), t: L.length + ' qator' };
+    }
+  };
+  // f = {nom, L: qatorlar, t: xabar}; ayt(matn) — sahifadagi xabar
+  function yoz(f, ayt) {
+    if (f.L.length < 2) { ayt('Bu faylga yoziladigan maʼlumot hali yoʻq'); return; }
+    const d = kunv(Date.now())[0].split('.').reverse().join('-'), nom = f.nom + '-' + d + '.csv', m = I().csv(f.L, f.tar);
+    if (W.QOApp && W.QOApp.saqla) { W.QOApp.saqla(nom, m); return; }          // planshet: joyini Android soʻraydi
+    I().fayl(nom, m); ayt('Saqlandi: ' + f.t + '. Excel da ochiladi');
+  }
+  function saqla(self, X, tur) { self.setState({ menu: null }); yoz(FAYL[tur](X), (t) => self.flash(t)); }
+
+  // ---------------------------------------------------------------- yuqori panel
+  const IC = { cart: 'M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.59-1.35 2.45c-.16.28-.25.61-.25.96 0 1.1.9 2 2 2h12v-2H7.42c-.14 0-.25-.11-.25-.25l.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.58-6.49A1.003 1.003 0 0 0 20 4H5.21l-.94-2H1zm16 16c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2z', clipboard: 'M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm-2 14l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z', swap: 'M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z', warn: 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z', hourglass: 'M6 2v6h.01L6 8.01 10 12l-4 4 .01.01H6V22h12v-5.99h-.01L18 16l-4-4 4-3.99-.01-.01H18V2H6z', wallet: 'M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z' };
+  const RNG = { p: ['#FDEEF6', '#B0337F'], v: ['#EEE9FE', '#7C5CF6'], b: ['#EBF2FD', '#2A5DBF'], a: ['#FFF3E0', '#B45309'], r: ['#FDECEA', '#D93A33'], g: ['#E8F7EF', '#167F55'] }, OQK = 'qo-qongiroq-v1';
+  const oqilgan = () => { try { return W.localStorage.getItem(OQK) || ''; } catch (e) { return ''; } };
+  function panel(self, V, X, tun) {
+    const F = (v) => P.rang(tun, v), U = on(), ruxsat = X.owner() || X.has('eksport');
+    const E = !ruxsat ? [] : [['tovar', 'Tovarlar va qoldiq'], ['sotuv', 'Sotuvlar, oxirgi 30 kun'], ['mijoz', 'Mijozlar va qarzlar'], ['kam', 'Kam qolgan tovarlar']].filter((x) => x[0] !== 'mijoz' || X.owner() || X.has('mijoz')).map((x) => ({ t: x[1], go: () => saqla(self, X, x[0]) }));
+    const n = U ? navbat(X) : 2;
+    Object.assign(V, { expL: E, rn: String(n), rnBor: n > 0, rnA: n ? 'Roʻyxatlar, ' + n + ' tasi kassada kutmoqda' : 'Roʻyxatlar', nasBor: V.canCust, nasT: '2 mijozning nasiya muddati oʻtdi · 4 890 000 soʻm' });
+    if (!U) return V;
+    const T = P.ishlar(X, tun), iz = X.meId(B().load()) + '|' + T.map((t) => t.id + ':' + t.title).join('|');
+    V.nasBor = false;
+    V.notes = T.slice(0, 6).map((t) => { const r = F(RNG[t.c] || RNG.b); return { href: t.href, open: (e) => { self.setState({ menu: null }); if (t.och) t.och(e); }, icon: IC[t.icon] || IC.warn, bg: r[0], fg: r[1], title: t.title, text: '· ' + t.sub }; }).concat(V.notes.filter((x) => !/^QO-Xarid/.test(x.href)).slice(0, 3));
+    if (!V.notes.length) V.notes = [{ href: 'QO-Bosh' + (tun ? 'Tun' : '') + '.dc.html', open: () => self.setState({ menu: null }), icon: IC.clipboard, bg: F(RNG.g)[0], fg: F(RNG.g)[1], title: 'Hammasi joyida', text: '· hozir eʼtibor talab qiladigan ish yoʻq' }];
+    V.unread = T.some((t) => t.prio !== 'p') && oqilgan() !== iz;
+    const eski = V.markRead; V.markRead = () => { try { W.localStorage.setItem(OQK, iz); } catch (e) { /* xotira yopiq */ } eski(); };
+    return V;
+  }
+
+  P.qobiq = { yon, panel, navbat, holat, FAYL, yoz };
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-pc-qobiq:end*/
+
+/*qo-pc-hisobot:begin v1 — kompyuter sahifalari (planshetda ham): Hisobot va Ombor ulangan doʻkonda haqiqiy maʼlumot bilan.
+  QOPc.his: kart(D, per, E) — kartalar · izoh(D, k, E) — «batafsil» oynalari · hs(self, E) — qoʻzgʻalmas joylar · eksport, promo.
+  QOPc.omb: vals(self, V, E) — Ombor sahifasidagi amallar · izoh(D, S, n, E). Ulanmagan ilovada sahifaning oʻz namunasi turadi. Joylari: ulash/pc_sahifa.py hisobot(), ombor()*/
+(function (W) {
+  'use strict';
+  const P = W.QOPc;
+  if (!P || P.his) return;
+  const A = () => W.QOAmal, I = () => W.QOIsh, H = () => W.QOHis, B = () => W.qoDB, on = P.on, son = (n) => A().son(n);
+  const RB = ['#16A34A', '#3D6BF5', '#7C5CF6', '#F59E0B'];          // filial chiziqlari
+  const PL = { kun: 'Bugun soatlar boʻyicha', hafta: 'Oxirgi 7 kun', oy: 'Oxirgi 30 kun', yil: 'Oxirgi 12 oy' }, PQ = { kun: 'Bugun', hafta: 'Oxirgi 7 kun', oy: 'Oxirgi 30 kun', yil: 'Oxirgi 12 oy' };
+  const f0 = (x) => String(Math.round(x * 10) / 10).replace('.', ',');
+
+  // ---------------------------------------------------------------- savdo grafigi: viewBox 760×240, x 8…752, y 16…224
+  const QADAM = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+  function shkala(m) { if (!(m > 0)) return 0; const q = m / 4, d = Math.pow(10, Math.floor(Math.log10(q))); return (QADAM.find((x) => x * d >= q - 1e-9) || 10) * d; }
+  const egri = (T) => T.map((q, i) => { if (!i) return 'M' + q[0].toFixed(1) + ' ' + q[1].toFixed(1); const a = T[i - 1], m = ((a[0] + q[0]) / 2).toFixed(1); return 'C' + m + ' ' + a[1].toFixed(1) + ' ' + m + ' ' + q[1].toFixed(1) + ' ' + q[0].toFixed(1) + ' ' + q[1].toFixed(1); }).join(' ');
+  function grafik(p) {
+    const h = H(), J = h.ids(), L = h.davr(p, '*').L, n = L.length, S = L.map((x) => Math.max(0, x.s)), mx = Math.max.apply(null, S.concat([0])), k = shkala(mx * 1.1), tp = k * 4;   // 1.1: eng yuqori nuqtaning yozuvi sarlavhaga chiqib ketmasin
+
+    const X = (i) => (n > 1 ? 8 + 744 * i / (n - 1) : 380), Y = (v) => (tp ? 224 - 208 * v / tp : 224), nuq = (Z) => egri(Z.map((v, i) => [X(i), Y(v)]));
+    const tot = nuq(S), qad = p === 'oy' ? 5 : p === 'kun' && n > 14 ? 2 : 1, c = S.indexOf(mx), r = { tot, area: n > 1 ? tot + ' L' + X(n - 1).toFixed(1) + ' 224 L' + X(0).toFixed(1) + ' 224 Z' : '', l1: '', l2: '', l3: '', l4: '' };
+    (J.length > 1 ? J.slice(0, 4) : ['*']).forEach((b, i) => { r['l' + (i + 1)] = nuq(h.davr(p, b).L.map((x) => Math.max(0, x.s))); });
+    r.xl = L.map((x, i) => ({ t: p === 'kun' ? ('0' + x.l).slice(-2) + ':00' : x.l, l: (100 * X(i) / 760).toFixed(2) + '%', i })).filter((x) => x.i === n - 1 || (x.i % qad === 0 && n - 1 - x.i >= (qad > 1 ? qad - 1 : 1)));
+    r.yl = [4, 3, 2, 1, 0].map((i) => ({ t: tp ? (i ? h.pul(k * i) : '0') : '', b: (100 * (16 + 52 * i) / 240).toFixed(2) + '%' }));
+    r.pkB = mx > 0; r.pkx = (100 * X(Math.max(0, c)) / 760).toFixed(2) + '%'; r.pky = (100 * Y(mx) / 240).toFixed(2) + '%'; r.pkt = mx > 0 ? (p === 'kun' ? ('0' + L[c].l).slice(-2) + ':00' : L[c].l) + ' · ' + h.pul(mx) : ''; const ulush = X(Math.max(0, c)) / 760; r.pkr = ulush < 0.15 ? 'translateX(0)' : ulush > 0.84 ? 'translateX(-100%)' : 'translateX(-50%)';
+    return r;
+  }
+
+  // ---------------------------------------------------------------- pufakchalar: 300×190 maydonga ustma-ust tushmaydigan qilib joylash
+  let PUF = ['', null];
+  function pufak(U) {
+    const kalit = U.join(','); if (PUF[0] === kalit) return PUF[1];
+    const T = U.map((u, i) => ({ i, r: Math.sqrt(Math.max(0.6, u)) })).sort((a, b) => b.r - a.r), jm = T.reduce((a, x) => a + x.r * x.r, 0) * Math.PI;
+    let s = Math.min(Math.sqrt(0.6 * 300 * 190 / jm), 90 / T[0].r), J = null;
+    for (let u = 0; u < 24 && !J; u++, s *= 0.94) {
+      const Q = []; let ok = true;
+      for (const t of T) {
+        const r = t.r * s; let e = null, en = 1e9;
+        for (let x = r + 2; x <= 298 - r; x += 4) for (let y = r + 2; y <= 188 - r; y += 4) { const n = (x - 150) * (x - 150) * 0.45 + (y - 95) * (y - 95); if (n < en && Q.every((q) => (q.x - x) * (q.x - x) + (q.y - y) * (q.y - y) >= (q.r + r + 3) * (q.r + r + 3))) { en = n; e = { i: t.i, x, y, r }; } }
+        if (!e) { ok = false; break; }
+        Q.push(e);
+      }
+      if (ok) J = Q;
+    }
+    const R = []; (J || []).forEach((q) => { R[q.i] = { l: (100 * (q.x - q.r) / 300).toFixed(2) + '%', t: (100 * (q.y - q.r) / 190).toFixed(2) + '%', w: (200 * q.r / 300).toFixed(2) + '%', r: q.r }; });
+    PUF = [kalit, R]; return R;
+  }
+  function katlar() {
+    const K = H().kat('hafta', '*'), CA = B().CA || [], rg = (c) => (CA[c] || ['', '', '#667085'])[2];
+    const B6 = K.L.slice(0, K.L.length > 7 ? 6 : 7), qol = K.L.slice(B6.length), qs = qol.reduce((a, x) => a + x.sum, 0), foiz = (x) => (K.jami ? 100 * x / K.jami : 0), yoz = (x) => (x >= 0.5 || !x ? Math.round(x) : '<1') + '%';
+    const L = B6.map((x) => ({ nom: x.nom, u: foiz(x.sum), c: rg(x.c), bosh: 0 })).concat(qol.length ? [{ nom: 'Boshqa ' + qol.length + ' ta', u: foiz(qs), c: '#C9CFDD', bosh: 1 }] : []), Q = L.length ? pufak(L.map((x) => Math.round(x.u * 10) / 10)) : [];
+    return { K, L: L.map((x, i) => Object.assign(x, { v: yoz(x.u), q: Q[i] })) };
+  }
+
+  // ---------------------------------------------------------------- Hisobot kartalari
+  function kart(D, per, E) {
+    if (!on()) { D.cards.forEach((c) => { if (c.k === 'prof') { const x = c.x; c.x = (p, b) => Object.assign({ rg: '32.1' }, x(p, b)); } }); return D; }
+    const h = H(), db = B().load(), by = {}; D.cards.forEach((c) => { by[c.k] = c; });
+    const oz = (k, f) => { const c = by[k]; if (!c) return; const x0 = c.x; c.x = (p, b) => Object.assign(x0 ? x0(p, b) : {}, f(p || per, b || '*')); };
+    oz('sales', (p, b) => ({ br: h.joyN(b) }));
+    oz('prof', (p, b) => { const m = parseInt(h.foyda(p, b).marg, 10) || 0; return { rg: (163.36 * Math.max(0, Math.min(100, m)) / 100).toFixed(1) }; });
+    by.nasiya.v = ['asl', 'raqam', 'ustun']; by.nasiya.x = () => { const N = h.nasiya(); return { val: N.val + ' soʻm', ser: N.bol.map((x) => x / 1e6), lab: ['muddatida', '1–14 kun', '15+ kun'], hi: 2, f: (v) => f0(v) }; };
+    by.din.x = (p) => { const q = p || per; return Object.assign(h.savdo(q, '*'), { pl: PL[q], aria: 'Savdo grafigi: ' + PL[q] + ', jami ' + h.savdo(q, '*').val + ' soʻm', ch: grafik(q) }); };
+    by.kat.x = () => { const L = katlar().L; return { ser: L.map((x) => Math.round(x.u)), lab: L.map((x) => (x.bosh ? 'Boshqa' : x.nom.split(' ')[0].slice(0, 7))), hi: 0, f: (v) => v + '%' }; };
+    return Object.assign({}, D, { br: db.br.slice(0, 4).map((b) => [b.id, h.qisqa(b.id)]) });
+  }
+
+  // ---------------------------------------------------------------- qoʻzgʻalmas joylar
+  const NAM = { mb: [55, 62, 70, 74, 86, 30, 64].map((x, i) => ({ h: x + '%', c: i === 6 ? '#3D6BF5' : '#E3EAFF' })), n0: '12 040 000', na: '41%', nb: '59%', nal: 'Muddati oʻtgan 41%, muddatida 59%', nk: '4,89 mln', kj: '228,8 mln', ki: '7 kunlik savdo · ikkala filial', kn: '17 kategoriya', pI: '7 kun · ikkala filial', oj: 'Oʻlik: 2 SKU · 5,7 mln soʻm', os: 'Sekin: 3 SKU · 6,2 mln soʻm', bosh: 'Asosiy raqamlar — rasm tilida · Dushanba, 14-dekabr · kartani bosing — batafsil' };
+  function hs(self, E) {
+    const F = (v) => P.rang(E.tun, v);
+    if (!on()) return { npc: true, pcon: false, hs: F(Object.assign({ promoB: true, promoT: 'Chegirma taklif qilish', kq: [], tl: [], tb: [], ol: [], om: [], lg: [], ab: [] }, NAM)) };
+    const h = H(), X = E.QX, db = B().load(), per = (self.state || {}).per || 'hafta', R = { bosh: h.sana() + ' · ' + h.joyN('*') + ' · kartani bosing, batafsil ochiladi' };
+    // cheklar: oxirgi boʻlaklar
+    const co = E.KS.get('hisobot').c.checks || {}, C = h.davr(co.p || per, co.b || '*').L.slice(-7).map((x) => x.n), cm = Math.max.apply(null, C.concat([1])); R.mb = C.map((x, i) => ({ h: Math.max(6, Math.round(100 * x / cm)) + '%', c: i === C.length - 1 ? '#3D6BF5' : '#E3EAFF' }));
+    // ochiq nasiya
+    const N = h.nasiya(), nk = N.sum ? Math.round(100 * N.kechSum / N.sum) : 0; Object.assign(R, { n0: A().pul(N.sum), na: nk + '%', nb: (N.sum ? 100 - nk : 0) + '%', nal: N.sum ? 'Muddati oʻtgan ' + nk + '%, muddatida ' + (100 - nk) + '%' : 'Ochiq nasiya yoʻq', nk: N.kechVal });
+    // grafik izohi: filiallar (kartada tanlangan davr boʻyicha)
+    const dp = (E.KS.get('hisobot').c.din || {}).p || per, dj = h.savdo(dp, '*').raw; R.lg = (db.br.length > 1 ? db.br.slice(0, 4) : []).map((b, i) => { const v = h.savdo(dp, b.id); return { c: RB[i], nom: b.name, v: v.val, u: '(' + (dj > 0 ? Math.round(100 * Math.max(0, v.raw) / dj) : 0) + '%)' }; });
+    // kategoriyalar
+    const K = katlar(); Object.assign(R, { kj: h.pul(K.K.jami), ki: '7 kunlik savdo · ' + h.joyN('*'), kn: K.K.L.length + ' kategoriya', kBor: K.L.length > 0, kYoq: !K.L.length, kal: 'Kategoriyalar ulushi: ' + K.L.map((x) => x.nom + ' ' + x.v).join(', '), kq: K.L.map((x) => ({ l: x.q ? x.q.l : '0', t: x.q ? x.q.t : '0', w: x.q ? x.q.w : '0', v: x.v, s: x.q && x.q.r >= 40 ? '20px' : x.q && x.q.r >= 24 ? '14px' : '11px', bg: x.bosh ? '#F4F6FC' : x.c, fg: x.bosh ? '#667085' : '#FFFFFF', bd: x.bosh ? '1.5px dashed #C9CFDD' : 'none', nom: x.nom, c: x.bosh ? 'transparent' : x.c, nb: x.q && x.q.r >= 40 && x.bosh ? x.nom.toLowerCase() : '' })) });
+    // ABC
+    const a = h.abc('*'); Object.assign(R, { abB: a.jami > 0, abY: !a.jami, abI: 'A har kuni nazorat qilinadi, B haftada, C oyda bir marta · ' + a.izoh, ab: [['A', a.A, '80%', '#16A34A'], ['B', a.B, '15%', '#3D6BF5'], ['C', a.C, '5%', '#F59E0B']].map((x) => ({ h: x[0], n: String(x[1]), s: x[2] + ' savdo', c: x[3], fg: '#FFFFFF' })), abw: [['80%', '#16A34A'], ['15%', '#3D6BF5'], ['5%', '#F59E0B']].map((x) => ({ w: x[0], c: x[1] })) });
+    // ombor bandligi
+    const Z = h.zaxira('*').L; R.om = h.joylar('kun').slice(0, 4).map((j, i) => ({ nom: j.nom, b: j.band < 0 ? '—' : j.band + '%', g: (144.5 * Math.max(0, Math.min(100, j.band)) / 100).toFixed(1), cap: j.band > 0 ? 'round' : 'butt', s: h.pul((Z[i] || {}).sum || 0) + ' soʻmlik tovar' }));
+    // toʻlov turlari
+    const TC = { naqd: '#16A34A', karta: '#3D6BF5', nasiya: '#E2468F', aralash: '#F59E0B' }, T = h.tolov('oy', '*'); Object.assign(R, { tB: T.L.length > 0, tY: !T.L.length, tl: T.L.map((x) => ({ w: x.ulush + '%', t: x.ulush >= 9 ? x.ulush + '%' : '', c: TC[x.k] || '#667085', fg: '#FFFFFF', nom: x.nom + ' ' + x.ulush + '%' })), tal: T.L.map((x) => x.nom + ' ' + x.ulush + '%').join(', ') });
+    // koʻp sotilganlar
+    const TP = h.top('hafta', '*', 5), CA = B().CA || []; Object.assign(R, { pB: TP.L.length > 0, pY: !TP.L.length, pI: TP.izoh + ' · ' + h.joyN('*'), pj: TP.jamiVal, pu: TP.ulush + '%', pn: TP.L.length, pal: 'Eng koʻp sotilganlar: ' + TP.L.map((x) => x.nom + ' ' + x.val + ' soʻm').join(', '), tb: TP.L.map((x, i) => { const c = CA[x.cat] || ['', '', '#667085', ''], y = Math.max(8, Math.round(1.3 * x.w)); return { v: x.val, h: y + 'px', ik: y >= 38, ic: c[3], c: c[2], fg: '#FFFFFF', w: x.ulush + '%', o: i ? String(i + 1) : '1-oʻrin', o1: !i, o2: i > 0, nom: P.qisqaNom(x.nom), s: String(x.ulush).replace('.', ',') + '% savdo', go: () => P.kartochka(x.k, E.tun, 'QO-Hisobot'), al: x.nom + ' kartochkasi' }; }) });
+    // sotilmay turganlar
+    const O = h.olik('*'), mx = Math.max(120, (O.L[0] || {}).kun || 0); Object.assign(R, { oB: O.L.length > 0, oY: !O.L.length, o90: (100 * 90 / mx).toFixed(1) + '%', omx: String(mx), oal: 'Sotilmay turgan tovarlar: ' + O.L.slice(0, 5).map((x) => x.nom + ' ' + x.kun + ' kun').join(', '), ol: O.L.slice(0, 5).map((x) => ({ nom: P.qisqaNom(x.nom), s: x.olik ? 'oʻlik zaxira' : (90 - x.kun) + ' kundan keyin oʻlik', c: x.olik ? '#EF4444' : '#F59E0B', w: (100 * x.kun / mx).toFixed(1) + '%', kun: x.kun + ' kun', v: x.val, go: () => P.kartochka(x.k, E.tun, 'QO-Hisobot'), al: x.nom + ' kartochkasi' })), oj: 'Oʻlik: ' + O.n + ' ta · ' + O.val + ' soʻm', os: 'Sekin: ' + O.sekin + ' ta · ' + O.sekinVal + ' soʻm', promoB: O.L.length > 0, promoT: 'Narxini tushirish' });
+    return { npc: false, pcon: true, hs: F(R) };
+  }
+  function promo(self, E) { const O = H().olik('*').L[0]; if (O) P.kartochka(O.k, E.tun, 'QO-Hisobot'); else self.say('Sotilmay turgan tovar yoʻq'); }
+
+  // Excel uchun: tanlangan davr boʻlaklari, soʻng toʻlov turlari, kategoriyalar va koʻp sotilgan tovarlar
+  function eksport(self, E) {
+    const h = H(), X = E.QX, db = B().load(), per = (self.state || {}).per || 'hafta', BR = db.br.length > 1 ? db.br.filter((b) => X.owner() || X.has('hisobot', b.id)) : [], tan = X.owner() || X.has('tannarx'), D = h.davr(per, '*'), J = BR.map((b) => h.davr(per, b.id).L), b1 = { kun: 'Soat', hafta: 'Kun', oy: 'Kun', yil: 'Oy' }[per];
+    const L = [[b1, 'Savdo', 'Cheklar'].concat(tan ? ['Yalpi foyda'] : [], BR.map((b) => b.name + ': savdo'))];
+    D.L.forEach((x, i) => L.push([per === 'kun' ? ('0' + x.l).slice(-2) + ':00' : x.k ? h.kunNomi(x.k) : x.l, x.s, x.n].concat(tan ? [Math.round(x.f)] : [], J.map((z) => (z[i] || {}).s || 0))));
+    L.push(['Jami', D.cur.s, D.cur.n].concat(tan ? [Math.round(D.cur.f)] : [], J.map((z) => z.reduce((a, x) => a + x.s, 0))));
+    L.push([], ['Toʻlov turi', 'Summa']); h.tolov(per, '*').L.forEach((x) => L.push([x.nom, x.sum]));
+    L.push([], ['Kategoriya', 'Summa', 'Ulushi, %']); h.kat(per, '*').L.forEach((x) => L.push([x.nom, x.sum, x.ulush]));
+    const T = h.top(per, '*', 50); L.push([], ['Koʻp sotilgan tovar (' + T.izoh + ')', 'Miqdori', 'Birligi', 'Summa']); T.L.forEach((x) => L.push([x.nom, x.q, x.u, x.sum]));
+    P.qobiq.yoz({ nom: 'hisobot-' + per, L, t: PQ[per].toLowerCase() + ' hisoboti' }, (t) => self.say(t));
+  }
+
+  const kirsa = (X, n, L) => (X.page('QO-' + n) ? L : []);          // sahifa bu odamga yopiq boʻlsa, unga olib boradigan maslahat ham chiqmaydi
+  // ochiq nasiya (telefondagi Bosh va Hisobot sahifalari ham shundan oladi)
+  function nasiyaD(X, tun) {
+    const h = H(), pul = A().pul, tip = (t, btn, msg) => ({ t, btn, msg }), N = h.nasiya(), nk = N.sum ? Math.round(100 * N.kechSum / N.sum) : 0;
+    return { kicker: 'Hozirgi holat', value: pul(N.sum) + ' soʻm', sub: N.n ? N.n + ' ta mijozda' + (N.kech ? ' · shundan ' + pul(N.kechSum) + ' soʻm muddati oʻtgan (' + nk + '%)' : ' · muddati oʻtgani yoʻq') : 'Hech kim qarz emas', meter: nk + '%', mLo: N.sum ? 'Muddati oʻtgan ulush' : '', mHi: N.sum ? '100%' : '', v: nk > 20 ? 'bad' : nk > 0 ? 'warn' : 'good', why: N.kech ? N.kech + ' ta mijoz 30 kundan beri toʻlamagan: ' + P.nomlar(N.L.filter((x) => x.kech).map((x) => x.nom), 3) + '.' : 'Hamma qarz muddatida.', what: 'Mijozlar hali toʻlamagan nasiya savdolari. Toʻlash muddati 30 kun, qizil qismi muddati oʻtgani.',
+      tips: N.L.filter((x) => x.kech).slice(0, 2).map((x) => tip(x.nom + ': ' + pul(x.ks || x.sum) + ' soʻm, ' + Math.max(1, x.kun - 30) + ' kun oʻtib ketgan. ' + (x.tel ? x.tel : 'Telefoni yozilmagan') + '.', 'Kartasini ochish', () => I().mijoz({ X, id: x.id }))).concat(N.n ? kirsa(X, 'Mijozlar', [tip('Har bir mijozning qarzi, toʻlovlari va muddati Mijozlar sahifasida.', 'Mijozlarni ochish', () => P.och('Mijozlar', tun))]) : []) };
+  }
+
+  // ---------------------------------------------------------------- Hisobotdagi «batafsil» oynalari
+  function izoh(D, key, E) {
+    if (!on() || !key) return;
+    const h = H(), self = E.self, X = E.QX, tun = E.tun, db = B().load(), o = E.KS.get('hisobot').c[key] || {}, per = o.p || E.per, b = o.b || '*', bir = db.br.length < 2, pul = A().pul, tan = X.owner() || X.has('tannarx');
+    const cx = (k) => (k === 'savdo' ? Object.assign(h.savdo(per, b), { br: h.joyN(b) }) : k === 'hafta7' ? Object.assign(h.savdo(per, '*'), { br: h.joyN('*'), t: 'Savdo dinamikasi' }) : k === 'top' ? { p: 'hafta', b: '*', sub: '7 kun · ' + h.joyN('*') } : {});
+    const Z = P.boshD({ savdo: {}, hafta7: {}, top: {}, olik: {} }, { cx }, { QX: X, self, tun, dan: 'QO-Hisobot' }), qoy = (k, z) => { D[k] = Object.assign({}, z, { tips: (z.tips || []).map((t) => (Array.isArray(t) ? { t: t[0], btn: t[1], msg: t[2] } : t)) }); }, tip = (t, btn, msg) => ({ t, btn, msg });
+    if (Z.savdo) { const J = bir || b !== '*' ? [] : db.br.map((x) => { const v = h.savdo(per, x.id); return x.name + ' ' + v.val; }); qoy('sales', Object.assign({}, Z.savdo, { sub: J.length ? J.join(' · ') : Z.savdo.sub, kicker: PQ[per] + ' · ' + h.joyN(b) })); }
+    if (Z.hafta7) qoy('din', Object.assign({}, Z.hafta7, { what: bir ? 'Yashil chiziq savdoni, qora yorliq eng yuqori nuqtani koʻrsatadi.' : 'Yashil maydon umumiy savdoni, chiziqlar har bir filialni koʻrsatadi. Qora yorliq eng yuqori nuqta.' }));
+    if (Z.top) qoy('top', Z.top); if (Z.olik) qoy('olik', Z.olik);
+    const f = h.foyda(per, b), m = parseInt(f.marg, 10), yq = db.ids ? B().list(db).filter((p) => !(+p.cost > 0)).length : 0;
+    qoy('prof', { kicker: PQ[per] + ' · ' + h.joyN(b), value: f.val + ' soʻm', sub: m > 0 ? 'Marja ' + m + '%: har 100 000 soʻm savdodan ' + pul(m * 1000) + ' soʻm foyda' : 'Tannarx yozilgach hisoblanadi', meter: (m > 0 ? Math.min(100, m) : 0) + '%', mLo: '0%', mHi: '100%', v: !(m > 0) ? 'ok' : m >= 18 ? 'good' : m >= 10 ? 'ok' : 'warn',
+      why: (f.tolik < 0.995 ? 'Savdoning ' + Math.round(100 * (1 - f.tolik)) + '% ida tannarx yozilmagan, shuning uchun foyda toʻliq emas. ' : '') + (f.bor ? f.d + ', ' + f.ds + ' nisbatan.' : ''), what: 'Sotuv narxi bilan kelish narxi orasidagi farq. Ijara, ish haqi va soliq bundan ayirilmagan.',
+      tips: (yq && tan ? kirsa(X, 'Aqlli', [tip(yq + ' ta tovarda tannarx yozilmagan. Yozsangiz, foyda aniq chiqadi.', 'Oʻsha tovarlarni koʻrish', () => { P.och('Aqlli', tun); })]) : []).concat([tip('Koʻp sotiladigan tovarlarda taʼminotchi bilan narxni kelishish foydaga eng tez taʼsir qiladi.', 'Koʻp sotilganlarni koʻrish', () => self.setState({ det: 'top' }))]) });
+    const c = h.chek(per, b);
+    qoy('checks', { kicker: PQ[per] + ' · ' + h.joyN(b), value: c.val.replace(' ta', ' ta chek'), sub: 'Oʻrtacha chek ' + c.avg + ' soʻm', meter: '0%', mLo: '', mHi: '', v: c.bor ? (c.up ? 'good' : 'warn') : 'ok', why: c.bor ? c.d + ', ' + c.ds + ' nisbatan.' : 'Taqqoslash uchun hali maʼlumot yetarli emas.', what: 'Nechta sotuv boʻlgani va bitta xaridor oʻrtacha qancha pul qoldirgani.', tips: kirsa(X, 'Sotuv', [tip('Kassada kichik qoʻshimchalarni taklif qiling: samorez, dyubel, izolenta. Oʻrtacha chek shundan oshadi.', 'Sotuvni ochish', () => P.och('Sotuv', tun))]) });
+    qoy('nasiya', nasiyaD(X, tun));
+    const K = katlar(), k1 = K.L[0], t6 = K.L.filter((x) => !x.bosh).reduce((a, x) => a + x.u, 0);
+    qoy('kat', { kicker: '7 kun · ' + h.joyN('*'), value: K.K.L.length + ' kategoriya', sub: k1 ? 'Eng kattasi: ' + k1.nom + ' (' + k1.v + ')' : 'Hali savdo yozilmagan', meter: Math.round(t6) + '%', mLo: k1 ? 'Eng katta ' + K.L.filter((x) => !x.bosh).length + ' tasining ulushi' : '', mHi: '', v: k1 && k1.u > 50 ? 'warn' : 'good', why: !k1 ? 'Maʼlumot yigʻilmoqda.' : k1.u > 50 ? 'Savdoning yarmidan koʻpi bitta kategoriyaga bogʻlanib qolgan.' : 'Savdo bir kategoriyaga bogʻlanib qolmagan, bu xavfni kamaytiradi.', what: 'Har bir doira bitta kategoriyaning haftalik savdodagi ulushi.', tips: [tip('Har kategoriyada qancha tovar va pul turganini solishtiring: sotilishi kam, zaxirasi koʻp joyda pul turib qolgan.', 'Kategoriyalarni koʻrish', () => P.kat(X))] });
+    const a = h.abc(b), T = h.tovarlar('oy', b).m, tk = Object.keys(T).filter((k) => T[k].s > 0 && db.p[k]).sort((x, y) => T[y].s - T[x].s).slice(0, a.A), kam = tk.filter((k) => h.kamlar().some((r) => r.k === k && (b === '*' || r.br === b)));
+    qoy('abc', { kicker: a.izoh + ' · ' + h.joyN(b), value: a.A + ' · ' + a.B + ' · ' + a.C + ' ta tovar', sub: 'A savdoning 80% ini, B 15% ini, C 5% ini beradi', meter: '80%', mLo: 'A guruh ulushi', mHi: '100%', v: kam.length ? 'warn' : 'good', why: !a.jami ? 'Savdo yozilgach hisoblanadi.' : kam.length ? 'A guruhdan ' + kam.length + ' tasi kam qolgan: ' + P.nomlar(kam.map((k) => db.p[k].name), 3) + '.' : 'A guruhdagi hamma tovar yetarli.', what: 'Tovarlar savdodagi hissasiga qarab uch guruhga boʻlinadi: A eng muhim, C eng kam muhim.', tips: kam.length && X.has('buyurtma') ? [tip('A guruhdagi tovar tugab qolsa, eng koʻp pul yoʻqotiladi. Avval shularni oling.', 'Buyurtma roʻyxati', () => P.och('Xarid', tun))] : [] });
+    const J2 = h.joylar('kun').filter((j) => b === '*' || j.id === b), ZX = h.zaxira('*').L, bm = Math.max.apply(null, J2.map((j) => j.band).concat([0]));
+    qoy('ombor', { kicker: 'Hozirgi holat', value: J2.map((j) => (j.band < 0 ? '—' : j.band + '%')).join(' · '), sub: J2.map((j) => j.nom + ' ' + h.pul((ZX.find((x) => x.id === j.id) || {}).sum || 0)).join(' · ') + ' soʻmlik tovar', meter: bm + '%', mLo: '0%', mHi: 'Sigʻim 100%', v: bm > 85 ? 'warn' : 'good', why: bm > 85 ? 'Bir filial deyarli toʻla, yangi yuk joylashmasligi mumkin.' : 'Joy yetarli.', what: 'Kartochkada yozilgan ombor sigʻimining qancha qismi tovar bilan band ekani.', tips: kirsa(X, 'Ombor', [tip('Sigʻim tovar kartochkasida yoziladi. Yozilmagan tovar bu hisobga kirmaydi.', 'Omborni ochish', () => P.och('Ombor', tun))]) });
+    const TL = h.tolov('oy', '*'), ns = (TL.L.find((x) => x.k === 'nasiya') || { ulush: 0 }).ulush, t1 = TL.L[0];
+    qoy('tolov', { kicker: 'Oxirgi 30 kun', value: TL.L.slice(0, 2).map((x) => x.nom + ' ' + x.ulush + '%').join(' · ') || 'Hali savdo yozilmagan', sub: TL.L.map((x) => x.nom + ' ' + x.val).join(' · '), meter: ns + '%', mLo: t1 ? 'Nasiya ulushi' : '', mHi: t1 ? '100%' : '', v: ns > 30 ? 'bad' : ns > 20 ? 'warn' : 'good', why: !t1 ? 'Maʼlumot yigʻilmoqda.' : ns > 20 ? 'Nasiya ulushi ' + ns + '%. 20% dan oshsa, aylanma pul yetishmay qolishi mumkin.' : 'Nasiya ulushi meʼyorda.', what: 'Sotilgan tovar puli qaysi usulda toʻlangani.', tips: ns > 0 ? kirsa(X, 'Mijozlar', [tip('Qarz chegarasini har bir mijoz kartasida belgilasangiz, kassa undan oshganini oʻzi toʻxtatadi.', 'Mijozlarni ochish', () => P.och('Mijozlar', tun))]) : [] });
+  }
+
+  // ---------------------------------------------------------------- Ombor
+  function ombVals(self, V, E) {
+    const U = on(); V.npc = !U; V.pcon = U; V.kirB = false; V.kocB = false; V.kir = V.koc = () => {}; V.invT = U ? 'Sanoq' : 'Tezkor inventarizatsiya';
+    if (!U) return V;
+    const X = E.QX, db = B().load(), s = self.state || {}, br = s.br && s.br !== 'all' && db.br.some((b) => b.id === s.br) ? s.br : P.joy(X), y = () => self.setState({ modal: null });
+    V.openInv = () => { y(); I().tovar({ tur: 'sanoq', X, br }); };
+    V.kirB = X.owner() || X.has('qabul'); V.kir = () => I().tovar({ tur: 'kirim', X, br });
+    V.kocB = db.br.length > 1 && (X.owner() || X.has('kochirish') || X.has('berish') || X.has('qabul')); V.koc = () => I().kochir({ X, br });
+    return V;
+  }
+  // ombordagi «batafsil» oynalarining maslahatlari
+  function ombIzoh(D, S, n, E) {
+    if (!on()) return D;
+    const h = H(), X = E.QX, tun = E.tun, self = E.self, db = B().load(), O = h.olik('*'), K = h.kochir().filter((x) => X.can('kochirish', { br: x.br }).ok), buy = X.owner() || X.has('buyurtma');
+    D.qiymat.tips = (O.n + O.sekin ? [[(O.n + O.sekin) + ' ta tovar 45 kundan beri sotilmagan, ularda ' + h.pul(O.sum + O.sekinSum) + ' soʻm turibdi.', 'Shularni koʻrsatish', () => self.setState({ det: null, st: 'sekin', page: 0, cat: -1, q: '' })]] : []).concat(X.owner() || X.has('sanoq') ? [['Qoldiq haqiqatga mos boʻlsa, buyurtma roʻyxati ham toʻgʻri chiqadi. Haftada bir necha javonni sanab turing.', 'Sanashni boshlash', () => I().tovar({ tur: 'sanoq', X, br: P.joy(X) })]] : []);
+    D.bandlik.tips = [['Sigʻim tovar kartochkasida yoziladi. Yozilmagan tovar bu hisobga kirmaydi.', 'Kategoriyalarni koʻrish', () => P.kat(X)]];
+    if (!B().list(db).some((p) => db.br.some((b) => +((p.s[b.id] || {}).cap) > 0))) { D.bandlik.why = 'Hali hech bir tovarga sigʻim yozilmagan.'; D.bandlik.v = 'ok'; }
+    D.holat.tips = (K.length ? [[K.length + ' ta tovarni boshqa filialdan olsa boʻladi, sotib olish shart emas.', 'Koʻchirish oynasi', () => I().kochir({ X })]] : []).concat(buy && S.buy ? [[S.buy + ' ta tovar uchun buyurtma roʻyxati tayyor.', 'Buyurtma roʻyxati', () => P.och('Xarid', tun)]] : []);
+    D.transfer.tips = K.length ? [[P.nomlar(K.map((x) => x.nom), 3) + '. Bir bosishda hammasi soʻraladi, joʻnatadigan filialda koʻrinadi.', K.length + ' tasini soʻrash', () => {
+      const G = {}; let n1 = 0, x1 = ''; K.forEach((x) => { const k = x.dan + '|' + x.br; (G[k] = G[k] || { dan: x.dan, br: x.br, lines: [] }).lines.push([x.k, x.q]); });
+      Object.keys(G).forEach((k) => { const r = A().kochir(X, G[k]); if (r.ok) n1 += G[k].lines.length; else x1 = r.txt || r.err; });
+      self.setState({ det: null }); self.say(n1 ? n1 + ' ta tovar soʻraldi, joʻnatilishi kutilmoqda' : x1);
+    }]] : [['Hozir koʻchirishga arziydigan tovar yoʻq. Kerak boʻlsa, oʻzingiz soʻrashingiz mumkin.', 'Koʻchirish oynasi', () => I().kochir({ X })]];
+    return D;
+  }
+
+  P.his = { kart, izoh, nasiyaD, hs, eksport, promo, grafik, pufak };
+  // bandlik hamma sahifada bir xil hisoblansin (Bosh, Hisobot va telefon bilan): sigʻimi yozilgan tovarlarning oʻrtachasi
+  const ombBand = (BR, F) => { if (!on()) return F; const J = H().joylar('kun'); return BR.map((b, i) => { const j = J.find((x) => x.id === b.id); return j ? Math.max(0, j.band) : F[i]; }); };
+
+  P.omb = { vals: ombVals, izoh: ombIzoh, band: ombBand };
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-pc-hisobot:end*/
+
+/*qo-pc-xarid:begin v1 — «Avtomatik xarid» sahifasi ulangan doʻkonda: roʻyxat haqiqiy qoldiq va sotuv tezligidan, buyurtma bazaga yoziladi, tasdiqlanadi, taʼminotchiga yuboriladi va qabul qilinadi.
+  QOPc.xarid(self, E) → sahifaning oʻzi kutgan maydonlar (E — sahifadagi QDB, QX, KSD, detOpen, ksVals, DPAL, DIC, tun)*/
+(function (W) {
+  'use strict';
+  const PC = W.QOPc;
+  if (!PC || PC.xarid) return;
+  const H = () => W.QOHis, A = () => W.QOAmal, I = () => W.QOIsh, B = () => W.qoDB;
+  const RS = ['#6146C9', '#9B87F5', '#C9BDFA', '#E4DDFC', '#8FB6F5', '#F5B8D5'];          // taʼminotchilar rangi (tartib bilan)
+  const ini = PC.ini;
+  const KUN = 864e5, SU = 5 * 3600e3, HF = ['yakshanba', 'dushanba', 'seshanba', 'chorshanba', 'payshanba', 'juma', 'shanba'];
+  const kn = (t) => Math.floor((t + SU) / KUN), kunQ = (n) => H().kunNomi(n) + ', ' + HF[new Date(n * KUN).getUTCDay()], kunR = (n) => new Date(n * KUN).getUTCDate();
+
+  // tahrirlanayotgan roʻyxat shu qurilmada saqlanadi: sahifadan chiqib qaytganda ham, ilova yopilganda ham yoʻqolmaydi
+  const QK = () => 'qo-ish-v1-' + ((W.QSync.holat().dokon || {}).id || 'mahalliy') + '-xarid';
+  function qoralama() { try { const v = JSON.parse(W.localStorage.getItem(QK()) || 'null'); return v && v.at > Date.now() - 2 * KUN ? v : {}; } catch (e) { return {}; } }
+  const qoy = (self, o) => { const s = self.state || {}, z = self._xq || {}, v = Object.assign({ at: Date.now(), q: s.xq || z.q || {}, off: s.xoff || z.off || {}, rm: s.xrm || z.rm || {}, qosh: s.xqosh || z.qosh || {} }, o); try { W.localStorage.setItem(QK(), JSON.stringify(v)); } catch (e) { /* joy yoʻq */ } self.setState({ xq: v.q, xoff: v.off, xrm: v.rm, xqosh: v.qosh }); };
+
+  PC.xarid = function (self, E) {
+    const h = H(), a = A(), X = E.QX, st = self.state || {}, son = a.son, pul = a.pul, db = B().load(), CA = E.QDB.CA, bug = kn(h.hozir());
+    const v0 = self._xq || (self._xq = qoralama()), q = st.xq || v0.q || {}, off = st.xoff || v0.off || {}, rm = st.xrm || v0.rm || {}, qosh = st.xqosh || v0.qosh || {};
+    const BR = db.br, bir = BR.length < 2, narx = X.has('tannarx') || X.has('taminot') || X.has('buyurtmaok'), tg = st.tg !== false;
+    const say = (t) => self.say(t), bq2 = (b) => h.qisqa(b).slice(0, 3), Q = (b) => BR.length > 1 ? h.qisqa(b) + ' ' : '';
+    // ---------------------------------------------------------------- roʻyxat: hisoblangan + qoʻlda qoʻshilgan
+    const hisob = h.xarid(X), bor = {}; hisob.forEach((r) => { bor[r.k] = 1; });
+    const qoida = (p) => { const pn = h.qadoq(p); const r = { k: p.id, p, sup: p.sup || 'QK', cost: +p.cost || Math.round((+p.price || 0) * 0.82), pn, need: {}, free: {}, rop: {}, low: {}, lead: B().lead(p), step: pn > 1 ? pn : 1, qol: 1 }; let kam = 1e9; BR.forEach((b) => { const c = B().calc(p, b.id), d = c.d > 0 ? Math.max(0, c.free) / c.d : 99; r.free[b.id] = c.free; r.rop[b.id] = c.rop; r.low[b.id] = c.free < c.rop; if (d < kam) { kam = d; r.lowBr = b.id; } }); r.days = kam; return r; };
+    Object.keys(qosh).forEach((k) => { const p = db.p[k]; if (!p || p.del || bor[k]) return; const r = qoida(p); Object.keys(qosh[k]).forEach((b) => { if (BR.some((z) => z.id === b)) r.need[b] = qosh[k][b]; }); if (Object.keys(r.need).length) hisob.push(r); });
+    const live = hisob.filter((r) => !rm[r.k]), sel = live.filter((r) => !off[r.k]);
+    const mq = (r) => { const o = q[r.k] || {}, m = {}; Object.keys(r.need).concat(Object.keys(o)).forEach((b) => { m[b] = o[b] !== undefined ? o[b] : r.need[b] || 0; }); return m; };
+    const jam = (m) => a.r3(Object.keys(m).reduce((x, b) => x + (+m[b] || 0), 0)), tot = (r) => jam(mq(r));
+    const qyoz = (r, m) => { if (r.qol) { const z = Object.assign({}, qosh); z[r.k] = m; const qq = Object.assign({}, q); delete qq[r.k]; qoy(self, { qosh: z, q: qq }); } else qoy(self, { q: Object.assign({}, q, { [r.k]: m }) }); };
+    // umumiy sonni filiallarga ehtiyojiga qarab boʻlish (qadoq butun qolsin)
+    const bolish = (r, n) => { const m = mq(r), K = Object.keys(r.need).length ? Object.keys(r.need) : Object.keys(m), w = K.map((b) => r.need[b] || 0), j = w.reduce((x, y) => x + y, 0) || 1, o = {}; let qol = n; K.map((b, i) => [b, w[i]]).sort((x, y) => y[1] - x[1]).forEach((z, i, L) => { const v = i === L.length - 1 ? qol : Math.min(qol, Math.round(n * z[1] / j / r.pn) * r.pn); o[z[0]] = a.r3(v); qol = a.r3(qol - v); }); return o; };
+    const sumOf = (L) => L.reduce((x, r) => x + tot(r) * r.cost, 0), chk = (on) => ({ on: on ? 'true' : 'false', chkBd: on ? 'none' : '1.5px solid #CDD3DE', chkBg: on ? '#6146C9' : '#FFFFFF' });
+    const koz = BR.filter((b) => X.has('qoldiq2') || b.id === X.here().id), xaridT = (o) => { I().tovar({ tur: 'xarid', X, br: o.br || PC.joy(X), tugadi: (m) => { const z = Object.assign({}, qosh), qq = Object.assign({}, q), rr = Object.assign({}, rm); Object.keys(m.son).forEach((k) => { delete rr[k]; if (bor[k]) { qq[k] = Object.assign({}, mq(hisob.find((r) => r.k === k)), { [m.br]: m.son[k] }); } else z[k] = Object.assign({}, z[k], { [m.br]: m.son[k] }); }); qoy(self, { qosh: z, q: qq, rm: rr }); say(Object.keys(m.son).length + ' ta mahsulot xarid roʻyxatiga qoʻshildi'); } }); };
+    // ---------------------------------------------------------------- yoʻldagi va tasdiq kutayotgan buyurtmalar
+    const ichida = (b) => X.owner() || X.ctx(db).places.some((p) => p.br === '*' || p.br === b);
+    const BY = Object.keys(db.buy || {}).map((k) => db.buy[k]).filter((b) => (b.st === 'kut' || b.st === 'ok') && ichida(b.br)).sort((x, y) => x.at - y.at), SUPL = {}, men = X.meId(db);
+    BY.forEach((b) => (b.lines || []).forEach((l) => { const p = db.p[l.k]; if (!p) return; const s = p.sup || 'QK', z = SUPL[s] = SUPL[s] || { kut: 0, ok: 0, eng: 0, sum: 0 }; if (b.st === 'kut') z.kut++; else if (!(b.got || {})[s]) { z.ok++; z.eng = Math.max(z.eng, kn(b.at2 || b.at) + ((B().SUP[s] || ['', 3])[1])); z.sum += l.q * (+p.cost || Math.round((+p.price || 0) * 0.82)); } }));
+    const supN = (s) => (B().SUP[s] || [s])[0], supK = (s) => (B().SUP[s] || ['', 3])[1], tel = {}; a.taminotchilar().forEach((t) => { tel[t.id] = t.tel; });
+    const S = [...new Set(live.map((r) => r.sup).concat(Object.keys(SUPL)))].sort((x, y) => { const m = (s) => Math.min.apply(null, live.filter((r) => r.sup === s).map((r) => r.days - r.lead).concat([999])); return m(x) - m(y); });
+    const tahrirOk = X.has('taminot') || X.has('sozlama');
+    const groups = S.map((s) => {
+      const L = live.filter((r) => r.sup === s), gs = L.filter((r) => !off[r.k]), all = L.length > 0 && gs.length === L.length, z = SUPL[s] || { kut: 0, ok: 0 }, nom = supN(s);
+      return Object.assign(chk(all), {
+        id: s, name: nom, ini: ini(nom), has: L.length > 0, empty: !L.length, tah: tahrirOk, tahrir: () => I().taminotchi({ X, id: s }),
+        emptyTxt: (z.ok ? z.ok + ' ta mahsulot yoʻlda, ' + kunQ(z.eng) + ' kuni kutilmoqda' : '') + (z.ok && z.kut ? '. ' : '') + (z.kut ? z.kut + ' ta mahsulot tasdiq kutmoqda' : ''),
+        leadTxt: supK(s) + ' kunda olib keladi · bugun buyurtma berilsa ' + kunQ(bug + supK(s)) + (tel[s] ? ' · ' + tel[s] : ''),
+        sum: L.length ? pul(sumOf(gs)) + ' soʻm' : '—', selTxt: L.length ? gs.length + ' / ' + L.length + ' tanlangan' : '', chkLabel: nom + ': hammasini tanlash',
+        tog: () => { const o = Object.assign({}, off); L.forEach((r) => { if (all) o[r.k] = 1; else delete o[r.k]; }); qoy(self, { off: o }); },
+        rows: L.map((r) => {
+          const on = !off[r.k], m = mq(r), n = jam(m), c = CA[r.p.cat] || CA[0], yet = r.days, tug = yet <= 0, qiz = tug || yet < r.lead, u = r.p.unit;
+          return Object.assign(chk(on), {
+            name: r.p.name, cat: c[0], bg: c[1], fg: c[2], icon: c[3], rule: r.p.cat === 9 ? 'evenodd' : 'nonzero', pack: r.p.pack || u,
+            br: koz.map((b) => ({ n: bir ? '' : bq2(b.id), free: son(r.free[b.id]), rop: son(r.rop[b.id]), r: !r.low[b.id] ? '' : r.free[b.id] <= 0 ? 'q' : 's', w: r.low[b.id] ? '700' : '400', c: r.low[b.id] ? (r.free[b.id] <= 0 ? '#A8261F' : '#8A4B00') : '#4A5463' })),
+            dt: tug ? 'Tugagan' : yet >= 99 ? 'Sotuvi yoʻq' : '~' + (yet < 1 ? '1 kundan kam' : Math.round(yet) + ' kun'), ds: r.qol ? 'qoʻlda qoʻshildi' : qiz ? 'kelguncha yetmaydi' : 'ulguradi',
+            r: qiz ? 'q' : 's', qol: !!r.qol, dBg: qiz ? '#FDECEA' : '#FFF3E0', dFg: qiz ? '#A8261F' : '#8A4B00', dDot: qiz ? '#D93A33' : '#E08A00', dsFg: qiz && !r.qol ? '#A8261F' : '#667085',
+            qTxt: son(n) + ' ' + u, split: bir ? '' : BR.filter((b) => m[b.id]).map((b) => bq2(b.id) + ' ' + son(m[b.id])).join(' · ') || '—',
+            dec: () => { const K = Object.keys(m).sort((x, y) => m[y] - m[x]); if (n - r.step <= 0 || !K.length) return; qyoz(r, Object.assign({}, m, { [K[0]]: Math.max(0, a.r3(m[K[0]] - r.step)) })); },
+            inc: () => { const K = Object.keys(m).sort((x, y) => (r.need[y] || 0) - (r.need[x] || 0)), b = K[0] || PC.joy(X); qyoz(r, Object.assign({}, m, { [b]: a.r3((m[b] || 0) + r.step) })); },
+            yoz: () => I().son({ t: r.p.name, s: 'Nechta buyurtma qilinadi' + (r.pn > 1 ? '. Qadoqda ' + son(r.pn) + ' ' + u : ''), v: n, u, tez: r.pn > 1 ? [1, 2, 5].map((k) => ['+' + son(k * r.pn), k * r.pn]) : undefined, ok: (v) => { if (v > 0) qyoz(r, bolish(r, v)); else qoy(self, { rm: Object.assign({}, rm, { [r.k]: 1 }) }); } }),
+            yozLabel: r.p.name + ': sonini yozish', decLabel: r.p.name + ': kamaytirish', incLabel: r.p.name + ': koʻpaytirish',
+            sum: pul(n * r.cost), sumFg: on ? '#141A2E' : '#9AA5B9', cost: pul(r.cost) + (r.p.cost ? '' : ' (taxminan)'),
+            chkLabel: r.p.name, tog: () => { const o = Object.assign({}, off); if (on) o[r.k] = 1; else delete o[r.k]; qoy(self, { off: o }); },
+            listLabel: '', rmLabel: r.p.name + ': xarid roʻyxatidan olib tashlash',
+            rm: () => { if (r.qol) { const z = Object.assign({}, qosh); delete z[r.k]; qoy(self, { qosh: z }); } else qoy(self, { rm: Object.assign({}, rm, { [r.k]: 1 }) }); say(r.p.name + ' bu safar roʻyxatdan olib tashlandi'); }
+          });
+        })
+      });
+    });
+    const boshG = !groups.length ? [Object.assign(chk(false), { name: 'Hammasi yetarli', ini: 'OK', has: false, empty: true, tah: false, sum: '', selTxt: '', rows: [], chkLabel: '', leadTxt: 'Roʻyxat har sotuvdan keyin oʻzi yangilanadi', emptyTxt: 'Hozir buyurtma qilinadigan tovar yoʻq. Kerak boʻlsa, «Tovar qoʻshish» bilan oʻzingiz qoʻshasiz' })] : [];
+    // ---------------------------------------------------------------- avval koʻchirish
+    const KD = bir ? [] : h.kochir().filter((t) => X.can('kochirish', { br: t.br }).ok || !X.has('kochirish')), KJ = Object.keys(db.kochir || {}).map((k) => db.kochir[k]).filter((k) => (k.st === 'kut' || k.st === 'yolda') && (ichida(k.br) || ichida(k.dan)));
+    const kart = (p) => { const c = CA[p.cat] || CA[0]; return { cat: c[0], bg: c[1], fg: c[2], icon: c[3], rule: p.cat === 9 ? 'evenodd' : 'nonzero' }; }, yol = (d, b) => h.qisqa(d) + ' → ' + h.qisqa(b);
+    const sora = (L) => { let n = 0, x = ''; const M = {}; L.forEach((t) => { const k = t.dan + '|' + t.br; (M[k] = M[k] || []).push(t); }); Object.keys(M).forEach((k) => { const [dan, br] = k.split('|'), r = a.kochir(X, { dan, br, lines: M[k].map((t) => [t.k, t.q]) }); if (r.ok) n += M[k].length; else x = r.txt; }); say(n ? n + ' ta tovar soʻraldi. Joʻnatuvchi filial joʻnatsa, «Yoʻlda» boʻlimida koʻrinadi' : x || 'Soʻrab boʻlmadi'); };
+    const trs = KD.map((t) => Object.assign(kart(t.p), { name: t.nom, route: yol(t.dan, t.br), qTxt: son(t.q) + ' ' + t.u, open: true, done: false, btn: 'Soʻrash', holat: '', goLabel: t.nom + ': koʻchirishni soʻrash', go: () => sora([t]) }))
+      .concat(KJ.reduce((L, k) => L.concat((k.lines || []).filter((l) => db.p[l.k]).map((l) => Object.assign(kart(db.p[l.k]), { name: db.p[l.k].name, route: yol(k.dan, k.br), qTxt: son(l.q) + ' ' + db.p[l.k].unit, open: false, done: true, btn: '', holat: k.st === 'yolda' ? 'Yoʻlda' : 'Soʻraldi', goLabel: '', go: () => {} }))), []).slice(0, 12));
+    // ---------------------------------------------------------------- buyurtma berish
+    const bySup = S.map((s) => ({ s, L: sel.filter((r) => r.sup === s) })).filter((o) => o.L.length), total = sumOf(sel), okb = X.can('buyurtmaok', { val: total }), yoz1 = X.has('buyurtma');
+    const order = () => {
+      if (!sel.length) { say(live.length ? 'Avval tovarlarni belgilang' : 'Roʻyxat boʻsh'); return; }
+      const M = {}, ids = [], xato = []; sel.forEach((r) => { const m = mq(r); Object.keys(m).forEach((b) => { if (m[b] > 0) (M[b] = M[b] || []).push([r.k, m[b]]); }); });
+      let ok = 0, kut = 0, n = 0;
+      BR.map((b) => b.id).filter((b) => M[b]).forEach((br) => { const r = a.buyurtma(X, { br, lines: M[br], yakun: 1 }); if (!r.ok) { xato.push(h.nomi(br) + ': ' + r.txt); return; } ids.push(r.id); n += M[br].length; if (r.st === 'ok') ok++; else kut++; });
+      if (!ids.length) { say(xato[0] || 'Buyurtma yozilmadi'); return; }
+      const qq = Object.assign({}, q), z = Object.assign({}, qosh); sel.forEach((r) => { delete qq[r.k]; delete z[r.k]; });
+      qoy(self, { q: qq, qosh: z });
+      say(kut ? (ok ? 'Buyurtmaning bir qismi tasdiqqa ketdi' : 'Buyurtma roʻyxati tasdiqqa yuborildi') : 'Buyurtma yozildi: ' + n + ' ta mahsulot' + (xato.length ? '. ' + xato[0] : ''));
+      if (ok && tg) I().buyurtma({ X, ids: ids.filter((i) => B().load().buy[i].st === 'ok') });
+    };
+    // ---------------------------------------------------------------- yoʻlda
+    const way = [];
+    BY.filter((b) => b.st === 'ok').forEach((b) => { const G = {}; b.lines.forEach((l) => { const p = db.p[l.k]; if (p) (G[p.sup || 'QK'] = G[p.sup || 'QK'] || []).push(l); }); Object.keys(G).filter((s) => !(b.got || {})[s]).forEach((s) => { const n = kn(b.at2 || b.at) + supK(s); way.push({ t: 'o', kun: n, title: supN(s) + ' · ' + G[s].length + ' ta mahsulot', sub: (bir ? '' : h.nomi(b.br) + ' uchun · ') + kunQ(n) + (n < bug ? ', kechikmoqda' : n === bug ? ', bugun' : ''), kech: n < bug, btn: 'Keldi', got: () => I().tovar({ tur: 'keldi', X, buy: b.id, sup: s, br: b.br }), kor: () => I().buyurtma({ X, ids: [b.id] }) }); }); });
+    KJ.forEach((k) => { const n = (k.lines || []).length; way.push({ t: 't', kun: kn(k.at2 || k.at), title: yol(k.dan, k.br) + ' · ' + n + ' ta mahsulot', sub: k.st === 'yolda' ? 'Joʻnatilgan, ' + B().when(k.at2 || k.at) : 'Joʻnatilishi kutilmoqda', btn: k.st === 'yolda' && X.has('qabul', k.br) ? 'Keldi' : 'Ochish', got: () => { if (k.st === 'yolda' && X.has('qabul', k.br)) I().tovar({ tur: 'qabulk', X, id: k.id }); else I().kochir({ X, br: k.st === 'yolda' ? k.br : k.dan }); }, kor: k.st === 'yolda' ? () => I().kochir({ X, br: k.br }) : null }); });
+    const IC = { swap: E.DIC.swap, truck: E.DIC.truck };
+    const wayV = way.sort((x, y) => x.kun - y.kun).map((w) => ({ r: w.kech ? 's' : w.t === 't' ? 'k' : 'b', t: w.t, title: w.title, sub: w.sub, bg: w.kech ? '#FFF3E0' : w.t === 't' ? '#EBF2FD' : '#F3F0FE', tile: w.t === 't' ? '#2A5DBF' : '#6146C9', fg: w.t === 't' ? '#1C4489' : '#45309A', icon: w.t === 't' ? IC.swap : IC.truck, btn: w.btn, gotLabel: w.title + ': ' + w.btn.toLowerCase(), got: w.got, kor: w.kor }));
+    // ---------------------------------------------------------------- tasdiq kutayotganlar
+    const KT = BY.filter((b) => b.st === 'kut' && ((b.sid || '') === men || X.has('buyurtmaok', b.br)));
+    const bq = { on: KT.length > 0, t: KT.length + ' ta buyurtma tasdiq kutmoqda', rows: KT.slice(0, 5).map((b) => { const can = X.can('buyurtmaok', { br: b.br, val: b.sum }).ok, oz = (b.sid || '') === men; return {
+      t: (bir ? '' : h.nomi(b.br) + ' · ') + b.lines.length + ' ta mahsulot' + (narx ? ' · ' + pul(b.sum) + ' soʻm' : ''), s: X.who(db, Object.assign({ b: b.br }, b)) + ' · ' + X.ago(b.at) + (!can && !oz ? ' · summa sizning chegarangizdan katta' : ''), can, mine: oz && !can, kor: () => I().buyurtma({ X, ids: [b.id] }), korL: 'Roʻyxatini koʻrish',
+      ok: () => { const r = a.tasdiq(X, b.id, 1); say(r.ok ? 'Buyurtma tasdiqlandi va «Yoʻlda» boʻlimiga oʻtdi' : r.txt); if (r.ok) I().buyurtma({ X, ids: [b.id] }); }, no: () => { if (can) { I().buyurtma({ X, ids: [b.id] }); return; } const r = a.buyQaytar(X, b.id); say(r.ok ? 'Buyurtma qaytarib olindi' : r.txt); } }; }) };
+    // ---------------------------------------------------------------- infografika
+    const MX = Math.max(12, Math.min(30, Math.max.apply(null, live.map((r) => r.lead).concat([0])) + 5)), yr = live.map((r) => ({ r, m: r.days - r.lead })).sort((x, y) => x.m - y.m), kech = yr.filter((o) => o.m < 0), tang = yr.filter((o) => o.m >= 0 && o.m <= 1.5), qsq = PC.qisqaNom, kunT = (d) => (d >= 99 ? '99+' : d < 1 && d > 0 ? '<1' : Math.round(d));
+    const x1 = { big: !live.length ? 'Hammasi' : kech.length ? kech.length + ' ta' : 'Hammasi', small: kech.length ? 'tovar yangisi kelguncha tugaydi' : live.length ? 'yangisi kelguncha yetadi' : 'yetarli', rows: yr.slice(0, 5).map((o) => ({ name: qsq(o.r.p.name), w: (Math.min(o.r.days, MX) / MX * 100).toFixed(1) + '%', mk: (Math.min(o.r.lead, MX) / MX * 100).toFixed(1) + '%', c: o.m < 0 ? '#D93A33' : o.m <= 1.5 ? '#E08A00' : '#1F9D69', fg: o.m < 0 ? '#A8261F' : '#141A2E', lbl: kunT(o.r.days) + ' / ' + o.r.lead + ' kun' })),
+      more: yr.length > 5 ? 'va yana ' + (yr.length - 5) + ' ta tovar' : '', aria: yr.slice(0, 12).map((o) => o.r.p.name + ': ' + kunT(o.r.days) + ' kunga yetadi, ' + o.r.lead + ' kunda keladi').join('; ') || 'Hamma tovar yetarli' };
+    const sg = bySup.map((o) => ({ s: o.s, v: sumOf(o.L) })).filter((o) => o.v > 0).sort((x, y) => y.v - x.v), yoldaS = Object.keys(SUPL).reduce((x, s) => x + (SUPL[s].sum || 0), 0);
+    const x2 = { total: pul(total), sub: sel.length ? sel.length + ' ta mahsulot · ' + bySup.length + ' ta taʼminotchi' : yoldaS ? 'yoʻlda: ' + pul(yoldaS) + ' soʻm' : live.length ? 'hech narsa tanlanmagan' : 'buyurtma kerak emas', seg: sg.length ? sg.slice(0, 6).map((o, i) => ({ c: RS[i], w: Math.max(3, 100 * o.v / total).toFixed(1) + '%', lab: supN(o.s), amt: h.pul(o.v) })) : yoldaS ? [{ c: '#6146C9', w: '100%', lab: 'Yoʻlda', amt: h.pul(yoldaS) }] : [{ c: '#EEF1F8', w: '100%', lab: 'Tanlanmagan', amt: '' }], aria: 'Xarid summasi ' + pul(total) + ' soʻm: ' + sg.map((o) => supN(o.s) + ' ' + pul(o.v)).join(', ') };
+    const trD = trs.filter((t) => t.done).length, trV = KD.reduce((x, t) => x + t.sum, 0);
+    const x3 = { n: String(trs.length), sub: trs.length ? (trV ? pul(trV) + ' soʻmlik tovar boshqa filialda bor' : 'soʻralganlari yoʻlda') : bir ? 'Doʻkonda bitta filial bor' : 'Filiallar qoldigʻi muvozanatda', capB: trD + ' / ' + trs.length, cap: 'soʻralgan yoki yoʻlda', dots: trs.slice(0, 24).map((t) => ({ c: t.done ? '#2A5DBF' : '#FFFFFF' })) };
+    // kalendar: bugundan boshlab eng uzoq yetkazishgacha
+    const YT = S.filter((s) => live.some((r) => r.sup === s) || (SUPL[s] && SUPL[s].ok)).map((s) => { const y = SUPL[s] && SUPL[s].ok ? SUPL[s].eng : 0; return { id: s, lab: supN(s), n: y || bug + supK(s), on: !!y }; }).sort((x, y) => x.n - y.n), DN = Math.min(15, Math.max(7, Math.max.apply(null, YT.map((r) => r.n - bug).concat([0])) + 1)), px = (n) => ((Math.max(0, Math.min(DN - 1, n - bug)) + 0.5) / DN * 100).toFixed(1) + '%';
+    const boshl = (s) => { const o = kech.find((z) => z.r.sup === s && !off[z.r.k]); return o ? [bug + Math.max(0, Math.round(o.r.days)), bug + o.r.lead] : null; };
+    const x4 = { big: YT.length + ' ta', small: 'yetkazish · ' + kunR(bug) + '–' + h.kunNomi(bug + DN - 1), days: Array.from({ length: DN }, (_, i) => ({ d: String(kunR(bug + i)) })), rows: YT.slice(0, 6).map((r) => { const g = r.on ? null : boshl(r.id); return { lab: h.qisqa ? String(r.lab).split(' ')[0].slice(0, 9) : r.lab, x: px(r.n), c: r.n < bug ? '#D93A33' : '#6146C9', bg: r.on ? (r.n < bug ? '#D93A33' : '#6146C9') : '#FFFFFF', gl: g ? px(g[0]) : '0%', gw: g ? (Math.max(0, Math.min(DN, g[1] - bug) - (g[0] - bug)) / DN * 100).toFixed(1) + '%' : '0%' }; }), aria: YT.map((r) => r.lab + ': ' + h.kunNomi(r.n) + (r.on ? ', yoʻlda' : '')).join('; ') };
+    // ---------------------------------------------------------------- «batafsil» oynalari
+    const D = {}, qong = (s) => [tel[s] ? supN(s) + 'ga yozish' : 'Telefonini yozib qoʻyish', () => { if (tel[s]) I().telegram('Assalomu alaykum! Buyurtmamizni tezroq yetkazib bera olasizmi?', tel[s]); else I().taminotchi({ X, id: s }); }];
+    D.yetadi = { title: 'Yetkazilguncha yetadimi?', kicker: live.length + ' ta tovar · qoldiq va yetkazish muddati', icon: 'hourglass', c: 'v', value: x1.big + ' ' + x1.small, sub: kech.length ? kech.slice(0, 3).map((o) => qsq(o.r.p.name) + ': ' + kunT(o.r.days) + ' kunga yetadi, ' + o.r.lead + ' kunda keladi').join(' · ') : live.length ? 'Hamma tovar yangisi kelguncha yetadi' : 'Buyurtma kerak boʻlgan tovar yoʻq',
+      meter: (live.length ? Math.round(100 * (live.length - kech.length) / live.length) : 100) + '%', mLo: live.length ? 'Ulguradiganlar: ' + (live.length - kech.length) + ' / ' + live.length : '', mHi: '', v: kech.length > 1 ? 'bad' : kech.length ? 'warn' : 'good',
+      why: kech.length ? kech.length + ' ta tovar yangisi kelguncha tokchada boʻlmaydi: xaridor kelib, topolmaydi.' + (tang.length ? ' Yana ' + tang.length + ' tasi zoʻrgʻa ulguradi.' : '') : live.length ? 'Buyurtmani bugun yuborsangiz, bironta tovar tugab qolmaydi.' : 'Hamma tovarning qoldigʻi chegaradan yuqori.', what: 'Chiziq: qoldiq necha kunga yetishi. Tik belgi: taʼminotchi necha kunda olib kelishi. Chiziq belgigacha yetmasa, tovar kelguncha tugaydi.',
+      tips: [...new Set(kech.map((o) => o.r.sup))].slice(0, 2).map((s) => { const z = qong(s), L = kech.filter((o) => o.r.sup === s); return [PC.nomlar(L.map((o) => qsq(o.r.p.name)), 2) + ' uchun ' + supN(s) + 'dan tezroq yetkazishni soʻrang.', z[0], z[1]]; }).concat(tang.length ? [[tang.length + ' ta tovar bir kunlik zaxira bilan ulguradi. Buyurtmani bugun yuboring.', 'Buyurtma berish', () => { self.setState({ det: null }); order(); }]] : []) };
+    const t1 = sg[0], tP = t1 && total ? Math.round(100 * t1.v / total) : 0;
+    D.summa = { title: 'Xarid summasi', kicker: 'Tanlangan tovarlar · kelish narxida', icon: 'wallet', c: 'v', value: pul(total) + ' soʻm', sub: sg.length ? sg.slice(0, 4).map((o) => supN(o.s) + ' ' + h.pul(o.v)).join(' · ') : 'Hech narsa tanlanmagan', meter: tP + '%', mLo: t1 ? supN(t1.s) + ' ulushi ' + tP + '%' : '', mHi: '', v: t1 ? 'ok' : 'good',
+      why: t1 ? 'Xaridning ' + tP + '% i bitta taʼminotchiga: ' + supN(t1.s) + ', ' + supK(t1.s) + ' kunda olib keladi.' : yoldaS ? pul(yoldaS) + ' soʻmlik buyurtma yoʻlda.' : 'Hozircha xarid tanlanmagan.', what: 'Summa kartochkadagi kelish narxidan hisoblanadi. Kelish narxi yozilmagan tovarda taxminiy narx (sotuv narxining 82 foizi) olinadi.',
+      tips: (sel.some((r) => !r.p.cost) && X.has('narx') ? [[sel.filter((r) => !r.p.cost).length + ' ta tovarda kelish narxi yozilmagan, summa taxminiy.', 'Birinchisini ochish', () => PC.kartochka(sel.find((r) => !r.p.cost).k, E.tun, 'QO-Xarid')]] : []).concat(t1 && tahrirOk ? [[supN(t1.s) + ' maʼlumotini (yetkazish kuni, telefoni) tekshirib qoʻying.', 'Taʼminotchini ochish', () => I().taminotchi({ X, id: t1.s })]] : []) };
+    D.transfer = { title: 'Koʻchirish bilan yopiladi', kicker: 'Filiallar orasida', icon: 'swap', c: 'b', value: trs.length ? trs.length + ' ta tovar' + (trV ? ' · ' + pul(trV) + ' soʻm' : '') : 'Hozircha yoʻq', sub: trs.length ? 'Shuncha tovarni sotib olish shart emas' : bir ? 'Ikkinchi filial ochilsa, shu yerda koʻrinadi' : 'Bir filialda kam, boshqasida ortiqcha tovar chiqsa, shu yerda koʻrinadi', meter: (trs.length ? Math.round(100 * trD / trs.length) : 0) + '%', mLo: trs.length ? 'Soʻralgan yoki yoʻlda: ' + trD + ' / ' + trs.length : '', mHi: '', v: 'good',
+      why: KD.length ? 'Eng kattasi: ' + KD[0].nom + ', ' + son(KD[0].q) + ' ' + KD[0].u + ', ' + h.nomi(KD[0].dan) + 'dan.' : 'Hozir koʻchirishga arziydigan tovar yoʻq.', what: 'Bir filialda chegaradan ortiq, boshqasida kam boʻlgan tovarlar. Koʻchirilgach, ikkala filial ham chegaradan yuqorida qoladi.', tips: (KD.length && X.has('kochirish') ? [['Qolgan ' + KD.length + ' ta tovarni bitta tugma bilan soʻrang.', 'Hammasini soʻrash', () => { self.setState({ det: null }); sora(KD); }]] : []).concat(bir ? [] : [['Soʻrash, joʻnatish va qabul qilish bitta oynada.', 'Koʻchirish oynasi', () => I().kochir({ X })]]) };
+    const kechY = way.filter((w) => w.kech);
+    D.jadval = { title: 'Qachon keladi', kicker: 'Bugun buyurtma berilsa', icon: 'truck', c: 'v', value: YT.length + ' ta yetkazish', sub: YT.slice(0, 4).map((r) => r.lab + ' ' + h.kunNomi(r.n)).join(' · ') || 'Kutilayotgan yuk yoʻq', meter: (YT.length ? Math.round(100 * YT.filter((r) => r.on).length / YT.length) : 0) + '%', mLo: YT.length ? 'Yoʻlda: ' + YT.filter((r) => r.on).length + ' / ' + YT.length : '', mHi: '', v: kechY.length || kech.length ? 'warn' : 'good',
+      why: kechY.length ? kechY.length + ' ta yuk aytilgan kundan kechikmoqda: ' + kechY[0].title + '.' : kech.length ? 'Qizil boʻlak: tovar tugab, yangisi hali kelmagan kunlar.' : 'Hamma yetkazish tovar tugashidan oldin keladi.', what: 'Har taʼminotchi qaysi kuni yetkazishi. Toʻla nuqta: buyurtma berilgan. Boʻsh nuqta: hali berilmagan.',
+      tips: kechY.slice(0, 1).map((w) => [w.title + ' kelishi kerak edi. Kelgan boʻlsa, qabul qiling.', 'Qabul qilish', w.got]).concat(YT.length && tahrirOk ? [['Taʼminotchi aytilgan kundan kech olib kelsa, yetkazish kunini tuzating: buyurtma oʻzi oldinroq chiqadi.', 'Yetkazish kunini tuzatish', () => I().taminotchi({ X, id: YT[YT.length - 1].id })]] : []) };
+    const V = {
+      x1, x2, x3, x4, groups: groups.concat(boshG), hasRm: Object.keys(rm).length > 0, rmTxt: 'Olib tashlanganlarni qaytarish · ' + Object.keys(rm).length, undoRm: () => qoy(self, { rm: {} }),
+      trs, trLeft: KD.length > 0, trN: KD.length, trAll: () => sora(KD), trYoq: !trs.length, trYoqTxt: bir ? 'Ikkinchi filial ochilsa, koʻchirish takliflari shu yerda chiqadi.' : 'Hozir filiallar orasida koʻchirishga arziydigan tovar yoʻq.', trBor: !bir, qoshTxt: 'Tovar qoʻshish', qoshIc: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
+      sums: bySup.map((o) => ({ name: supN(o.s), sub: o.L.length + ' ta mahsulot · ' + kunQ(bug + supK(o.s)), sum: pul(sumOf(o.L)) })), noSel: !bySup.length, total: pul(total) + ' soʻm',
+      tgOn: tg ? 'true' : 'false', tgBd: tg ? 'none' : '1.5px solid #CDD3DE', tgBg: tg ? '#6146C9' : '#FFFFFF', tgTog: () => self.setState({ tg: !tg }),
+      ordOff: sel.length && yoz1 ? 'false' : 'true', ordBg: sel.length && yoz1 ? '#6146C9' : '#F4F5F7', ordFg: sel.length && yoz1 ? '#FFFFFF' : '#667085', ordTxt: !yoz1 ? 'Buyurtma tuzishga huquq yoʻq' : !sel.length ? 'Buyurtma uchun tanlang' : okb.ok ? 'Buyurtma berish · ' + sel.length + ' ta mahsulot' : 'Tasdiqqa yuborish · ' + sel.length + ' ta mahsulot', order: yoz1 ? order : () => say('Buyurtma tuzishga huquqingiz yoʻq'),
+      noWay: !wayV.length, way: wayV, bq, recalc: () => xaridT({}),
+      exp: () => { if (!live.length) { say('Roʻyxat boʻsh'); return; } I().fayl('buyurtma-' + new Date(bug * KUN).toISOString().slice(0, 10) + '.csv', I().csv([['Taʼminotchi', 'Artikul', 'Mahsulot', 'Birlik'].concat(BR.map((b) => b.name), ['Jami'], narx ? ['Kelish narxi', 'Summa'] : [])].concat(bySup.reduce((L, o) => L.concat(o.L.map((r) => { const m = mq(r); return [supN(o.s), r.p.art, r.p.name, r.p.unit].concat(BR.map((b) => m[b.id] || 0), [jam(m)], narx ? [r.cost, Math.round(jam(m) * r.cost)] : []); })), [])), ['Birlik'])); say('Buyurtma roʻyxati faylga saqlandi'); },
+      hasToast: !!st.toast, toast: st.toast || '', pc: true, npc: false
+    };
+    const V2 = PC.rang(E.tun, V), R = E.detOpen(self, D, E.DPAL, E.DIC);
+    return Object.assign(V2, R, E.ksVals(self, bir ? Object.assign({}, E.KSD, { cards: E.KSD.cards.filter((c) => c.k !== 'transfer') }) : E.KSD, R, E.KC));
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-pc-xarid:end*/
+
+/*qo-pc-royxat:begin v1 — kompyuter sahifalari (planshetda ham): ulangan doʻkonda Mijozlar, Roʻyxatlar, Taʼminot va Qidiruv sahifalari bazadagi haqiqiy yozuvlar bilan ochiladi.
+  Hammasi bitta koʻrinishda: yuqorida toʻrtta koʻrsatkich (bosilsa, roʻyxat saralanadi), qidiruv, pastda qatorlar. Ulanmagan ilovada sahifaning oʻz namunasi turadi.
+  Sahifa kodi QOPc.hr(self, nom, eski, {QX, tun}) ni chaqiradi (ulash/pc_sahifa.py haqiqiy()); qoliplari «hr» qiymatlarini kutadi.
+  Telefonda shu modellarni (QOPc.hrM) qo-mob-oyna.js chizadi; E.tel — telefondagi savat va roʻyxat amallari*/
+(function (W) {
+  'use strict';
+  const P = W.QOPc;
+  if (!P || P.hr) return;
+  const A = () => W.QOAmal, I = () => W.QOIsh, H = () => W.QOHis, B = () => W.qoDB, Q = () => W.QSync, on = P.on;
+  const pul = (n) => A().pul(n), son = (n) => A().son(n), KUN = 864e5, KOP = 40;
+  const OY = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'], sana = (t) => { const d = new Date(t + 5 * 3600e3); return d.getUTCDate() + '-' + OY[d.getUTCMonth()]; };
+  const qisqa = (n) => (Math.abs(n) >= 1e6 ? String(Math.round(n / 1e5) / 10).replace('.', ',') + ' mln' : Math.abs(n) >= 1e3 ? Math.round(n / 1e3) + ' ming' : String(n));
+  const mlnU = (n) => (Math.abs(n) >= 1e6 ? (H().f1 ? H().f1(n / 1e6, n >= 1e8 ? 0 : 1) : (n / 1e6).toFixed(1)) + ' mln soʻm' : pul(n) + ' soʻm');
+  const IC = {
+    odam: 'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
+    roy: 'M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm2 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z',
+    mashina: 'M20 8h-3V4H3c-1.1 0-2 .9-2 2v11h2c0 1.66 1.34 3 3 3s3-1.34 3-3h6c0 1.66 1.34 3 3 3s3-1.34 3-3h2v-5l-3-4zM6 18.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm13.5-9 1.96 2.5H17V9.5h2.5zm-1.5 9c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z',
+    lupa: 'M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
+    hamyon: 'M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z',
+    ogoh: 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z', soat: 'M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm4.2 14.2L11 13V7h1.5v5.2l4.5 2.7-.8 1.3z', ok: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z',
+    qulf: 'M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z', savat: 'M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.59-1.35 2.45c-.16.28-.25.61-.25.96 0 1.1.9 2 2 2h12v-2H7.42c-.14 0-.25-.11-.25-.25l.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.58-6.49A1.003 1.003 0 0 0 20 4H5.21l-.94-2H1zm16 16c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2z',
+    shtrix: 'M2 6h2v12H2zm3 0h1v12H5zm2 0h3v12H7zm4 0h1v12h-1zm3 0h2v12h-2zm3 0h3v12h-3zm4 0h1v12h-1z', plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z', yorliq: 'M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41 0-.55-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z'
+  };
+  const R = { k: ['#EBF2FD', '#2A5DBF'], y: ['#E8F7EF', '#167F55'], q: ['#FDECEA', '#A8261F'], s: ['#FFF3E0', '#8A4B00'], p: ['#FDEEF6', '#8A1F62'], b: ['#EEE9FE', '#6146C9'], o: ['#F4F5F7', '#4A5463'] };          // koʻk, yashil, qizil, sariq, pushti, binafsha, oddiy
+  const yorliq = (t, r) => ({ t, r: r || 'o', bg: R[r || 'o'][0], fg: R[r || 'o'][1] });
+  const tug = (t, go, asos, al) => ({ t, go, al: al || t, a: asos || '', bg: asos === 'y' ? '#167F55' : asos === 'p' ? '#B0337F' : '#FFFFFF', fg: asos ? '#FFFFFF' : '#141A2E', bd: asos === 'y' ? '#167F55' : asos === 'p' ? '#B0337F' : '#DDE1E6' });
+  const joylar = (X, db) => { const c = X.ctx(db); return c.owner ? db.br.map((b) => b.id) : c.places.filter((p) => p.open).map((p) => p.br); };
+  const S = (self) => (self.state && self.state.hrS) || {}, qoy = (self, o) => self.setState({ hrS: Object.assign({}, S(self), { n: KOP }, o) });
+  const toast = (t) => Q().oyna.toast(t);
+
+  // ---------------------------------------------------------------- Mijozlar
+  // mijoz statusi: nomi, belgisi, rangi va yuzi hamma joyda bir xil (umumiy/qo-amal.js HOLAT); qolipda yorliq ichida belgi, yonida yuz chiziladi (ulash/pc_sahifa.py)
+  const holatY = (st) => { const h = A().holat(st); return { t: h.nom, r: 'o', hk: h.k, bg: h.bg, fg: h.fg, ik: h.ic, yz: true, yzT: h.izoh, yzR: h.dot, yzO: h.ogiz, yzU: h.uzuq }; };
+  // boshqa alifboda yoki boshqa tilda yozilgani ham topiladi (qo-til.js: top, odam)
+  const tov = (p, q) => !!p && (W.QOTil ? W.QOTil.top(B().norm(p.name + ' ' + p.art), q, p.name) : B().norm(p.name + ' ' + p.art).indexOf(q) >= 0), odam = (n, q) => !!(W.QOTil && W.QOTil.odam(B().norm(n), q));
+
+  function mijozlar(self, E) {
+    const X = E.QX, s = S(self), db = B().load(), t = H().hozir(), hammasi = A().mijozlar(''), L0 = s.q ? A().mijozlar(s.q) : hammasi, N = H().nasiya(), kordim = X.owner() || X.has('mijoz'), tol = X.owner() || X.has('qarz');
+    const f = s.f || '', F = { '': () => true, qarz: (c) => c.debt > 0, otgan: (c) => c.st === 'qarz', limit: (c) => c.limit > 0 && c.debt > c.limit * 0.8, naqd: (c) => !c.debt }, L = L0.filter(F[f] || F['']).sort((a, b) => (f === 'qarz' || f === 'otgan' || f === 'limit' ? b.debt - a.debt : 0));
+    // 7 kun ichida muddati keladigan qarzlar (har bir ochiq nasiya: olingan kuni + 30 kun)
+    let y7 = 0, y7n = 0; Object.keys(db.cu || {}).forEach((k) => { const c = db.cu[k]; if (!c || c.del) return; let q = 0; (c.ns || []).forEach((z) => { const m = z[0] + 30 * KUN; if (m >= t && m < t + 7 * KUN) q += +z[1] || 0; }); if (q > 0) { y7 += q; y7n++; } });
+    const T = db.ev.filter((e) => e.t === 'pul' && e.at > t - 30 * KUN), ts = T.reduce((a, e) => a + (+e.sum || 0), 0), lim = hammasi.filter(F.limit).length;
+    const kn = (x) => (f === x ? '' : x);
+    return {
+      t: 'Mijozlar', s: hammasi.length ? hammasi.length + ' ta mijoz. Hamma filialda va hamma qurilmada bitta roʻyxat' : 'Hali mijoz yozilmagan', ic: IC.odam, icBg: '#B0337F',
+      acts: kordim ? [tug('Mijoz qoʻshish', () => I().mijozT({ X, name: s.q && !/\d{5}/.test(s.q) ? s.q : '', ok: () => self.setState({}) }), 'p')] : [],
+      k: [
+        { t: 'Ochiq nasiya', v: mlnU(N.sum), s: N.n ? N.n + ' ta mijozda' : 'Hech kim qarz emas', ic: IC.hamyon, r: 'p', on: f === 'qarz', go: () => qoy(self, { f: kn('qarz') }) },
+        { t: 'Muddati oʻtgan', v: mlnU(N.kechSum), s: N.kech ? N.kech + ' ta mijoz 30 kundan beri toʻlamagan' : 'Muddati oʻtgani yoʻq', ic: IC.ogoh, r: N.kech ? 'q' : 'y', on: f === 'otgan', go: () => qoy(self, { f: kn('otgan') }) },
+        { t: 'Yaqin 7 kunda kutiladi', v: mlnU(y7), s: y7n ? y7n + ' ta mijozning muddati kelyapti' : 'Bu haftada muddat yoʻq', ic: IC.soat, r: 'k', on: false, go: () => qoy(self, { f: kn('qarz') }) },
+        { t: 'Oxirgi 30 kunda toʻlangan', v: mlnU(ts), s: T.length ? T.length + ' ta toʻlov' : 'Hali toʻlov yozilmagan', ic: IC.ok, r: 'y', on: false, go: () => qoy(self, { f: '' }) }
+      ],
+      qPh: 'Ismi, turi yoki telefon raqami', f: [['', 'Hammasi', hammasi.length], ['qarz', 'Qarzi bor', hammasi.filter(F.qarz).length], ['otgan', 'Muddati oʻtgan', N.kech], ['limit', 'Limitga yaqin', lim], ['naqd', 'Qarzi yoʻq', hammasi.filter(F.naqd).length]].filter((x) => !x[0] || x[2]).map((x) => [x[1] + ' ' + x[2], f === x[0], () => qoy(self, { f: x[0] })]),
+      jami: L.length, bosh: s.q ? '«' + s.q + '» topilmadi. «Mijoz qoʻshish» ni bossangiz, shu nom bilan yoziladi.' : f ? 'Bunday mijoz yoʻq.' : 'Nasiyaga sotish uchun avval mijozni yozing: ismi va telefon raqami yetadi. Qarzi, toʻlovlari va xaridlari hamma filialda bitta kartada koʻrinadi.',
+      r: L.slice(0, s.n || KOP).map((c) => {
+        const o = (db.cu || {})[c.id] || {}, eski = o.ns && o.ns[0] ? o.ns[0][0] + 30 * KUN : 0, kun = eski ? Math.floor((t - eski) / KUN) : 0;
+        return { ini: P.ini(c.name), rg: c.st === 'qarz' ? 'q' : 'p', t: c.name, s: [c.typ && c.typ !== 'Xaridor' ? c.typ : '', c.tel || 'telefoni yozilmagan', c.ol ? 'oxirgi xarid ' + sana(c.ol) : ''].filter(Boolean).join(' · '), tg: [holatY(c.st)].concat(c.nd && W.QONarx ? [yorliq(W.QONarx.nomi(db, c.nd), 'k')] : [], c.chg ? [yorliq('−' + String(c.chg).replace('.', ',') + '%', 'k')] : [], c.limit > 0 && c.debt > c.limit ? [yorliq('Limitdan oshgan', 'q')] : []), al: c.name + ' kartasi',
+          v: c.debt ? pul(c.debt) + ' soʻm' : c.av ? '+' + pul(c.av) + ' soʻm' : '', vs: c.debt ? (kun > 0 ? kun + ' kun oʻtib ketdi' : eski ? 'muddati ' + sana(eski) : '') + (c.limit ? ' · limit ' + qisqa(c.limit) : '') : c.av ? 'oldindan toʻlagan' : 'qarzi yoʻq', vr: c.st === 'qarz' ? '#A8261F' : '#141A2E',
+          go: () => I().mijoz({ X, id: c.id }), b: (c.debt && tol ? [tug('Toʻlov', () => I().tolov({ X, id: c.id, ok: () => self.setState({}) }), 'y', c.name + ': toʻlov yozish')] : []).concat([tug('Ochish', () => I().mijoz({ X, id: c.id }), '', c.name + ' kartasini ochish')]) };
+      })
+    };
+  }
+
+  // ---------------------------------------------------------------- Roʻyxatlar: kassada kutayotgan, band qilingan va yakunlangan
+  function royxat(self, E) {
+    const X = E.QX, s = S(self), db = B().load(), me = X.meId(db), J = joylar(X, db), t = H().hozir(), sot = (b) => (E.tel ? X.has('sotuv', b) : X.can('sotuv', { br: b }).ok), L0 = Object.keys(db.list || {}).map((k) => db.list[k]).filter((r) => J.indexOf(r.br) >= 0 && (r.sid === me || sot(r.br) || X.owner())), K = L0.filter((r) => r.st === 'kut');
+    const nom = (r) => { const c = r.cust ? A().mijozi(r.cust) : null; return c ? c.name : r.nom || 'Xaridor'; }, sum = (r) => A().jami(r.lines, { cust: r.cust, pay: r.pay, nd: r.nd }), jam = (L) => L.reduce((a, r) => a + sum(r), 0);
+    const f = s.f || '', eskiB = (r) => r.band && t - r.at > 3 * KUN, F = { '': (r) => r.st === 'kut', band: (r) => r.st === 'kut' && r.band, navbat: (r) => r.st === 'kut' && !r.band, eski: (r) => r.st === 'kut' && eskiB(r), yakun: (r) => r.st !== 'kut' };
+    const q = B().norm(s.q || ''), L = L0.filter(F[f] || F['']).filter((r) => !q || B().norm(nom(r) + ' ' + r.lines.map((l) => (db.p[l.k] || {}).name).join(' ')).indexOf(q) >= 0 || odam(nom(r), q) || r.lines.some((l) => tov(db.p[l.k], q))).sort((a, b) => (f === 'yakun' ? (b.at2 || b.at) - (a.at2 || a.at) : a.at - b.at)), bnd = K.filter((r) => r.band), nav = K.filter((r) => !r.band), esk = bnd.filter(eskiB), yk = L0.filter(F.yakun), qor = I().royxatSoni(), kop = db.br.length > 1, kn = (x) => (f === x ? '' : x);
+    return {
+      t: E.tel ? 'Kutayotgan roʻyxatlar' : 'Roʻyxatlar', s: K.length ? K.length + ' ta roʻyxat kutmoqda' : 'Hozir kutayotgan roʻyxat yoʻq', ic: IC.roy, icBg: '#CC4C97',
+      acts: E.tel ? [] : [tug(qor ? 'Tez roʻyxat · ' + qor + ' ta tayyorlanmoqda' : 'Yangi roʻyxat (F7)', () => P.yol('QO-TezRoyxat' + (E.tun ? 'Tun' : ''), ''), 'p')],
+      k: [
+        { t: 'Kassada kutmoqda', v: nav.length + ' ta', s: nav.length ? mlnU(jam(nav)) + 'lik' : 'Navbat boʻsh', ic: IC.savat, r: 'p', on: f === 'navbat', go: () => qoy(self, { f: kn('navbat') }) },
+        { t: 'Band qilingan', v: bnd.length + ' ta', s: bnd.length ? mlnU(jam(bnd)) + 'lik tovar saqlanyapti' : 'Band qilingan tovar yoʻq', ic: IC.qulf, r: 'b', on: f === 'band', go: () => qoy(self, { f: kn('band') }) },
+        { t: '3 kundan beri band', v: esk.length + ' ta', s: esk.length ? 'Xaridorga qoʻngʻiroq qiling yoki boʻshating' : 'Uzoq turib qolgani yoʻq', ic: IC.soat, r: esk.length ? 'q' : 'y', on: f === 'eski', go: () => qoy(self, { f: kn('eski') }) },
+        { t: 'Oxirgi 7 kunda yakunlangan', v: yk.length + ' ta', s: yk.filter((r) => r.st === 'olindi').length + ' tasi kassada ochilgan', ic: IC.ok, r: 'y', on: f === 'yakun', go: () => qoy(self, { f: kn('yakun') }) }
+      ],
+      qPh: 'Xaridor yoki tovar nomi', f: [['', 'Kutayotgan', K.length], ['navbat', 'Kassada', nav.length], ['band', 'Band', bnd.length], ['yakun', 'Yakunlangan', yk.length]].filter((x) => !x[0] || x[2]).map((x) => [x[1] + ' ' + x[2], f === x[0], () => qoy(self, { f: x[0] })]),
+      jami: L.length, bosh: s.q ? '«' + s.q + '» topilmadi.' : f === 'yakun' ? 'Oxirgi 7 kunda yakunlangan roʻyxat yoʻq.' : E.tel ? 'Xaridorning roʻyxatini kassaga bersangiz yoki tovarini band qilsangiz, shu yerda koʻrinadi.' : 'Bir necha xaridorning roʻyxatini telefonda yoki shu yerda tuzib, kassaga bersangiz, hammasi shu yerda turadi. F7 ni bosib boshlang.',
+      r: L.slice(0, s.n || KOP).map((r) => {
+        const n = nom(r), kut = r.st === 'kut', ozim = r.sid === me, L2 = r.lines.map((l) => { const p = db.p[l.k] || {}; return P.qisqaNom(p.name) + ' ' + son(l.q) + ' ' + (p.unit || ''); }), b = [];
+        if (kut && sot(r.br)) b.push(tug('Savatga ochish', () => { if (E.tel) { E.tel.savat(r.id); return; } P.och('Sotuv', E.tun); setTimeout(() => { if (W.__qoSotuv) W.__qoSotuv(r.id); }, 80); }, 'p', n + ' roʻyxatini savatga ochish'));
+        if (kut && (ozim || X.owner())) b.push(tug(r.band ? 'Boʻshatish' : 'Bekor qilish', () => { const z = A().roy(X, r.id, 1); toast(z.ok ? n + (r.band ? ': tovar yana sotuvda' : ' roʻyxati bekor qilindi') : z.txt || z.err); self.setState({}); }, '', n + (r.band ? ': band qilingan tovarni boʻshatish' : ' roʻyxatini bekor qilish')));
+        return { ini: P.ini(n), rg: r.band ? 'b' : 'p', t: n, s: P.nomlar(L2, 4), tg: [kut ? (r.band ? yorliq(eskiB(r) ? 'Band, 3 kundan oshdi' : 'Band', eskiB(r) ? 'q' : 'b') : yorliq('Kassada kutmoqda', 'p')) : yorliq(r.st === 'olindi' ? 'Kassada ochilgan' : 'Bekor qilingan', r.st === 'olindi' ? 'y' : 'o')], al: n + ' roʻyxati, ' + r.lines.length + ' ta mahsulot',
+          v: pul(sum(r)) + ' soʻm', vs: r.lines.length + ' ta mahsulot', izoh: (kop ? B().bname(db, r.br) + ' · ' : '') + (ozim ? 'siz' : X.who(db, Object.assign({ b: r.br }, r))) + ' · ' + X.ago(kut ? r.at : r.at2 || r.at), vr: '#141A2E', go: kut && sot(r.br) ? b[0].go : null, b };
+      })
+    };
+  }
+
+  // ---------------------------------------------------------------- Taʼminot: taʼminotchilar va buyurtmalar
+  const BH = { kut: ['Tasdiq kutmoqda', 's'], ok: ['Yoʻlda', 'k'], yoq: ['Rad etilgan', 'q'], qaytdi: ['Qaytarib olingan', 'o'], keldi: ['Kelgan', 'y'] };
+  function taminot(self, E) {
+    const X = E.QX, s = S(self), db = B().load(), J = joylar(X, db), tan = X.owner() || X.has('tannarx'), Y = Object.keys(db.buy || {}).map((k) => db.buy[k]).filter((b) => J.indexOf(b.br) >= 0).sort((a, b) => b.at - a.at), yl = Y.filter((b) => b.st === 'ok'), kt = Y.filter((b) => b.st === 'kut'), T = A().taminotchilar(), K = H().xarid(null), kop = db.br.length > 1, f = s.f || '', kn = (x) => (f === x ? '' : x);
+    const kerak = {}; let kSum = 0; K.forEach((r) => { const q = Object.keys(r.need || {}).reduce((a, b) => a + r.need[b], 0), z = kerak[r.sup] || (kerak[r.sup] = { n: 0, sum: 0 }); z.n++; z.sum += q * (+r.cost || 0); kSum += q * (+r.cost || 0); });
+    const supB = (b) => { const m = {}; b.lines.forEach((l) => { m[(db.p[l.k] || {}).sup || 'QK'] = 1; }); return Object.keys(m); }, q = B().norm(s.q || ''), nm = (id) => (B().SUP[id] || [id])[0];
+    // buyurtma tasdiqlangan kundan taʼminotchining yetkazish muddati sanaladi; bir necha taʼminotchi boʻlsa, hali kelmaganlaridan eng yaqini
+    const kelish = (b) => { const L = supB(b).filter((z) => !(b.got || {})[z]).map((z) => H().kn(b.at2 || b.at) + (B().SUP[z] || ['', 3])[1]); return L.length ? { kun: H().kunNomi(Math.min.apply(null, L)), kech: Math.min.apply(null, L) < H().kn(H().hozir()) } : null; };
+    const buy = f === 'yolda' || f === 'kut' || f === 'hammasi', LB = (f === 'yolda' ? yl : f === 'kut' ? kt : Y).filter((b) => !q || B().norm(supB(b).map(nm).join(' ') + ' ' + b.lines.map((l) => (db.p[l.k] || {}).name).join(' ')).indexOf(q) >= 0 || odam(supB(b).map(nm).join(' '), q) || b.lines.some((l) => tov(db.p[l.k], q))), LT = T.filter((x) => !q || B().norm(x.nom + ' ' + x.tel).indexOf(q) >= 0 || odam(x.nom, q));
+    return {
+      t: 'Taʼminot', s: T.length + ' ta taʼminotchi' + (yl.length ? ', ' + yl.length + ' ta buyurtma yoʻlda' : ''), ic: IC.mashina, icBg: '#7B5FE0', acts: [tug(E.tel ? 'Buyurtma tuzish' : 'Avtomatik xarid', () => P.och('Xarid', E.tun), 'p')].concat(X.owner() || X.has('taminot') ? [tug('Taʼminotchi qoʻshish', () => I().taminotchi({ X, ok: () => self.setState({}) }))] : []),
+      k: [
+        { t: 'Buyurtma qilish kerak', v: K.length + ' ta tovar', s: K.length ? (tan ? mlnU(kSum) + 'lik' : 'Kam qolgan tovarlar') : 'Hamma tovar yetarli', ic: IC.ogoh, r: K.length ? 's' : 'y', on: false, go: () => P.och('Xarid', E.tun) },
+        { t: 'Yoʻldagi buyurtmalar', v: yl.length + ' ta', s: yl.length ? 'Yuk kelganda «Keldi» ni bosing' : 'Yoʻlda buyurtma yoʻq', ic: IC.mashina, r: 'k', on: f === 'yolda', go: () => qoy(self, { f: kn('yolda') }) },
+        { t: 'Tasdiq kutmoqda', v: kt.length + ' ta', s: kt.length ? 'Xodimlar yuborgan buyurtmalar' : 'Kutayotgani yoʻq', ic: IC.soat, r: kt.length ? 's' : 'y', on: f === 'kut', go: () => qoy(self, { f: kn('kut') }) },
+        { t: 'Hamma buyurtmalar', v: Y.length + ' ta', s: Y.filter((b) => b.st === 'keldi').length + ' tasi yetib kelgan', ic: IC.roy, r: 'b', on: f === 'hammasi', go: () => qoy(self, { f: kn('hammasi') }) }
+      ],
+      qPh: buy ? 'Taʼminotchi yoki tovar nomi' : 'Taʼminotchi nomi yoki telefoni', f: [['', 'Taʼminotchilar', T.length], ['yolda', 'Yoʻlda', yl.length], ['kut', 'Tasdiq kutmoqda', kt.length], ['hammasi', 'Hamma buyurtmalar', Y.length]].filter((x) => !x[0] || x[2]).map((x) => [x[1] + ' ' + x[2], f === x[0], () => qoy(self, { f: x[0] })]),
+      jami: buy ? LB.length : LT.length, bosh: s.q ? '«' + s.q + '» topilmadi.' : buy ? E.tel ? 'Hali buyurtma yoʻq. «Buyurtma tuzish» ni bossangiz, yetishmayotgan tovarlar tayyor turadi.' : 'Hali buyurtma yoʻq. «Avtomatik xarid» sahifasida yetishmayotgan tovarlar tayyor turadi.' : 'Taʼminotchi yozilmagan.',
+      r: buy ? LB.slice(0, s.n || KOP).map((b) => { const h = BH[b.st] || BH.kut, kel = b.st === 'ok' ? kelish(b) : null, sm = b.sum || b.lines.reduce((a, l) => a + l.q * (+(db.p[l.k] || {}).cost || 0), 0), N = supB(b).map(nm), qb = supB(b).find((z) => !(b.got || {})[z]), k1 = () => I().buyurtma({ X, id: b.id }); return { ini: P.ini(N[0]), rg: h[1], t: N.join(', '), s: P.nomlar(b.lines.map((l) => { const p = db.p[l.k] || {}; return P.qisqaNom(p.name) + ' ' + son(l.q) + ' ' + (p.unit || ''); }), 3), tg: [yorliq(h[0], h[1])].concat(kel && kel.kech ? [yorliq('Kechikmoqda', 'q')] : []), al: N[0] + ' buyurtmasi, ' + sana(b.at), v: tan && sm ? pul(sm) + ' soʻm' : b.lines.length + ' ta tovar', vs: tan ? b.lines.length + ' ta tovar' : '', izoh: (kop ? B().bname(db, b.br) + ' · ' : '') + (b.by || '') + ' · ' + X.ago(b.at) + (kel ? ' · kelishi ' + kel.kun : ''), vr: '#141A2E', go: k1, b: b.st === 'ok' && qb && X.can('qabul', { br: b.br }).ok ? [tug('Yuk keldi', () => I().tovar({ tur: 'keldi', X, buy: b.id, sup: qb, br: b.br }), 'y', nm(qb) + ': yuk keldi'), tug('Ochish', k1, '', nm(qb) + ' buyurtmasini ochish')] : [b.st === 'kut' && X.has('buyurtmaok') ? tug('Koʻrib chiqish', k1, 'y', N[0] + ' buyurtmasini koʻrib chiqish') : tug('Ochish', k1, '', N[0] + ' buyurtmasini ochish')] }; })
+        : LT.slice(0, s.n || KOP).map((x) => { const z = kerak[x.id], y = yl.filter((b) => supB(b).indexOf(x.id) >= 0), och1 = () => I().taminotchi({ X, id: x.id, ok: () => self.setState({}) }); return { ini: P.ini(x.nom), rg: 'b', t: x.nom, s: [x.tel || 'telefoni yozilmagan', x.kun + ' kunda olib keladi', x.n + ' ta tovar'].join(' · '), tg: y.length ? [yorliq(y.length + ' ta buyurtma yoʻlda', 'k')] : [], al: x.nom + ' maʼlumoti', v: z ? z.n + ' ta tovar kerak' : 'Hammasi yetarli', vs: z && tan ? mlnU(z.sum) + 'lik' : '', vr: z ? '#8A4B00' : '#667085', go: och1, b: (z ? [tug('Buyurtma', () => P.och('Xarid', E.tun, x.id), 'p', x.nom + 'ga buyurtma tuzish')] : []).concat([tug('Tuzatish', och1, '', x.nom + ' maʼlumotini tuzatish')]) }; })
+    };
+  }
+
+  // ---------------------------------------------------------------- Qidiruv va tartib: tovar, mijoz, chek; kartochkasi toʻliq boʻlmagan tovarlar
+  function aqlli(self, E) {
+    const X = E.QX, s = S(self), db = B().load(), J = joylar(X, db), br = A().joy(X, db), CA = B().CA || [], L = B().list(db), tan = X.owner() || X.has('tannarx'), f = s.f || '', kn = (x) => (f === x ? '' : x), qold = (p) => J.map((b) => (J.length > 1 ? H().qisqa(b) + ' ' : '') + son(+((p.s[b] || {}).q) || 0)).join(', ') + ' ' + p.unit;
+    const F = { narx: (p) => !(+p.price > 0), shtrix: (p) => !p.bc, tan: (p) => !(+p.cost > 0), manfiy: (p) => J.some((b) => +((p.s[b] || {}).q) < 0), rasm: (p) => !p.img }, n = {}; Object.keys(F).forEach((k) => { n[k] = L.filter(F[k]).length; });
+    const q = String(s.q || '').trim(), raqam = q.replace(/\s/g, ''), T = f ? L.filter(F[f]).filter((p) => !q || tov(p, B().norm(q))) : q ? I().qidir(q, 60) : [], M = !f && q && (X.owner() || X.has('mijoz')) ? A().mijozlar(q).slice(0, 6) : [], C = !f && /^\d{3,9}$/.test(raqam) && (X.owner() || X.has('qaytarish') || X.has('hisobot')) ? A().chek(raqam) : null, kt = !f && /^\d{8,14}$/.test(raqam) ? I().kodTop(raqam) : null;
+    if (kt && T.indexOf(kt) < 0) T.unshift(kt);
+    const kar = (p) => () => P.kartochka(p.id, E.tun, 'QO-Aqlli');
+    const RT = T.map((p) => { const c = CA[p.cat] || CA[0] || ['', '#F4F5F7', '#4A5463', ''], k = f && f !== 'manfiy'; return { ini: '', ic: c[3], ibg: c[1], ifg: c[2], t: p.name, s: [p.art, c[0], p.bc ? 'shtrix-kod ' + p.bc : 'shtrix-kodi yoʻq'].join(' · '), tg: F.manfiy(p) ? [yorliq('Qoldigʻi manfiy', 'q')] : [], al: p.name + ' kartochkasi', v: +p.price ? pul(p.price) + ' soʻm' : 'narxi yoʻq', vs: qold(p), vr: +p.price ? '#141A2E' : '#A8261F', go: kar(p),
+      b: k ? [tug('Tuzatish', kar(p), 'y', p.name + ' kartochkasini tuzatish')] : f === 'manfiy' ? [tug('Sanash', () => I().qoldiq({ X, br: J.find((b) => +((p.s[b] || {}).q) < 0) || br, K: [p.id] }), 'y', p.name + ' ni sanash')] : [tug('Roʻyxatga', () => (E.tel ? E.tel.royxat(p.id) : I().royxat({ X, br, k: p.id })), 'p', p.name + ' ni tez roʻyxatga qoʻshish'), tug('Kartochka', kar(p), '', p.name + ' kartochkasini ochish')] }; });
+    const RM = M.map((c) => ({ ini: P.ini(c.name), rg: 'p', t: c.name, s: [c.typ, c.tel].filter(Boolean).join(' · '), tg: [yorliq('Mijoz', 'p')], al: c.name + ' kartasi', v: c.debt ? pul(c.debt) + ' soʻm' : '', vs: c.debt ? 'qarzi' : 'qarzi yoʻq', vr: '#141A2E', go: () => I().mijoz({ X, id: c.id }), b: [tug('Ochish', () => I().mijoz({ X, id: c.id }))] }));
+    const RC = C ? [{ ini: '№', rg: 'y', t: 'Chek №' + C.no, s: P.nomlar(C.L.map((l) => l.nom), 3), tg: [yorliq('Chek', 'y')], al: 'Chek ' + C.no, v: pul(C.L.reduce((a, l) => a + l.sot * l.pr, 0)) + ' soʻm', vs: B().when(C.at), vr: '#141A2E', go: () => I().chek({ X, no: raqam }), b: [tug('Ochish', () => I().chek({ X, no: raqam }))] }] : [];
+    const Z = RC.concat(RM, RT), kk = [['narx', 'Narxi yozilmagan', 'q', IC.yorliq, 'Kassada 0 soʻm chiqadi'], ['manfiy', 'Qoldigʻi manfiy', 'q', IC.ogoh, 'Sanab, haqiqiy sonini yozing'], ['shtrix', 'Shtrix-kodi yoʻq', 's', IC.shtrix, 'Skaner tanimaydi']].concat(tan ? [['tan', 'Tannarxi yoʻq', 's', IC.hamyon, 'Foyda taxminiy hisoblanadi']] : [['rasm', 'Rasmi yoʻq', 'o', IC.lupa, 'Kartochkasiga qoʻshsangiz boʻladi']]);
+    return {
+      t: 'Qidiruv va tartib', s: 'Tovar, mijoz yoki chekni toping; kartochkasi toʻliq boʻlmagan tovarlar ham shu yerda', ic: IC.lupa, icBg: '#B08A00', acts: [],
+      k: kk.map((x) => ({ t: x[1], v: n[x[0]] + ' ta', s: n[x[0]] ? x[4] : 'Hammasi joyida', ic: x[3], r: n[x[0]] ? x[2] : 'y', on: f === x[0], go: () => qoy(self, { f: kn(x[0]) }) })),
+      qPh: 'Tovar nomi, artikul, shtrix-kod, mijoz yoki chek raqami', f: f ? [['Qidiruvga qaytish', false, () => qoy(self, { f: '' })]] : [], jami: Z.length, fokus: 1,
+      bosh: q ? '«' + q + '» topilmadi.' : 'Nomining bir qismini yozing yoki shtrix-kodni skanerlang. Masalan: «vvg 2,5», «90 123» yoki chek raqami.', r: Z.slice(0, s.n || KOP)
+    };
+  }
+
+  // ---------------------------------------------------------------- umumiy koʻrinish
+  const M = { mijozlar, royxat, taminot, aqlli };
+  const YOQ = { npc: true, pcon: false, hr: { acts: [], k: [], f: [], r: [] } };
+  let FAOL = null;
+  if (W.addEventListener) ['qo-db', 'qo-sinx'].forEach((n) => W.addEventListener(n, () => { const x = FAOL; if (x && on() && W.__qoPage === x.sahifa) x.self.setState({ hrT: Date.now() }); else if (x && !on()) x.self.setState({}); }));
+  function hr(self, nom, eski, E) {
+    if (!on()) { FAOL = null; return Object.assign({}, YOQ, eski()); }
+    FAOL = { self, sahifa: W.__qoPage };
+    const m = M[nom](self, E), s = S(self), n = s.n || KOP, F = (v) => P.rang(E.tun, v);
+    const rg = (x) => R[x.rg || 'o'], KB = (x) => ({ t: x.t, v: x.v, s: x.s, ic: x.ic, tb: R[x.r][0], tf: R[x.r][1], bd: x.on ? R[x.r][1] : '#E3E6EB', on: x.on ? 'true' : 'false', go: x.go });
+    const V = F({ t: m.t, s: m.s, icBg: m.icBg, acts: m.acts, k: m.k.map(KB), f: m.f.map((x) => ({ t: x[0], on: x[1] ? 'true' : 'false', go: x[2], bg: x[1] ? '#141A2E' : '#FFFFFF', fg: x[1] ? '#FFFFFF' : '#4A5463', bd: x[1] ? '#141A2E' : '#DDE1E6' })),
+      r: m.r.map((x) => ({ ini: x.ini, icB: !!x.ic, inB: !x.ic, ic: x.ic || '', bg: x.ibg || rg(x)[0], fg: x.ifg || rg(x)[1], t: x.t, s: x.s, tg: x.tg, al: x.al || x.t, v: x.v || '', vs: x.vs || '', vr: x.vr || '#141A2E', izoh: x.izoh || '', izB: !!x.izoh, go: x.go || (() => {}), b: x.b })) });
+    if (E.tun) V.f.forEach((x) => { if (x.on === 'true') { x.bg = '#ECEFF3'; x.fg = '#20252C'; x.bd = '#ECEFF3'; } });
+    Object.assign(V, { ic: m.ic, fB: m.f.length > 0, q: s.q || '', qPh: m.qPh, qGo: (e) => qoy(self, { q: e.target.value }), qBor: !!s.q, qYoq: () => { qoy(self, { q: '' }); setTimeout(() => { const i = W.document.getElementById('hr-q'); if (i) i.focus(); }, 0); }, soni: m.jami + ' ta', bor: m.r.length > 0, yoq: !m.r.length, bosh: m.bosh, kop: m.jami > n, kopT: 'Yana ' + Math.min(KOP, m.jami - n) + ' ta koʻrsatish', kopGo: () => self.setState({ hrS: Object.assign({}, S(self), { n: n + KOP }) }) });
+    if (m.fokus && !self._hrF) { self._hrF = 1; setTimeout(() => { const i = W.document.getElementById('hr-q'); if (i && W.qoHost) i.focus(); }, 60); }
+    return Object.assign({}, YOQ, { npc: false, pcon: true, hr: V });
+  }
+
+  // ---------------------------------------------------------------- kategoriyalar oynasi
+  // kategoriyalar: {n, s — hammasi; L: [{k — kategoriya, n — mahsulot soni, s — sotuv narxidagi qiymati, past — kam qolgani, w — eng kattasiga nisbatan %}]}. Telefon oynasi ham shundan oladi
+  function katM(X) {
+    const db = B().load(), J = joylar(X, db), G = {}, past = {}; let s = 0, n = 0;
+    B().list(db).forEach((p) => { const k = +p.cat || 0, z = G[k] || (G[k] = { k, n: 0, s: 0, past: 0 }); z.n++; n++; J.forEach((b) => { const v = Math.max(0, +((p.s[b] || {}).q) || 0) * (+p.price || 0); z.s += v; s += v; }); });
+    H().kamlar().forEach((r) => { if (J.indexOf(r.br) >= 0) past[r.k] = 1; }); Object.keys(past).forEach((k) => { const p = db.p[k], z = p && G[+p.cat || 0]; if (z) z.past++; });
+    const L = Object.keys(G).map((k) => G[k]).sort((a, b) => b.s - a.s), mx = Math.max.apply(null, L.map((z) => z.s).concat([1])); L.forEach((z) => { z.w = Math.round(100 * z.s / mx); });
+    return { n, s, L };
+  }
+  function kat(X) {
+    const O = Q() && Q().oyna; if (!O || !on()) return false;
+    O.och('ikat', { X }); return true;
+  }
+  if (Q() && Q().oyna) {
+    const O = Q().oyna, e = O.e;
+    O.KOR.ikat = (x) => {
+      const K = katM(x.X);
+      return { t: 'Kategoriyalar', h: '<p>' + e(K.n + ' ta mahsulot, sotuv narxida ' + pul(K.s) + ' soʻm') + '</p><div class="c" style="padding:4px 14px;gap:0">' + K.L.map((z) => '<div class="tv" style="cursor:default"><div><b>' + e(((B().CA || [])[z.k] || ['Boshqa'])[0]) + '</b><small>' + e(z.n + ' ta mahsulot') + (z.past ? ' <span class="bdg wr">' + z.past + ' tasi kam qolgan</span>' : '') + '</small><div style="margin-top:6px;height:6px;border-radius:3px;background:var(--priT)"><div style="height:6px;border-radius:3px;background:var(--pri);width:' + z.w + '%"></div></div></div><div class="sm"><b>' + e(H().pul(z.s)) + '</b></div></div>').join('') + '</div>' };
+    };
+  }
+
+  P.hr = hr; P.hrM = M; P.kat = kat; P.katM = katM;
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-pc-royxat:end*/
+
+/*qo-mob-oyna:begin v1 — kompyuter sahifalarining telefondagi koʻrinishi: buyurtma tuzish, Taʼminot, Roʻyxatlar, Mijozlar, Qidiruv va tartib, «Hamma boʻlimlar».
+  Raqam, saralash va tugmalarni kompyuter sahifasining oʻz modeli beradi (qo-pc-royxat.js, qo-pc-xarid.js), bu yerda faqat tor ekranga chizish: kompyuter sahifasiga qoʻshilgan narsa telefonda ham chiqadi.
+  QOMobIsh.och(boʻlim, taʼminotchi) · bormi(boʻlim) · hammasi() · tasma() — bosh ekrandagi toʻrt tugma · kartochka(k) — mahsulot kartochkasi, yopilsa shu oyna qaytadi
+  Oyna holati: x.n — model nomi, x.st — sahifa holati (kompyuterdagi self.state oʻrnida), x.top va x.yon — surilgan joyi*/
+(function (W) {
+  'use strict';
+  const P = W.QOPc, O = W.QSync && W.QSync.oyna, D = W.document;
+  if (!P || !P.hrM || !P.xarid || !O || W.qoHost || W.QOMobIsh) return;
+  delete W.QOPc;          // telefonda bu belgi qolmaydi: boshqa modullar QOPc bor joyni kompyuter yoki planshet deb biladi
+  const I = () => W.QOIsh, B = () => W.qoDB, H = () => W.QOHis, A = () => W.QOAmal, X = () => (W.__qoX ? W.__qoX() : null), e = O.e, KOP = 40;
+  const tun = () => D.documentElement.classList.contains('qo-night') || /Tun$/.test(W.__qoPage || ''), asos = (n) => String(n || '').replace(/Tun$/, '');
+  const sahifaga = (n) => { if (W.qoGo) W.qoGo('QO-M-' + n + (tun() ? 'Tun' : '')); };
+
+  const IC = {
+    qidir: O.I.qidir, x: O.I.x, qalam: O.I.qalam, minus: O.I.minus, plus: O.I.plus, ok: O.I.ok, ong: O.I.ong, yuk: O.I.yuk,
+    kochir: 'M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z',
+    buy: 'M11 9h2V6h3V4h-3V1h-2v3H8v2h3v3zm-4 9c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zm10 0c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2zm-9.83-3.25.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.86-7.01L19.42 4h-.01l-1.1 2-2.76 5H8.53l-.13-.27L6.16 6l-.95-2-.94-2H1v2h2l3.6 7.59-1.35 2.45c-.16.28-.25.61-.25.96 0 1.1.9 2 2 2h12v-2H7.42c-.13 0-.25-.11-.25-.25z',
+    ombor: 'M20 2H4c-1 0-2 .9-2 2v3.01c0 .72.43 1.34 1 1.69V20c0 1.1 1.1 2 2 2h14c.9 0 2-.9 2-2V8.7c.57-.35 1-.97 1-1.69V4c0-1.1-1-2-2-2zm-5 12H9v-2h6v2zm5-7H4V4h16v3z',
+    roy: 'M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm2 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z',
+    mijoz: 'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
+    hisobot: 'M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z',
+    tartib: 'M3 5h2V3c-1.1 0-2 .9-2 2zm0 8h2v-2H3v2zm4 8h2v-2H7v2zM3 9h2V7H3v2zm10-6h-2v2h2V3zm6 0v2h2c0-1.1-.9-2-2-2zM5 21v-2H3c0 1.1.9 2 2 2zm-2-4h2v-2H3v2zM9 3H7v2h2V3zm2 18h2v-2h-2v2zm8-8h2v-2h-2v2zm0 8c1.1 0 2-.9 2-2h-2v2zm0-12h2V7h-2v2zm0 8h2v-2h-2v2zm-4 4h2v-2h-2v2zm0-16h2V3h-2v2zM7 17h10V7H7v10zm2-8h6v6H9V9z',
+    xodim: 'M12 12.75c1.63 0 3.07.39 4.24.9 1.08.48 1.76 1.56 1.76 2.73V18H6v-1.61c0-1.18.68-2.26 1.76-2.73 1.17-.52 2.61-.91 4.24-.91zM4 13c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm1.13 1.1c-.37-.06-.74-.1-1.13-.1-.99 0-1.93.21-2.78.58C.48 14.9 0 15.62 0 16.43V18h4.5v-1.61c0-.83.23-1.61.63-2.29zM20 13c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm4 3.43c0-.81-.48-1.53-1.22-1.85-.85-.37-1.79-.58-2.78-.58-.39 0-.76.04-1.13.1.4.68.63 1.46.63 2.29V18H24v-1.57zM12 6c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3z',
+    yukla: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
+    hamma: 'M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z'
+  };
+  const svg = (d, n, z) => '<svg width="' + n + '" height="' + n + '" viewBox="0 0 24 24" fill="currentColor"' + (z ? ' fill-rule="' + z + '"' : '') + ' aria-hidden="true"><path d="' + d + '"/></svg>';
+
+  O.css(`.mo-u{flex:none;display:flex;flex-direction:column;gap:10px;padding:0 16px 10px;border-bottom:1px solid var(--line)}.mo-u:empty{padding:0;border:0}.mo-iz{font-size:13.5px;line-height:18px;color:var(--mut)}.mo-u .mo-iz{padding:0 4px;margin-top:-6px}
+.mo-s{position:relative}.mo-s>svg{position:absolute;left:14px;top:14px;color:var(--mut);pointer-events:none}.mo-s input[type=text]{height:50px;padding:0 48px 0 45px;font-size:16px;font-weight:600}.mo-s input::placeholder{color:var(--mut);font-weight:500}.mo-s button{position:absolute;right:3px;top:3px;width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--soft)}
+.mo-f{display:flex;gap:8px;overflow-x:auto;margin:0 -16px;padding:1px 16px;scrollbar-width:none}.mo-f::-webkit-scrollbar{display:none}.mo-f button{flex:none;min-height:40px;padding:0 14px;border-radius:20px;background:var(--card);border:1.5px solid var(--line);font-size:14px;line-height:18px;font-weight:700;color:var(--soft);white-space:nowrap}.mo-f button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.mo-l{margin:8px -4px 0;display:flex;flex-direction:column;gap:10px}.mo-l h3{margin:8px 4px -2px}
+.mo-k{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.mo-k button{position:relative;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;min-height:104px;padding:12px 13px;border-radius:18px;background:var(--card);border:1.5px solid var(--line)}.mo-k button[aria-pressed=true]{border-color:var(--pri);box-shadow:0 0 0 1px var(--pri)}.mo-k .t{min-height:34px;padding-right:34px;font-size:13px;line-height:17px;font-weight:600;color:var(--soft)}.mo-k b{margin-top:4px;font-size:19px;line-height:25px;font-weight:800;overflow-wrap:anywhere}.mo-k small{font-size:12.5px;line-height:16px;color:var(--mut)}.mo-ic{position:absolute;right:10px;top:10px;width:30px;height:30px;border-radius:10px;display:flex;align-items:center;justify-content:center}
+.mt-k{background:var(--priT);color:var(--priI)}.mt-y{background:var(--okT);color:var(--ok)}.mt-q{background:var(--badT);color:var(--bad)}.mt-s{background:var(--wrT);color:var(--wr)}.mt-o{background:var(--bg);color:var(--soft)}.mt-p{background:rgb(253,238,246);color:rgb(138,31,98)}.mt-b{background:rgb(238,233,254);color:rgb(85,60,178)}.n .mt-p{background:rgba(255,93,177,.17);color:rgb(255,150,206)}.n .mt-b{background:rgba(165,124,255,.2);color:rgb(196,170,255)}
+.mo-r{display:flex;flex-direction:column;gap:9px;padding:12px 13px;border-radius:18px;background:var(--card);border:1px solid var(--line)}.mo-o{display:block;width:100%}.mo-g{display:grid;grid-template-columns:42px minmax(0,1fr) auto;column-gap:11px;row-gap:2px;align-items:start}.mo-av{width:42px;height:42px;flex:none;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800}.mo-g .mo-av{grid-row:1/3}.mo-g b{font-size:15.5px;line-height:20px;font-weight:700;overflow-wrap:anywhere}.mo-g small{font-size:13px;line-height:18px;color:var(--mut);overflow-wrap:anywhere}.mo-g .mo-v{text-align:right;max-width:39vw}.mo-g b.mo-v{font-weight:800}
+.mo-v.mt-q,.mo-xt small .mt-q{background:none;color:var(--bad)}.mo-v.mt-s,.mo-xt small .mt-s{background:none;color:var(--wr)}.mo-v.mt-o{background:none;color:var(--mut)}
+.mo-tg{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}.mo-tg small{font-size:12.5px;line-height:17px;color:var(--mut)}.mo-y{display:inline-block;padding:3px 9px;border-radius:9px;font-size:12.5px;line-height:17px;font-weight:700}
+.mo-b{display:flex;gap:8px}.mo-n{flex:1 1 0;min-width:0;min-height:44px;padding:4px 10px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);font-size:14px;line-height:17px;font-weight:700;text-align:center}.mo-n.y{background:var(--ok);border-color:var(--ok);color:var(--card)}.mo-n.p{background:var(--pri);border-color:var(--pri);color:var(--priF);display:block}
+.mo-bh{display:flex;align-items:center;gap:11px}.mo-bh>div{flex:1;min-width:0}.mo-bh b{display:block;font-size:16px;line-height:21px;font-weight:800;overflow-wrap:anywhere}.mo-bh small{display:block;font-size:13px;line-height:18px;color:var(--mut)}.mo-bh .mo-v{flex:none;text-align:right;max-width:42vw}
+.mo-yr{display:flex;align-items:center;gap:10px;padding-top:10px;border-top:1px solid var(--line)}.mo-yr>div:first-child{flex:1;min-width:0}.mo-yr b{display:block;font-size:14.5px;line-height:19px;font-weight:700;overflow-wrap:anywhere}.mo-yr small{display:block;margin-top:1px;font-size:13px;line-height:18px;color:var(--mut)}.mo-yr .mo-n{flex:none;padding:4px 14px}.mo-yr.ust{flex-direction:column;align-items:stretch}.mo-yr.ust .mo-n{flex:1 1 0}
+.mo-ch{width:44px;height:44px;margin:-10px -8px -10px -10px;flex:none;display:flex;align-items:center;justify-content:center}.mo-ch i{width:24px;height:24px;border-radius:8px;border:2px solid var(--mut);display:flex;align-items:center;justify-content:center;color:transparent}.mo-ch[aria-checked=true] i{background:var(--pri);border-color:var(--pri);color:var(--priF)}
+.mo-xr{display:flex;align-items:flex-start;gap:9px;padding-top:12px;border-top:1px solid var(--line)}.mo-xt{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:5px}.mo-xt>b{font-size:15px;line-height:20px;font-weight:700;overflow-wrap:anywhere}.mo-xt small{font-size:13px;line-height:18px;color:var(--mut)}.mo-xr.yo .mo-xt>b,.mo-xr.yo .mo-xq{opacity:.55}.mo-xq{align-self:stretch;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px}.mo-xq .mo-v{text-align:right}.mo-xq .mo-v b{display:block;font-size:15px;line-height:19px;font-weight:800;white-space:nowrap}.mo-xr .xk{margin:-10px -9px 0 -6px}
+.mo-jm{flex:1 1 100%;display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:13.5px;line-height:18px;color:var(--soft)}.mo-jm b{font-size:20px;line-height:26px;font-weight:800;color:var(--ink);white-space:nowrap}.mo-jm+.p{flex:1 1 100%}.pq>.mo-p2{flex:1 1 130px;min-width:0;padding:4px 10px;font-size:15px;line-height:19px;white-space:normal}.tg.mo-tb{width:100%;min-height:56px;padding:0 13px;border-radius:18px;background:var(--card);border:1px solid var(--line);justify-content:space-between;flex-direction:row-reverse;color:var(--ink);line-height:19px}
+.mo-sn{min-width:26px;height:26px;padding:0 7px;border-radius:13px;background:var(--bad);color:var(--card);font-size:13px;font-weight:800;display:flex;align-items:center;justify-content:center}`);
+
+  // ---------------------------------------------------------------- boʻlaklar
+  const RG = {}, VR = { '#A8261F': 'mt-q', '#8A4B00': 'mt-s', '#667085': 'mt-o' }; ['k', 'y', 'q', 's', 'p', 'b', 'o'].forEach((r) => { RG[r] = 'mt-' + r; });
+  let F = [];          // chizilgan tugmalarning ishi: data-v — shu qatordagi oʻrni
+  const g = (f, al) => ' data-a="mo" data-v="' + (F.push(f) - 1) + '"' + (al ? ' aria-label="' + e(al) + '"' : '');
+  O.AM.mo = (v) => { const f = F[+v]; if (f) f(); return 'joyida'; };
+  // mijoz statusi (z.hk): hamma joydagi kabi belgi + nom va yuz (qo-ish2.js holB)
+  const yor = (z) => (z.hk && I().holB ? I().holB(z.hk, 20) : '<span class="mo-y ' + RG[z.r || 'o'] + '">' + e(z.t) + '</span>');
+  const tug = (z) => '<button type="button" class="mo-n ' + (z.a || '') + '"' + g(z.go, z.al && z.al !== z.t ? z.al : '') + '>' + e(z.t) + '</button>';
+  const yana = (n, f) => '<button type="button" class="p q"' + g(f) + '>' + e('Yana ' + n + ' ta koʻrsatish') + '</button>';
+  const belgi = (r) => '<span class="mo-av' + (r.ibg ? '" style="background:' + P.rang(tun(), r.ibg) + ';color:' + P.rang(tun(), r.ifg) + '"' : ' ' + RG[r.rg || 'o'] + '"') + '>' + (r.ic ? svg(r.ic, 24, r.rule) : e(r.ini)) + '</span>';
+  const korsat = (L) => '<div class="mo-k">' + L.map((z) => '<button type="button" aria-pressed="' + !!z.on + '"' + g(z.go) + '><span class="t">' + e(z.t) + '</span><b>' + e(z.v) + '</b><small>' + e(z.s) + '</small><span class="mo-ic ' + RG[z.r] + '">' + svg(z.ic, 18) + '</span></button>').join('') + '</div>';
+  function qator(r) {
+    const ichi = '<span class="mo-g">' + belgi(r) + '<b>' + e(r.t) + '</b>' + (r.v ? '<b class="mo-v ' + (VR[r.vr] || '') + '">' + e(r.v) + '</b>' : '<i></i>') + '<small>' + e(r.s) + '</small>' + (r.vs ? '<small class="mo-v">' + e(r.vs) + '</small>' : '<i></i>') + '</span>';
+    return '<div class="mo-r">' + (r.go ? '<button type="button" class="mo-o"' + g(r.go) + '>' + ichi + '</button>' : ichi) + (r.tg.length || r.izoh ? '<div class="mo-tg">' + r.tg.map(yor).join('') + (r.izoh ? '<small>' + e(r.izoh) + '</small>' : '') + '</div>' : '') + (r.b.length ? '<div class="mo-b">' + r.b.map(tug).join('') + '</div>' : '') + '</div>';
+  }
+  const belg = (on, f, al) => '<button type="button" class="mo-ch" role="checkbox" aria-checked="' + on + '"' + g(f, al) + '><i>' + svg(IC.ok, 19) + '</i></button>';
+
+  // ---------------------------------------------------------------- oyna: birinchi marta toʻliq chiziladi, keyin faqat oʻzgaradigan joylari almashadi (qidiruv maydoni buzilmaydi, surilgan joyi saqlanadi)
+  const KORIN = {}, QID = {};
+  const yangiX = (o) => { const x = Object.assign({ st: {}, top: 0, yon: 0 }, o); x.self = { state: x.st, setState: (z) => { Object.assign(x.st, z); qayta(x); }, say: (t) => O.toast(t), flash: (t) => O.toast(t) }; return x; };
+  const qism = (n, x) => { F = []; return KORIN[n](x); };
+  const chiplar = (x, L) => L.map((c) => '<button type="button" aria-pressed="' + !!c[1] + '"' + g(() => { x.tepaga = 1; c[2](); }) + '>' + e(c[0]) + '</button>').join('');
+  const ust = (k) => '<div class="mo-u">' + (k.iz ? '<p class="mo-iz">' + e(k.iz) + '</p>' : '') + (k.q ? '<div class="mo-s">' + svg(IC.qidir, 22) + '<input type="text" name="q" data-f0 value="' + e(k.q.v) + '" placeholder="' + e(k.q.ph) + '" aria-label="' + e(k.q.ph) + '" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" data-a="motoza" aria-label="Qidiruvni tozalash"' + (k.q.v ? '' : ' hidden') + '>' + svg(IC.x, 20) + '</button></div>' : '') + (k.f ? '<div class="mo-f" role="group" aria-label="Saralash">' + k.f + '</div>' : '') + '</div>';
+  function ula(x, s) {
+    const m = s.querySelector('.m'), f = s.querySelector('.mo-f'), i = s.querySelector('.mo-s input'), z = x.joy ? [...s.querySelectorAll('[data-gu]')].find((y) => y.getAttribute('data-gu') === x.joy) : null;
+    x.joy = '';
+    m.scrollTop = z ? z.offsetTop - m.offsetTop - 10 : x.top; x.top = m.scrollTop;
+    m.addEventListener('scroll', () => { x.top = m.scrollTop; }, { passive: true });
+    if (f) { f.scrollLeft = x.yon; f.addEventListener('scroll', () => { x.yon = f.scrollLeft; }, { passive: true }); }
+    if (i) i.addEventListener('keydown', (y) => { if (y.key === 'Enter') i.blur(); });
+  }
+  function qayta(x) { if (x.kut) return; x.kut = 1; Promise.resolve().then(() => { x.kut = 0; yangila(x); }); }
+  function yangila(x) {
+    const V = O.holat(); if (!V || V.x !== x || !KORIN[V.n]) return;
+    const r = O.ildiz(), s = r.querySelector('.s.kg'); if (!s) return;
+    const q = (c) => s.querySelector(c), a = r.activeElement, nom = a && a.tagName === 'BUTTON' && s.contains(a) ? a.getAttribute('aria-label') || a.textContent : '', k = qism(V.n, x), past = q('.pq'), f = q('.mo-f'), m = q('.m'), iz = q('.mo-u>.mo-iz');
+    if (!past !== !k.past || !f !== !k.f || !iz !== !k.iz) { O.chiz(); return; }
+    const t = x.tepaga ? 0 : m.scrollTop; x.tepaga = 0;
+    s.setAttribute('aria-label', k.t); q('.h h2').textContent = k.t; if (iz) iz.textContent = k.iz;
+    if (f) { const y = f.scrollLeft; f.innerHTML = k.f; f.scrollLeft = y; }
+    m.innerHTML = k.h; m.scrollTop = t; x.top = m.scrollTop;
+    if (past) past.innerHTML = k.past;
+    if (W.QOTil) W.QOTil.hozir(s);
+    if (nom) { const b = [...s.querySelectorAll('button')].find((z) => (z.getAttribute('aria-label') || z.textContent) === nom); if (b) b.focus({ preventScroll: true }); }
+  }
+  let qT = 0;
+  const qidir = (n, x, v) => { x.q = v; const b = O.ildiz().querySelector('.mo-s button'); if (b) b.hidden = !v; clearTimeout(qT); qT = setTimeout(() => { x.tepaga = 1; QID[n](x, v); yangila(x); }, v ? 120 : 0); };
+  O.AM.motoza = (v, x) => { const i = O.ildiz().querySelector('.mo-s input'); i.value = ''; i.focus({ preventScroll: true }); qidir(O.holat().n, x, ''); return 'joyida'; };
+  function oyna(n, f, qid) {
+    KORIN[n] = f; if (qid) { QID[n] = qid; O.KI[n] = (x, nom) => { if (nom === 'q') qidir(n, x, x.q); }; }
+    O.KOR[n] = (x) => { const k = qism(n, x); return { t: k.t, keng: 1, ust: ust(k), h: k.h, past: k.past, keyin: (s) => ula(x, s) }; };
+  }
+  // ustiga ochilgan umumiy oyna (sanoq, qabul, tovar qoʻshish) ishini tugatib yopilsa, hammasi emas, faqat oʻsha oyna yopiladi. Foydalanuvchi bosgan «Yopish» esa hammasini yopadi
+  const yop0 = O.yop;
+  O.yop = () => { const L = O.yigin(); let i = L.length - 1; while (i >= 0 && !KORIN[L[i][0]]) i--; if (i < 0 || i === L.length - 1) yop0(); else while (O.yigin().length > i + 1) O.orqa(); };
+  // boshqa qurilmada yoki ustidagi oynada oʻzgargani ochiq oynada ham koʻrinadi
+  let dT = 0;
+  ['qo-db', 'qo-sinx'].forEach((n) => W.addEventListener(n, () => { clearTimeout(dT); dT = setTimeout(() => { const V = O.holat(); if (V && KORIN[V.n]) { if (P.on()) yangila(V.x); else O.yop(); } }, 60); }));
+
+  // ---------------------------------------------------------------- telefondagi roʻyxat: savat sahifaning oʻzida (suzuvchi tugma), kerak boʻlsa avval bosh ekranga oʻtiladi
+  function roy(f) {
+    const q = () => { const s = W.QOM && W.QOM.royS; return s && s.sahifa === W.__qoPage ? s : null; };
+    if (q()) { f(q()); return; }
+    O.yop(); sahifaga(X().owner() ? 'Bosh' : 'Xodim');
+    let n = 0; const t = setInterval(() => { if (!q() && ++n < 40) return; clearInterval(t); if (q()) f(q()); }, 50);
+  }
+  const TEL = {
+    savat: (id) => { O.yop(); roy((s) => s.och(id)); },
+    royxat: (k) => roy((s) => { const p = B().load().p[k] || {}, nom = s.qosh(k); O.toast('Roʻyxatga qoʻshildi: ' + (p.name || '') + (nom ? ' → ' + nom : ''), 'Ochish', () => { O.yop(); s.panel(); }); })
+  };
+
+  // ---------------------------------------------------------------- roʻyxatlar: Taʼminot, Roʻyxatlar, Mijozlar, Qidiruv va tartib
+  // raqamli kartalar saralanmagan holatda turadi: bosilsa, oʻrniga shu saralangan qatorlar chiqadi (saralash tugmasi yoʻq «Qidiruv va tartib» da kartalarning oʻzi saralaydi)
+  oyna('mroy', (x) => {
+    const s = x.st.hrS || {}, m = P.hrM[x.n](x.self, { QX: X(), tun: tun(), tel: TEL }), n = s.n || KOP;
+    return { t: m.t, iz: m.s, q: { v: s.q || '', ph: m.qPh }, f: chiplar(x, m.f),
+      h: '<div class="mo-l">' + (s.q || (s.f && m.f.length) ? '' : korsat(m.k.map((z) => Object.assign({}, z, { go: () => { x.tepaga = 1; z.go(); } })))) + (m.r.length ? m.r.map(qator).join('') : '<div class="bosh">' + e(m.bosh) + '</div>') + (m.jami > n ? yana(Math.min(KOP, m.jami - n), () => x.self.setState({ hrS: Object.assign({}, x.st.hrS, { n: n + KOP }) })) : '') + '</div>',
+      past: m.acts.map((z) => '<button type="button" class="p' + (z.a ? '' : ' q') + (m.acts.length > 1 ? ' mo-p2' : '') + '"' + g(z.go) + '>' + e(z.t) + '</button>').join('') };
+  }, (x, v) => { x.st.hrS = Object.assign({}, x.st.hrS, { q: v, n: KOP }); });
+
+  // ---------------------------------------------------------------- buyurtma tuzish
+  const blok = (r, ic, t, s, h, o) => '<section class="mo-r"' + (o || '') + '><div class="mo-bh"><span class="mo-av ' + RG[r] + '">' + svg(ic, 23) + '</span><div><b>' + e(t) + '</b>' + (s ? '<small>' + e(s) + '</small>' : '') + '</div></div>' + h + '</section>';
+  const E0 = { KSD: { cards: [] }, KC: {}, detOpen: () => ({}), ksVals: () => ({}), DPAL: {}, DIC: { swap: IC.kochir, truck: IC.yuk }, tun: false };
+  oyna('mxar', (x) => {
+    const Y = X(), h = (k) => Y.owner() || Y.has(k), narx = h('tannarx') || h('taminot') || h('buyurtmaok'), V = P.xarid(x.self, Object.assign({ QX: Y, QDB: B() }, E0)), gr = x.gr || (x.gr = {});
+    const bor = V.groups.some((z) => z.has), tr = x.trH ? V.trs : V.trs.slice(0, 2);
+    const tasdiq = V.bq.on ? blok('s', IC.roy, V.bq.t, '', V.bq.rows.map((r) => '<div class="mo-yr ust"><div><b>' + e(r.t) + '</b><small>' + e(r.s) + '</small></div><div class="mo-b">' + tug({ t: 'Koʻrish', go: r.kor }) + (r.can ? tug({ t: 'Tasdiqlash', go: r.ok, a: 'y' }) : r.mine ? tug({ t: 'Qaytarib olish', go: r.no }) : '') + '</div></div>').join('')) : '';
+    const kochir = V.trBor && V.trs.length ? blok('k', IC.kochir, 'Avval koʻchiring', 'Bir filialda ortiqcha, boshqasida kam', tr.map((t) => '<div class="mo-yr"><div><b>' + e(t.name) + '</b><small>' + e(t.route + ' · ' + t.qTxt) + '</small></div>' + (t.done ? yor({ t: t.holat, r: 'k' }) : h('kochirish') ? tug({ t: t.btn, go: t.go, al: t.goLabel }) : '') + '</div>').join('')
+      + (V.trs.length > tr.length || (V.trN > 1 && h('kochirish')) ? '<div class="mo-b">' + (V.trs.length > tr.length ? tug({ t: 'Yana ' + (V.trs.length - tr.length) + ' ta', go: () => { x.trH = 1; yangila(x); } }) : '') + (V.trN > 1 && h('kochirish') ? tug({ t: 'Hammasini soʻrash', go: V.trAll }) : '') + '</div>' : '')) : '';
+    const qat = (r) => '<div class="mo-xr' + (r.on === 'true' ? '' : ' yo') + '">' + belg(r.on, r.tog, r.chkLabel) + '<div class="mo-xt"><b>' + e(r.name) + '</b><small>' + (r.br.length > 1 ? 'Erkin / chegara: ' + r.br.map((b) => '<span class="' + (b.r ? RG[b.r] : '') + '">' + e(b.n + ' ' + b.free + ' / ' + b.rop) + '</span>').join(' · ') : r.br.map((b) => e('Erkin ' + b.free + ', chegara ' + b.rop)).join('')) + '</small>'
+      + yor({ t: r.dt + ', ' + r.ds, r: r.qol ? 'o' : r.r }) + '<div class="mo-xq"><div class="mq"><button type="button"' + g(r.dec, r.decLabel) + '>' + svg(IC.minus, 18) + '</button><button type="button" class="n"' + g(r.yoz, r.yozLabel) + '>' + e(r.qTxt) + '</button><button type="button"' + g(r.inc, r.incLabel) + '>' + svg(IC.plus, 18) + '</button></div>' + (narx ? '<div class="mo-v"><b>' + e(r.sum) + '</b><small>× ' + e(r.cost) + '</small></div>' : '') + '</div>' + (r.split && / · /.test(r.split) ? '<small>' + e(r.split) + '</small>' : '') + '</div><button type="button" class="xk"' + g(r.rm, r.rmLabel) + '>' + svg(IC.x, 20) + '</button></div>';
+    const guruh = (z) => { const n = gr[z.id] || 20, qol = z.rows.length - n; return '<section class="mo-r" data-gu="' + e(z.id || '') + '"><div class="mo-bh">' + (z.has ? belg(z.on, z.tog, z.chkLabel) : '') + '<div><b>' + e(z.name) + '</b>' + (z.has ? '<small>' + e(z.selTxt) + '</small>' : '') + '</div>' + (z.has && narx ? '<b class="mo-v">' + e(z.sum) + '</b>' : '') + (z.tah ? '<button type="button" class="xk"' + g(z.tahrir, z.name + ' maʼlumotini tuzatish') + '>' + svg(IC.qalam, 20) + '</button>' : '') + '</div><p class="mo-iz">' + e(z.has ? z.leadTxt : z.emptyTxt || z.leadTxt) + '</p>' + z.rows.slice(0, n).map(qat).join('') + (qol > 0 ? yana(Math.min(20, qol), () => { gr[z.id] = n + 20; yangila(x); }) : '') + '</section>'; };
+    const yolda = V.way.length ? blok('b', IC.yuk, 'Yoʻlda', '', V.way.map((w) => '<div class="mo-yr ust"><div><b>' + e(w.title) + '</b><small' + (w.r === 's' ? ' style="color:var(--wr);font-weight:700"' : '') + '>' + e(w.sub) + '</small></div><div class="mo-b">' + (w.kor ? tug({ t: 'Koʻrish', go: w.kor }) : '') + (w.t === 't' || h('qabul') ? tug({ t: w.btn, go: w.got, a: w.btn === 'Keldi' ? 'y' : '', al: w.gotLabel }) : '') + '</div></div>').join(''), ' data-gu="*yolda"') : '';
+    return { t: 'Buyurtma tuzish',
+      h: '<div class="mo-l">' + tasdiq + kochir + V.groups.map(guruh).join('') + '<button type="button" class="p q"' + g(V.recalc) + '>' + svg(IC.plus, 20) + 'Tovar qoʻshish</button>' + (V.hasRm ? '<button type="button" class="p k q"' + g(V.undoRm) + '>' + e(V.rmTxt) + '</button>' : '')
+        + (bor && h('buyurtmaok') ? '<button type="button" class="tg mo-tb" role="switch" aria-checked="' + V.tgOn + '"' + g(V.tgTog) + '><i></i><span>Taʼminotchilarga Telegramda yuborish</span></button>' : '') + yolda + '</div>',
+      past: bor ? '<div class="mo-jm"><span>' + e(V.x2.sub[0].toUpperCase() + V.x2.sub.slice(1)) + '</span>' + (narx && !V.noSel ? '<b>' + e(V.total) + '</b>' : '') + '</div><button type="button" class="p' + (V.ordOff === 'true' ? ' q' : '') + '"' + g(V.order) + '>' + e(V.ordTxt) + '</button>' : '' };
+  });
+
+  // ---------------------------------------------------------------- boʻlimlar: kompyuterdagi yon menyuning oʻzi. Ruxsat ham oʻsha sahifaniki (X.page), shuning uchun har lavozim telefonda ham kompyuterdagi boʻlimlarini koʻradi
+  const royx = (n) => (o) => O.och('mroy', yangiX({ n, st: o && o.f ? { hrS: { f: o.f } } : {} })), joylar = (Y, db) => { const c = Y.ctx(db); return c.owner ? db.br.map((b) => b.id) : c.places.filter((p) => p.open).map((p) => p.br); };
+  const ega = () => X().owner(), chiqib = (n) => () => { O.yop(); sahifaga(n); };
+  const BOLIM = [
+    { k: 'Xarid', t: 'Buyurtma tuzish', q: 'Buyurtma', s: 'Yetishmayotgan tovarlar taʼminotchilar boʻyicha tayyor', ic: IC.buy, r: 'b', go: (sup) => O.och('mxar', yangiX({ joy: typeof sup === 'string' ? sup : '' })),
+      n: (Y, db) => (Y.has('buyurtmaok') ? Object.keys(db.buy || {}).filter((z) => db.buy[z].st === 'kut' && joylar(Y, db).indexOf(db.buy[z].br) >= 0).length : 0) },
+    { k: 'Taminot', t: 'Taʼminot', s: 'Taʼminotchilar va yoʻldagi buyurtmalar', ic: IC.yuk, r: 's', go: royx('taminot') },
+    { k: 'Ombor', t: 'Ombor', s: 'Qoldiq va mahsulot kartochkalari', ic: IC.ombor, r: 'k', go: () => { O.yop(); kart('', 'list'); } },
+    { k: 'Royxat', t: 'Kutayotgan roʻyxatlar', q: 'Kutayotgan', s: 'Kassada kutayotgan va band qilingan tovarlar', ic: IC.roy, r: 'p', go: royx('royxat'),
+      n: (Y, db) => joylar(Y, db).reduce((a, b) => a + A().kutgan(Y, b).filter((r) => r.sid === Y.meId(db) || Y.has('sotuv', b)).length, 0) },
+    { k: 'Mijozlar', t: 'Mijozlar', s: 'Qarzlar, toʻlovlar va xaridlar', ic: IC.mijoz, r: 'p', go: (o) => (ega() ? chiqib('Mijozlar')() : royx('mijozlar')(o)) },
+    { k: 'Hisobot', t: 'Hisobotlar', s: 'Savdo, cheklar va tovarlar tahlili', ic: IC.hisobot, r: 'y', go: chiqib('Hisobot') },
+    { k: 'Aqlli', t: 'Qidiruv va tartib', s: 'Narxi, shtrix-kodi yoki tannarxi yoʻq tovarlar', ic: IC.tartib, r: 's', go: royx('aqlli') },
+    { k: 'Xodimlar', t: 'Xodimlar', s: 'Ish joyi, huquqlar va smenalar', ic: IC.xodim, r: 'k', go: chiqib('Xodimlar') }
+  ];
+  const tayyor = () => { const Y = X(); return !!(P.on() && Y && !Y.locked() && Y.meId(Y.get())); };
+  const ochiqmi = (z) => X().page('QO-' + z.k);
+  const hammasi = () => (tayyor() ? BOLIM.filter(ochiqmi) : []);
+  const soni = (z) => { try { return z.n ? z.n(X(), B().load()) : 0; } catch (y) { return 0; } };
+  const bormi = (k) => hammasi().some((z) => z.k === k);
+  function och(k, o) { const z = hammasi().find((y) => y.k === k); if (!z) return false; z.go(o); return true; }
+  const YANA = [];          // boʻlim boʻlmagan ishlar: boshqa modullar qoʻshadi — {t, s, ic, r, bor(Y), go}
+  const qatorBor = (t) => tayyor() && (hammasi().some((z) => z.t === t) || YANA.some((z) => z.t === t && z.bor(X())));          // «Hamma boʻlimlar» da shu odamga shunday nomli qator chiqadimi (izlash uchun)
+  oyna('mhamma', () => {
+    const Y = X(), qat = (z) => { const n = soni(z); return '<button type="button" class="o"' + g(() => z.go()) + '><span class="mo-av ' + RG[z.r] + '">' + svg(z.ic, 24) + '</span><span class="t"><b>' + e(z.t) + '</b><small>' + e(z.s) + '</small></span>' + (n ? '<span class="mo-sn">' + n + '</span>' : '') + svg(IC.ong, 22) + '</button>'; }, L = tayyor() ? YANA.filter((z) => z.bor(Y)) : [];
+    return { t: 'Hamma boʻlimlar', h: '<div class="mo-l">' + hammasi().map(qat).join('') + (L.length ? '<h3>Tez ishlar</h3>' + L.map(qat).join('') : '') + '</div>' };
+  });
+  // ---------------------------------------------------------------- bugungi ishlar: kompyuterdagi qoʻngʻiroqcha va «Bugun nima qilish kerak» kartasining roʻyxati (QOHis.vazifa). Egasining telefonida shu roʻyxat bosh ekranning oʻzida turadi
+  const ISHIC = { clipboard: IC.roy, cart: IC.buy, swap: IC.kochir, wallet: O.I.pul, warn: O.I.ogoh, hourglass: O.I.soat }, ISHR = { p: 'p', v: 'b', b: 'k', a: 's', r: 'q', g: 'y' };
+  const ishlar = () => { try { return tayyor() ? H().vazifa(X()) : []; } catch (y) { return []; } };
+  function bajar(v) {
+    const Y = X(), db = B().load(), J = joylar(Y, db), top = (n, f) => { const k = Object.keys(db[n] || {}).find((i) => f(db[n][i])); return k ? db[n][k] : null; };
+    if (v.oyna === 'qosh') { W.QOQosh.och('katalog'); return; }
+    if (v.oyna === 'qoldiq') { I().qoldiq({ X: Y, br: v.br, K: v.K }); return; }
+    if (v.oyna === 'narx') { I().narx({ X: Y, K: v.K }); return; }
+    if (v.oyna === 'kommunal') { W.QOKommunal.oyna.och({ X: Y, id: v.kom }); return; }
+    if (v.oyna === 'kochir') { const jon = v.id === 'jon', r = top('kochir', (z) => z.st === (jon ? 'kut' : 'yolda') && J.indexOf(jon ? z.dan : z.br) >= 0); I().kochir({ X: Y, br: r ? (jon ? r.dan : r.br) : undefined }); return; }
+    if (v.id === 'roy') { if (!och('Royxat', { f: 'navbat' })) roy((s) => s.panel()); return; }
+    if (v.id === 'qarz') { if (!och('Mijozlar', { f: 'otgan' })) I().mijozlar({ X: Y, f: 'kech' }); return; }
+    if (v.id === 'yuk') {
+      if (och('Taminot', { f: 'yolda' }) || och('Xarid', '*yolda')) return;
+      const b = top('buy', (z) => z.st === 'ok' && J.indexOf(z.br) >= 0), s = b ? b.lines.map((l) => (db.p[l.k] ? db.p[l.k].sup || '-' : '')).find((z) => z && !(b.got || {})[z]) : '';
+      if (s) I().tovar({ tur: 'keldi', X: Y, br: b.br, buy: b.id, sup: s === '-' ? '' : s });
+      return;
+    }
+    if ((v.id === 'kam' || v.id === 'tas') && och('Xarid')) return;
+    O.yop(); kart('', 'list', { flt: v.id === 'olik' ? 'sekin' : 'kam' });
+  }
+  oyna('mish', () => {
+    const L = ishlar();
+    return { t: 'Bugungi ishlar', h: '<div class="mo-l">' + (L.length ? L.map((v) => '<button type="button" class="o"' + g(() => bajar(v)) + '><span class="mo-av ' + RG[ISHR[v.c] || 'k'] + '">' + svg(ISHIC[v.icon] || IC.roy, 24) + '</span><span class="t"><b>' + e(v.title) + '</b><small>' + e(v.sub) + '</small></span>' + svg(IC.ong, 22) + '</button>').join('') : '<div class="bosh">Hozir kutayotgan ish yoʻq</div>') + '</div>' };
+  });
+  const ishOch = () => O.och('mish', yangiX({}));
+  YANA.push({ t: 'Bugungi ishlar', s: 'Kutayotgan roʻyxat, yuk, qarz va qoldiqlar', ic: IC.ok, r: 'q', bor: (Y) => !Y.owner(), n: () => ishlar().length, go: ishOch });
+  const kom = () => W.QOKommunal && W.QOKommunal.oyna;
+  YANA.push({ t: 'Kommunal toʻlovlar', s: 'Svet, gaz, suv va ijara vaqtini eslatadi', ic: O.I.svet, r: 's', bor: () => !!(kom() && kom().kor()), n: () => W.QOKommunal.ishlar(X()).length, go: () => kom().och({ X: X() }) });
+  // xodimning bosh ekranidagi karta: roʻyxat, tasdiq va kam qolgani shu ekranning oʻzida ham bor, shuning uchun boshqasi boʻlsa, oʻsha yoziladi
+  function ishK() {
+    const Y = tayyor() ? X() : null, L = Y && !Y.owner() ? ishlar() : [], z = L.find((v) => !/^(roy|tas|kam)$/.test(v.id)) || L[0], c = L.length ? P.rang(tun(), L.some((v) => v.prio === 'y') ? RANG.s : RANG.k) : [];
+    return { bor: L.length > 0, n: String(L.length), s: z ? z.title : '', al: 'Bugungi ishlar, ' + L.length + ' ta', ib: c[0], ic: c[1], go: ishOch };
+  }
+  // bosh ekrandagi toʻrt tugma: pastki menyuda va shu ekranning oʻzida yoʻq boʻlimlar oldin turadi
+  const TARTIB = { ega: ['Xarid', 'Taminot', 'Ombor'], xodim: ['Taminot', 'Xarid', 'Hisobot', 'Mijozlar', 'Royxat', 'Ombor', 'Xodimlar'] }, RANG = { k: ['#EBF2FD', '#2A5DBF'], y: ['#E8F7EF', '#167F55'], s: ['#FFF3E0', '#8A4B00'], p: ['#FDEEF6', '#8A1F62'], b: ['#EEE9FE', '#6146C9'], o: ['#EEF1F8', '#4A5463'] };
+  function tasma() {
+    const L = hammasi(), ish = ishK(); if (!L.length) return { bor: false, L: [], ish };
+    const T = TARTIB[ega() ? 'ega' : 'xodim'].map((k) => L.find((z) => z.k === k)).filter(Boolean).slice(0, 3), rg = (r) => P.rang(tun(), RANG[r]);
+    const bir = (z) => { const n = z.k ? soni(z) : L.filter((y) => T.indexOf(y) < 0).reduce((a, y) => a + soni(y), 0), c = rg(z.r); return { t: z.q || z.t, al: z.t + (n ? ', ' + n + ' ta' : ''), d: z.ic, ib: c[0], ic: c[1], nB: n > 0, n: n > 99 ? '99+' : String(n), go: () => z.go() }; };
+    return { bor: true, ish, L: T.concat([{ t: 'Hammasi', ic: IC.hamma, r: 'o', go: () => O.och('mhamma', yangiX({})) }]).map(bir) };
+  }
+
+  // ---------------------------------------------------------------- mahsulot kartochkasi: ochiq turgan oynalar eslab qolinadi va kartochkadan qaytganda oʻsha joyidan davom etadi
+  let qayt = null;
+  function kart(k, view, sar) {          // sar — roʻyxatning saralashi: {flt, fbr, fcat}
+    const uy = ega() ? 'QO-M-Bosh' : 'QO-M-Xodim';
+    const f = () => { try { W.localStorage.setItem('qo-m-karta-v1', JSON.stringify(Object.assign({ id: k, from: uy, role: ega() ? 'egasi' : 'xodim', view, at: Date.now() }, sar ? { sar } : {}))); } catch (z) { /* joy yoʻq */ } sahifaga('Katalog'); };
+    if (asos(W.__qoPage) === 'QO-M-Katalog') { sahifaga(uy.slice(5)); setTimeout(f, 60); } else f();
+  }
+  function kartochka(k) {
+    const L = O.yigin().filter((z) => KORIN[z[0]]), s = asos(W.__qoPage);
+    O.yop(); qayt = null; kart(k, 'card');
+    if (L.length && s !== 'QO-M-Katalog') qayt = { s, L };
+  }
+  W.addEventListener('qo-sahifa', (z) => {
+    const n = asos(z.detail && z.detail.nom), q = qayt; if (!q || n === 'QO-M-Katalog') return;
+    qayt = null; if (n === q.s && tayyor()) q.L.forEach((y) => O.och(y[0], y[1]));
+  });
+
+  // kompyuter modellari sahifa oʻrniga shu yerdagi oynalarni ochadi
+  P.och = (n, t, o) => (n === 'Sotuv' ? roy((s) => s.panel()) : och(n, o));          // telefonda sotuv — roʻyxat oynasi
+  P.kartochka = (k) => kartochka(k);
+  W.QOMobIsh = { v: 1, P, och, bormi, hammasi, tasma, qatorBor, kartochka, yangiX, oyna, yangila, bolim: BOLIM, ich: { g, svg, IC, RG, tug, yor, yanaT: yana, belgi, blok, chiplar, tel: TEL, tun, sahifaga, kart, yana: YANA } };          // ich — shu oynalar oilasiga qoʻshiladigan modullar uchun (qo-mob-ombor.js)
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-mob-oyna:end*/
+
+/*qo-mob-hisobot:begin v1 — telefondagi Hisobot sahifasi kompyuterdagi bilan teng boʻlishi uchun: oʻrtacha chek, ABC tahlili va ombor bandligi kartalari, «batafsil» oynalarining
+  maslahatlari (matni kompyuter modelidan: qo-pc-hisobot.js) va Excel fayli. Ruxsat ham oʻshanday: foydani tannarxni koʻradigan odam, raqamni oʻsha joyning hisobotini koʻradigan odam koʻradi.
+  QOMobIsh.his: joy(X, db, huquq) — hamma joyni koʻradiganga '*', boshqaga oʻz joyi · kart(D, per, E) · izoh(D, per, E) · nasiya(self, X, tun) · nasiyaX(h) · eksport(self, E). Joylari: ulash/umumiy.py mobil_hisobot(), mobil_nasiya()*/
+(function (W) {
+  'use strict';
+  const M = W.QOMobIsh, P = M && M.P;
+  if (!P || !P.his || M.his) return;
+  const H = () => W.QOHis, B = () => W.qoDB, katta = (t) => t[0].toUpperCase() + t.slice(1);
+  const joylar = (X, db, h) => (X.owner() ? db.br : db.br.filter((b) => X.has(h || 'hisobot', b.id)));
+  function joy(X, db, h) { const L = joylar(X, db, h); return L.length && L.length < db.br.length ? L[0].id : '*'; }
+
+  // ---------------------------------------------------------------- ochiq nasiya kartasi: hozirgi qarz va undan muddati oʻtgani
+  function nasiyaX(h, tun) {
+    const R = (v) => P.rang(tun, v), N = h.nasiya(), u = N.sum ? Math.round(100 * N.kechSum / N.sum) : 0;
+    return { o: N, u, nom: 'Ochiq nasiya', v0: N.val, val: N.val + ' soʻm', al: N.sum ? 'Muddati oʻtgan ' + u + '%, muddatida ' + (100 - u) + '%' : 'Ochiq nasiya yoʻq', w1: u + '%', w2: (N.sum ? 100 - u : 0) + '%', c1: R('#D93A33'), c2: R('#CC4C97'), zc: R(N.kech ? '#A8261F' : '#667085'),
+      izoh: N.kech ? N.kechVal + ' muddati oʻtgan' : N.n ? N.n + ' ta mijozda' : 'Hech kim qarz emas', ser: N.bol.map((x) => x / 1e6), lab: ['muddatida', '1–14 kun', '15+ kun'], hi: 2, f: (v) => h.f1(v) };
+  }
+  // kompyuterdagi maslahat {t, btn, msg} → telefondagi [matn, tugma, ish]; ish boshlanishidan oldin «batafsil» oynasi yopiladi
+  const maslahat = (self, L) => (L || []).map((x) => [x.t, x.btn, () => { self.setState({ det: null }); x.msg(); }]);
+  function nasiya(self, X, tun) { const z = P.his.nasiyaD(X, tun); return Object.assign({ title: 'Ochiq nasiya', icon: 'wallet', c: 'p' }, z, { tips: maslahat(self, z.tips) }); }
+
+  // ---------------------------------------------------------------- kartalar
+  const DAVR = ['kun', 'hafta', 'oy', 'yil'], CHEK = 6e5;          // CHEK: oʻrtacha chek chizigʻining toʻla holati (Cheklar kartasidagi bilan bir xil)
+  function kart(D, per, E) {
+    const h = H(), X = E.QX, db = B().load(), kop = db.br.length > 1, L = D.cards, by = {}, R = (v) => P.rang(E.tun, v);
+    L.forEach((c) => { by[c.k] = c; c.need = 'hisobot'; });
+    by.prof.need = 'tannarx'; by.nasiya.need = ['mijoz', 'qarz']; if (by.filial) by.filial.all = 1;
+    const q = (b) => (b === '*' ? '' : ' · ' + h.qisqa(b));
+    L.splice(L.indexOf(by.checks) + 1, 0, { k: 'ortacha', t: 'Oʻrtacha chek', need: 'hisobot', per: DAVR, pd: per, pn: E.PN, br: kop, v: ['asl', 'raqam', 'ustun', 'chiziq'], c: R('#B45309'), ct: R('#FEF3C7'),
+      x: (p, b) => { const z = p || per, o = h.ortacha(z, b); return Object.assign({}, o, { p: z, b, n: h.davr(z, b).cur.n, v0: o.val, val: o.val + ' soʻm', izoh: (o.bor ? o.d + ' ' + o.ds : 'soʻm') + (p && p !== per ? ' · ' + E.PN[p] : ''), w1: Math.min(100, Math.round(1e5 * o.t / CHEK)) + '%' }); } });
+    L.splice(L.indexOf(by.tolov), 0,
+      { k: 'abc', t: 'ABC tahlili', w0: 't', tor: 1, need: 'hisobot', br: kop, x: (p, b) => {
+        const a = h.abc(b); return { b, bor: a.jami > 0, yoq: !a.jami, izoh: a.izoh + q(b), val: [a.A, a.B, a.C].join(' · ') + ' ta tovar', L: [['A', a.A, '80%', '#16A34A'], ['B', a.B, '15%', '#3D6BF5'], ['C', a.C, '5%', '#F59E0B']].map((x) => ({ h: x[0], n: x[1] + ' ta', s: x[2] + ' savdo', w: x[2], c: R(x[3]) })) };
+      } },
+      { k: 'ombor', t: 'Ombor bandligi', w0: 't', tor: 1, need: 'hisobot', br: kop, x: (p, b) => {
+        const J = b === '*' ? joylar(X, db).map((z) => z.id) : [b], Z = h.zaxira('*').L, K = h.joylar('kun').filter((j) => J.indexOf(j.id) >= 0), s = Z.filter((z) => J.indexOf(z.id) >= 0).reduce((a, z) => a + z.sum, 0);
+        return { b, val: K.map((j) => (j.band < 0 ? '—' : j.band + '%')).join(' · '), jami: h.pul(s) + ' soʻmlik tovar', L: K.map((j, i) => ({ n: j.nom, p: j.band < 0 ? '—' : j.band + '%', w: Math.max(0, Math.min(100, j.band)) + '%', c: B().bcol(db, j.id), v: h.pul((Z.find((z) => z.id === j.id) || {}).sum || 0) + ' soʻm', bt: i ? R('1px solid #EEF1F8') : 'none' })) };
+      } });
+    return D;
+  }
+
+  // ---------------------------------------------------------------- «batafsil» oynalari
+  function izoh(D, per, E) {
+    const h = H(), X = E.QX, self = E.self, db = B().load(), key = (self.state || {}).det, st = E.KS.get('m-hisobot').c, j = joy(X, db), o = st[key] || {}, b = o.b || j, p = o.p || per, bosh = (t, icon, c) => ({ title: t, icon, c, kicker: '', value: '', sub: '', meter: '0%', mLo: '', mHi: '', v: 'ok', why: '', what: '', tips: [] });
+    Object.assign(D, { ortacha: bosh('Oʻrtacha chek', 'checks', 'a'), abc: bosh('ABC tahlili', 'kat', 'g'), ombor: bosh('Ombor bandligi', 'store', 'b') });
+    if (!key) return D;
+    const K = {}; P.his.izoh(K, key, { self, QX: X, tun: E.tun, per, KS: { get: () => ({ c: { [key]: Object.assign({}, o, { b }) } }) } });
+    ['prof', 'checks', 'nasiya', 'abc', 'ombor'].concat(j === '*' ? ['olik'] : []).forEach((k) => { if (K[k]) D[k] = Object.assign({}, D[k], K[k], { tips: maslahat(self, K[k].tips) }); });          // bularning davri va filiali kartadagi bilan bir xil
+    D.olik.kicker = katta(h.joyN(j));
+    const O = h.olik(j); if (O.n + O.sekin && M.omb) D.olik.tips = (D.olik.tips || []).concat([[(O.n + O.sekin) + ' ta tovar 45 kundan beri sotilmagan, ularda ' + h.pul(O.sum + O.sekinSum) + ' soʻm turibdi.', 'Roʻyxatini koʻrish', () => { self.setState({ det: null }); M.omb.och({ flt: 'sekin', fbr: j === '*' ? '' : j }); }]]);
+    ['top', 'tolov', 'kat'].forEach((k) => { if (K[k]) D[k].tips = maslahat(self, K[k].tips); });          // bular telefonda davr boʻyicha tanlanadi: raqami sahifaniki, maslahati umumiy
+    if (K.sales) D.sales.tips = (X.can('sozlama', {}).ok ? D.sales.tips : []).concat(maslahat(self, K.sales.tips).slice(X.can('sozlama', {}).ok ? 1 : 0));
+    const z = h.ortacha(p, b), n = h.davr(p, b).cur.n;
+    Object.assign(D.ortacha, { kicker: katta(h.joyN(b)) + ' · ' + E.PL[p], value: z.val + ' soʻm', sub: h.sp(n) + ' ta chek', meter: Math.min(100, Math.round(1e5 * z.t / CHEK)) + '%', mLo: '0', mHi: '600 000 soʻm', v: z.bor ? (z.up ? 'good' : 'warn') : 'ok', why: z.bor ? z.d + ', ' + z.ds + ' nisbatan.' : 'Taqqoslash uchun hali maʼlumot yetarli emas.', what: 'Savdo summasi cheklar soniga boʻlingan: bitta xaridor oʻrtacha qancha pul qoldirgani.', tips: D.checks.tips });
+    return D;
+  }
+  const eksport = (self, E) => P.his.eksport(self, E);
+
+  M.his = { joy, kart, izoh, nasiya, nasiyaX, eksport };
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-mob-hisobot:end*/
+
+/*qo-mob-ombor:begin v1 — telefondagi mahsulotlar roʻyxati kompyuterdagi Ombor sahifasi bilan teng boʻlishi uchun: holat boʻyicha saralash, filial va kategoriya tanlash, kategoriyalar oynasi, Excel fayllari.
+  QOMobIsh.omb: royxat(self, E) — roʻyxat sahifasi uchun qatorlar va tugmalar (ulash/umumiy.py mobil_ombor()) · karta(self, E) — mahsulot kartochkasining kompyuterdagi bilan teng boʻladigan joylari (mobil_karta()) · och({flt, fbr, fcat}) — roʻyxatni saralangan holda ochish · kat() · fayllar()*/
+(function (W) {
+  'use strict';
+  const M = W.QOMobIsh, P = M && M.P, O = W.QSync && W.QSync.oyna, U = M && M.ich;
+  if (!P || !U || !O || M.omb) return;
+  const B = () => W.qoDB, H = () => W.QOHis, X = () => W.__qoX(), e = O.e, KOP = 40, { g, svg, IC, RG } = U;
+  const eksport = () => X().owner() || X().has('eksport');
+
+  // mahsulotning eng yomon holati (tanlangan filiallar boʻyicha): baza oʻzgarmaguncha bir marta hisoblanadi
+  let K0 = null;
+  function holat(db, vis) {
+    if (!K0 || K0.db !== db || K0.rev !== db.rev || K0.n !== db.ev.length) K0 = { db, rev: db.rev, n: db.ev.length, m: {} };
+    const k = vis.join(), m = K0.m[k] || (K0.m[k] = new Map()), Q = B();
+    return (p) => { let v = m.get(p.id); if (v === undefined) { v = 'none'; vis.forEach((b) => { const x = Q.state(p, b); if (Q.SEV[x] > Q.SEV[v]) v = x; }); m.set(p.id, v); } return v; };
+  }
+
+  // ---------------------------------------------------------------- saralash: [kalit, nomi, shart(p, holati, E), 1 — nol boʻlsa ham turadi]
+  const PAST = { kam: 1, ehtiyot: 1, tugagan: 1 };
+  const TUR = [
+    ['kam', 'Kam qolgan', (p, h) => !!PAST[h], 1], ['tugagan', 'Tugagan', (p, h) => h === 'tugagan'], ['ehtiyot', 'Ehtiyotda', (p, h) => h === 'ehtiyot'], ['sekin', 'Sekin va oʻlik', (p, h) => h === 'sekin' || h === 'olik'],
+    ['manfiy', 'Qoldigʻi manfiy', (p, h, z) => z.vis.some((b) => +((p.s[b] || {}).q) < 0)], ['narx', 'Narxsiz', (p) => !(+p.price > 0)], ['tan', 'Tannarxsiz', (p) => !(+p.cost > 0)], ['shtrix', 'Shtrix-kodsiz', (p) => !p.bc],
+    ['tak', 'Takliflar', (p, h, z) => !!z.insBy[p.id], 1], ['rasm', 'Rasmsiz', (p) => !p.img, 1]
+  ];
+  const tanlov = (o) => O.och('mtan', M.yangiX(o));
+  function royxat(self, E) {
+    if (!P.on()) return null;
+    const { s, set, db, R } = E, Q = B(), br = s.fbr && R.brs.indexOf(s.fbr) >= 0 ? s.fbr : '', vis = br ? [br] : R.brs, CA = Q.CA || [], kat = +s.fcat >= 0 && CA[s.fcat] ? +s.fcat : -1, hol = holat(db, vis), z = { vis, insBy: E.insBy };
+    const T = TUR.filter((t) => t[0] !== 'tan' || R.cost), all = kat < 0 ? E.rows : E.rows.filter((p) => (+p.cat || 0) === kat), n = {}, f = T.find((t) => t[0] === s.flt), rows = [];
+    T.forEach((t) => { n[t[0]] = 0; });
+    all.forEach((p) => { const h = hol(p); T.forEach((t) => { if (t[2](p, h, z)) n[t[0]]++; }); if (!f || f[2](p, h, z)) rows.push(p); });
+    if (s.flt === 'sekin') rows.sort((a, b) => b.idle - a.idle);
+    const son = s.fson || KOP, qoy = (o) => { const m = W.document.querySelector('main.m-scroll'); set(Object.assign({ fson: KOP }, o)); if (m && m.scrollTop > 160) m.scrollTop = 0; }, nomi = (b) => (db.br.find((y) => y.id === b) || {}).name || '';
+    // kam qolganini boshqa filialdan olsa boʻladimi (sotib olish shart emas)
+    const DAN = {}; if (f && PAST[s.flt] && db.br.length > 1) H().kamlar().forEach((r) => { if (r.dan && vis.indexOf(r.br) >= 0 && R.brs.indexOf(r.dan) >= 0 && !DAN[r.k]) DAN[r.k] = nomi(r.dan) + 'dan ' + r.kerak; });
+    return {
+      rows, son, brs: vis.map((b) => db.br.find((y) => y.id === b)).filter(Boolean), ids: vis, hol, yana: rows.length - son, yanaGo: () => set({ fson: son + KOP }),
+      izoh: (p) => { const h = hol(p); return h === 'sekin' || h === 'olik' ? p.idle + ' kundan beri sotilmagan' : DAN[p.id] ? 'Transfer · ' + DAN[p.id] : ''; },
+      chips: [['all', 'Hammasi · ' + all.length]].concat(T.filter((t) => t[3] || n[t[0]] || t === f).map((t) => [t[0], t[1] + ' · ' + n[t[0]]])).map((c) => Object.assign(E.chip(c[0] === (f ? s.flt : 'all')), { l: c[1], pick: () => qoy({ flt: c[0] }) })),
+      sar: {
+        canBr: false, sz: true, brB: R.brs.length > 1, br: Object.assign(E.chip(!!br), { l: br ? nomi(br) : 'Filial', al: 'Filial: ' + (br ? nomi(br) : 'Hamma filial') }), brGo: () => tanlov({ t: 'Filial', v: br, L: [['', 'Hamma filial', 'Qoldiq har filial boʻyicha alohida koʻrinadi']].concat(R.brs.map((b) => { const k = H().past(b).n; return [b, nomi(b), k ? k + ' ta tovar kam qoldi' : 'Tovar yetarli']; })), f: (v) => qoy({ fbr: v }) }),
+        kat: Object.assign(E.chip(kat >= 0), { l: kat < 0 ? 'Kategoriya' : CA[kat][0], al: 'Kategoriya: ' + (kat < 0 ? 'Barcha kategoriyalar' : CA[kat][0]) }), katGo: () => O.och('mkat', M.yangiX({ v: kat, f: (v) => qoy({ fcat: v }) })),
+        ex: eksport() && all.length > 0, exGo: () => excel(self, E, rows, vis),
+        filtr: !!(f || br || kat >= 0), toz: () => qoy({ flt: 'all', fbr: '', fcat: -1 })
+      }
+    };
+  }
+  // roʻyxatda koʻrinib turgan mahsulotlar fayli: ustunlari kompyuterdagi Ombor sahifasiniki
+  function excel(self, E, rows, vis) {
+    const db = E.db, Q = B(), BR = vis.map((b) => db.br.find((y) => y.id === b)).filter(Boolean), CA = Q.CA || [], tan = E.R.cost, hol = holat(db, vis);
+    const bosh = ['Artikul', 'Ichki ID', 'Nomi', 'Kategoriya', 'Birlik', 'Sotuv narxi'].concat(tan ? ['Tannarx'] : [], ['Shtrix-kod', 'MXIK', 'Brend'], BR.map((b) => b.name + ' qoldiq'), BR.map((b) => b.name + ' chegara'), ['Holat']);
+    const L = rows.map((p) => [p.art, p.id, p.name, (CA[p.cat] || CA[0] || [''])[0], p.unit, +p.price || 0].concat(tan ? [+p.cost || 0] : [], [p.bc ? '\'' + p.bc : '', p.mxik ? '\'' + p.mxik : '', p.brand || ''], BR.map((b) => Q.bs(p, b.id).q || 0), BR.map((b) => Q.calc(p, b.id).rop), [(E.ST[hol(p)] || E.ST.ok)[0]]));
+    P.qobiq.yoz({ nom: 'katalog', tar: ['Kategoriya', 'Birlik', 'Holat'], L: [bosh].concat(L), t: L.length + ' ta mahsulot' }, (t) => self.say(t));
+  }
+
+  // ---------------------------------------------------------------- oynalar: bittasini tanlash, kategoriyalar, Excel fayllari
+  const belgi = (on) => (on ? '<span style="color:var(--pri);display:flex">' + svg(IC.ok, 24) + '</span>' : '');
+  const tanla = (x, v) => { O.yop(); x.f(v); };
+  // x.L: [qiymat, nomi, izohi?, [_, foni, rangi, chizmasi]?]; x.yangi — pastdagi tugma: {t, go}; x.joy — ochilganda koʻrinib turadigan qator
+  const rasmi = (c) => { const r = (v) => P.rang(U.tun(), v); return '<span class="mo-av" style="background:' + r(c[1]) + ';color:' + r(c[2]) + '">' + svg(c[3], 24) + '</span>'; };
+  M.oyna('mtan', (x) => ({ t: x.t, h: '<div class="mo-l" role="radiogroup" aria-label="' + e(x.t) + '">' + x.L.map((z, i) => '<button type="button" class="o" role="radio" data-gu="q' + i + '" aria-checked="' + (z[0] === x.v) + '"' + g(() => tanla(x, z[0])) + '>' + (z[3] ? rasmi(z[3]) : '') + '<span class="t"><b>' + e(z[1]) + '</b>' + (z[2] ? '<small>' + e(z[2]) + '</small>' : '') + '</span>' + belgi(z[0] === x.v) + '</button>').join('') + '</div>', past: x.yangi ? '<button type="button" class="p q mo-p2"' + g(x.yangi.go) + '>' + e(x.yangi.t) + '</button>' : '' }));
+  M.oyna('mkat', (x) => {
+    const K = P.katM(X()), CA = B().CA || [], tan = !!x.f, bos = (k) => (tan ? tanla(x, k) : och({ fcat: k })), rg = (v) => P.rang(U.tun(), v);
+    return { t: 'Kategoriyalar', iz: K.n + ' ta mahsulot, sotuv narxida ' + H().pul(K.s) + ' soʻm',
+      h: '<div class="mo-l">' + (tan ? '<button type="button" class="o" role="radio" aria-checked="' + (x.v < 0) + '"' + g(() => bos(-1)) + '><span class="t"><b>Barcha kategoriyalar</b></span>' + belgi(x.v < 0) + '</button>' : '')
+        + K.L.map((z) => { const c = CA[z.k] || ['Boshqa', '#F4F5F7', '#4A5463', IC.ombor]; return '<button type="button" class="o"' + (tan ? ' role="radio" aria-checked="' + (z.k === x.v) + '"' : '') + g(() => bos(z.k)) + '><span class="mo-av" style="background:' + rg(c[1]) + ';color:' + rg(c[2]) + '">' + svg(c[3], 24) + '</span><span class="t"><b>' + e(c[0]) + '</b><small>' + e(z.n + ' ta mahsulot') + (z.past ? ' · <span style="color:var(--wr);font-weight:700">' + e(z.past + ' tasi kam qolgan') + '</span>' : '') + '</small><span aria-hidden="true" style="display:block;margin-top:7px;height:6px;border-radius:3px;background:var(--priT)"><span style="display:block;height:6px;border-radius:3px;background:var(--pri);width:' + z.w + '%"></span></span></span><span class="mo-v" style="flex:none;font-size:14px;line-height:19px;font-weight:800">' + e(H().pul(z.s)) + '</span>' + (tan ? belgi(z.k === x.v) : '') + '</button>'; }).join('') + '</div>' };
+  });
+  const FAYL = [['tovar', 'Tovarlar va qoldiq', 'Hamma tovar: narxi, shtrix-kodi, har filialdagi qoldigʻi', IC.ombor, 'k'], ['sotuv', 'Sotuvlar, oxirgi 30 kun', 'Har chekdagi tovar, narxi, toʻlovi va xaridori', IC.hisobot, 'y'], ['mijoz', 'Mijozlar va qarzlar', 'Telefoni, qarzi va toʻlov intizomi', IC.mijoz, 'p'], ['kam', 'Kam qolgan tovarlar', 'Qaysi filialda nechta qolgani va taʼminotchisi', IC.buy, 's']];
+  M.oyna('mfayl', () => {
+    const Y = X(), L = FAYL.filter((z) => z[0] !== 'mijoz' || Y.owner() || Y.has('mijoz'));
+    return { t: 'Excel fayllari', iz: 'Faylni Excel, Google Jadvallar yoki WPS ochadi. Saqlanadigan joyini telefon soʻraydi.', h: '<div class="mo-l">' + L.map((z) => '<button type="button" class="o"' + g(() => P.qobiq.yoz(P.qobiq.FAYL[z[0]](Y), (t) => O.toast(t))) + '><span class="mo-av ' + RG[z[4]] + '">' + svg(z[3], 24) + '</span><span class="t"><b>' + e(z[1]) + '</b><small>' + e(z[2]) + '</small></span>' + svg(IC.yukla, 22) + '</button>').join('') + '</div>' };
+  });
+  // ---------------------------------------------------------------- harakatlar tarixi: kartochkadagi oʻzgarishlar va savdo voqealari bitta roʻyxatda, matni kompyuterdagi kartochkaniki. Tannarx satrlari huquqi yoʻq xodimga chiqmaydi, savdo — filialining hisobotini koʻradiganga yoki oʻzi sotganga
+  const OMBOR = /^(Kirim|Hisobdan chiqarildi|Inventarizatsiya|Joʻnatildi|Koʻchirish keldi|Ehtiyot zaxira|Buyurtma chegarasi|Ombor sigʻimi|Sigʻim|Joyi)( ·|:|$)/, NARX = /^(Narx|Tannarx|Minimal narx|Ulgurji|Ulgurji narx|Sotuv narxi yozildi|Chegirma): |^Maxsus narx|^Narxi jadvaldan|(narxi|uchun narx): /;
+  let T0 = null;
+  function tarix(k, db, tan) {
+    const Y = X(), men = Y.meId(db), kalit = [k, db.rev, db.ev.length, tan, men].join('|'); if (T0 && T0.kalit === kalit) return T0.L;
+    const Q = B(), A = W.QOAmal, p = db.p[k], u = ' ' + p.unit + ' × ', ega = Y.owner(), hq = {}, kor = (b) => (hq[b] === undefined ? (hq[b] = ega || Y.has('hisobot', b) || Y.has('natija', b)) : hq[b]);
+    const L = (p.hist || []).filter((h) => tan || !/^(Tannarx|Minimal narx)/.test(h[2])).map((h) => ({ at: h[0], t: h[2], s: h[1] || '', g: OMBOR.test(h[2]) ? 'o' : NARX.test(h[2]) ? 'n' : 'm' }));
+    db.ev.forEach((v) => {
+      if (v.p !== k) return;
+      const sot = v.t === 'sale' || v.t === 'ret'; if (sot && !kor(v.b) && v.sid !== men && v.rs !== men) return;
+      const alt = v.alt && db.p[v.alt] ? ' → ' + db.p[v.alt].name : '';
+      const t = v.t === 'sale' ? 'Sotildi: ' + A.son(v.q) + u + A.pul(v.price) : v.t === 'ret' ? (v.bk ? 'Chek bekor qilindi, №' + v.chek + ': ' : 'Qaytarib olindi: ') + A.son(v.q) + u + A.pul(v.price) + (v.bk ? '' : ' (chek №' + v.chek + ')')
+        : v.t === 'pd' ? 'Narx savatda ' + A.pul(v.from) + ' → ' + A.pul(v.to) + (v.why ? ' (' + v.why + ')' : '') : v.t === 'sx' ? 'Skanerdan chiqdi, savatdan olib tashlandi' + alt : v.t === 'qx' ? 'Qidiruvda ochildi, boshqasi tanlandi' + alt : v.t === 'wr' ? '«Xato tovar» belgilandi' + (v.note ? ': ' + v.note : '') : '';
+      if (t) L.push({ at: v.at, t, s: [v.b ? Q.bname(db, v.b) : '', v.by || ''].filter(Boolean).join(' · '), g: v.t === 'pd' ? 'n' : v.t === 'wr' ? 'm' : 's' });          // kirim, chiqim va koʻchirish kartochka tarixining oʻzida bor
+    });
+    L.sort((a, b) => b.at - a.at); T0 = { kalit, L };
+    return L;
+  }
+  O.css('.mo-tx{display:flex;gap:11px;padding:10px 0;border-top:1px solid var(--line)}.mo-tx:first-child{border-top:0;padding-top:2px}.mo-tx:last-child{padding-bottom:2px}.mo-tx i{width:10px;height:10px;flex:none;margin-top:5px;border-radius:5px}.mo-tx b{display:block;font-size:14.5px;line-height:20px;font-weight:600;overflow-wrap:anywhere}.mo-tx small{display:block;margin-top:1px;font-size:13px;line-height:18px;color:var(--mut)}');
+  const GUR = [['', 'Hammasi'], ['s', 'Savdo'], ['o', 'Ombor'], ['n', 'Narx'], ['m', 'Maʼlumot']], NUQTA = { s: '#1F9D69', o: '#E08A00', n: '#7C5CF6', m: '#3D6BF5' }, qachon = (z) => B().when(z.at) + (z.s ? ' · ' + z.s : '');
+  M.oyna('mtar', (x) => {
+    const db = B().load(), p = db.p[x.k], L = p ? tarix(x.k, db, x.tan) : [], n = {}, f = x.st.f || ''; L.forEach((z) => { n[z.g] = (n[z.g] || 0) + 1; });
+    const R = f ? L.filter((z) => z.g === f) : L, son = x.st.n || KOP;
+    return { t: 'Harakatlar tarixi', iz: p ? p.name : '', f: U.chiplar(x, GUR.filter((c) => !c[0] || n[c[0]] || c[0] === f).map((c) => [c[1] + ' · ' + (c[0] ? n[c[0]] || 0 : L.length), f === c[0], () => x.self.setState({ f: c[0], n: KOP })])),
+      h: '<div class="mo-l">' + (R.length ? '<div class="mo-r" style="gap:0">' + R.slice(0, son).map((z) => '<div class="mo-tx"><i aria-hidden="true" style="background:' + NUQTA[z.g] + '"></i><div><b>' + e(z.t) + '</b><small>' + e(qachon(z)) + '</small></div></div>').join('') + '</div>' : '<div class="bosh">Hozircha yozuv yoʻq</div>') + (R.length > son ? U.yanaT(Math.min(KOP, R.length - son), () => x.self.setState({ n: son + KOP })) : '') + '</div>' };
+  });
+
+  // ---------------------------------------------------------------- mahsulot kartochkasi: E = {s, set, db, p, ed — qoralama, edN — bazadagisi, upd, R — huquqlar, pv — qoralama bilan mahsulot, hz, ozgardi}
+  function karta(self, E) {
+    if (!P.on()) return null;
+    const { s, set, db, p, ed, upd, R, pv } = E, Q = B(), Y = X(), A = W.QOAmal, CA = Q.CA || [], ob = db.br.find((b) => b.id === p.origin);
+    // oltita raqam: kompyuterdagi «Filiallar boʻyicha qoldiq» jadvalining ustunlari
+    const katak = (l, v, u) => ({ l, v, u, fs: v.length > 7 ? '14px' : '17px' });
+    const sonlar = (k, yoq) => [['Qoldiq', yoq ? '' : k.q], ['Band', yoq ? '' : k.band], ['Erkin', yoq ? '' : k.free], ['Yoʻlda', k.way], ['30 kun savdo', Math.round(k.d * 30)]].map((z) => (z[1] === '' ? katak(z[0], '—', '') : katak(z[0], A.son(z[1]), p.unit)))
+      .concat(!yoq && k.d > 0 ? katak('Yetadi', '≈ ' + A.son(Math.max(0, Math.floor(k.free / k.d))), 'kun') : katak('Yetadi', '—', ''));
+    const V = R.brs.filter((b) => db.br.some((y) => y.id === b)).map((b) => ({ yoq: E.hz(pv, b), k: Q.calc(pv, b) })), J = { q: 0, band: 0, free: 0, way: 0, d: 0 };
+    V.forEach((v) => { Object.keys(J).forEach((f) => { if (!v.yoq || f === 'way' || f === 'd') J[f] += +v.k[f] || 0; }); });
+    const s30 = Math.round(J.d * 30) * Q.num(ed.price), sav = s30 > 0 ? '30 kunda ≈ ' + H().pul(s30) + ' soʻmlik savdo' : '';
+    const nomi = (id) => (Q.SUP[id] || ['—'])[0], supQoy = (v) => upd((n) => { n.sup = v; });
+    const kategoriya = () => { const v = +ed.cat || 0; O.och('mtan', M.yangiX({ t: 'Kategoriya', v, joy: 'q' + v, L: CA.map((c, i) => [i, c[0], '', c]), f: (k) => upd((n) => { if (+n.cat === k) return; const bosh = !n.props.some((r) => String(r[1]).trim()); n.cat = k; if (bosh) n.props = (Q.TPL[k] || []).map((t) => [t[0], '', t[1]]); }) })); };
+    const taminotchi = () => {
+      const L = A.taminotchilar().map((z) => [z.id, z.nom, z.id === 'QK' ? '' : z.kun + ' kunda olib keladi']), qosh = A.mumkin(Y, 'taminot', '').ok || A.mumkin(Y, 'sozlama', '').ok;
+      O.och('mtan', M.yangiX({ t: 'Asosiy taʼminotchi', v: ed.sup, joy: 'q' + L.findIndex((z) => z[0] === ed.sup), L, f: supQoy, yangi: qosh ? { t: 'Yangi taʼminotchi', go: () => W.QOIsh.taminotchi({ X: Y, ok: (r) => { O.yop(); supQoy(r.id); } }) } : null }));
+    };
+    // yozilgan, lekin hali «+ Belgi» bosilmagan soʻzlar ham yoʻqolmaydi: maydondan chiqilganda va saqlashda qoʻshiladi
+    const belgili = (B0) => { const L = B0.slice(); String((self.state || {}).tagIn || '').split(',').forEach((t) => { t = t.trim(); if (t && L.indexOf(t) < 0) L.push(t); }); return L; };
+    const belgiQosh = () => { if (!String((self.state || {}).tagIn || '').trim()) return; upd((n) => { n.tags = belgili(n.tags); }); set({ tagIn: '' }); };
+    const yetmas = R.props ? (Q.TPL[ed.cat] || []).filter((t) => !ed.props.some((r) => Q.norm(r[0]) === Q.norm(t[0]))) : [];
+    const T = tarix(p.id, db, R.cost);
+    return {
+      on: true, ed: R.kat, sonlar,
+      jm: { on: V.length > 1 && V.some((v) => !v.yoq), nums: sonlar(J, false), txt: sav }, sav: V.length === 1 ? sav : '',
+      kat: { l: (CA[ed.cat] || CA[0])[0], go: kategoriya }, sup: { l: nomi(ed.sup), go: taminotchi },
+      ids: [{ l: 'Artikul', v: p.art }, { l: 'Ichki ID', v: p.id }, { l: 'Birinchi kiritilgan', v: Q.when(p.at) + (ob ? ' · ' + ob.name : '') }, { l: 'Taʼminotchi', v: nomi(p.sup) }].filter((z) => !R.kat || (z.l !== 'Artikul' && z.l !== 'Taʼminotchi')),
+      tag: { on: R.props || ed.tags.length > 0, bor: ed.tags.length > 0, ed: R.props, v: s.tagIn || '', yoz: (z) => set({ tagIn: (z && z.target && z.target.value) || '' }), kal: (z) => { if (z && z.key === 'Enter') { z.preventDefault(); belgiQosh(); } }, qosh: belgiQosh, chiq: (z) => { const i = z && z.target; setTimeout(() => { if (i && i.isConnected) belgiQosh(); }, 0); }, L: ed.tags.map((t) => ({ t, ed: R.props, al: '«' + t + '» belgisini olib tashlash', rm: () => upd((n) => { n.tags = n.tags.filter((y) => y !== t); }) })) },
+      tpl: { on: yetmas.length > 0, l: 'Andozadan toʻldirish (' + yetmas.length + ')', go: () => upd((n) => { yetmas.forEach((t) => n.props.push([t[0], '', t[1]])); }) },
+      tar: T.slice(0, 6).map((z, i) => ({ t: z.t, w: qachon(z), bt: i ? 'n' : '' })), tarB: T.length > 6, tarT: 'Hammasi · ' + T.length, tarGo: () => O.och('mtar', M.yangiX({ k: p.id, tan: R.cost })),
+      roy: Y.owner() || Y.has('royxat') ? () => { if (E.ozgardi) { self.say('Avval oʻzgarishlarni saqlang'); return; } U.tel.royxat(p.id); } : null,
+      artXato: () => { const a = String(ed.art).trim(), D = Q.load(); return ed.art === E.edN.art ? '' : !a ? 'Artikulni yozing' : D.ids.some((i) => i !== p.id && D.p[i] && !D.p[i].del && D.p[i].art === a) ? 'Bu artikul boshqa mahsulotda bor: ' + a : ''; },
+      // saqlashda: kategoriya, taʼminotchi, artikul va belgilar. ch(nomi, eski, yangi) — tarixga yoziladigan satr
+      yoz: (q, ch, L) => {
+        const a = String(ed.art).trim(); ch('Kategoriya', (CA[q.cat] || CA[0])[0], (CA[ed.cat] || CA[0])[0]); q.cat = +ed.cat || 0; ch('Taʼminotchi', nomi(q.sup), nomi(ed.sup)); q.sup = ed.sup; if (a) { ch('Artikul', q.art, a); q.art = a; }
+        const T = belgili(ed.tags); if (JSON.stringify(q.tags || []) !== JSON.stringify(T)) L.push('Belgilar: ' + (T.join(', ') || '—')); q.tags = T;
+      }
+    };
+  }
+
+  const kat = () => { O.och('mkat', M.yangiX({ v: -2 })); return true; }, fayllar = () => O.och('mfayl', M.yangiX({}));
+  function och(f) { O.yop(); U.kart('', 'list', f); }
+
+  // «Hamma boʻlimlar» dagi qoʻshimcha ishlar
+  U.yana.push(
+    { t: 'Yangi mahsulot', s: 'Katalogdan tanlash, skanerlash, Excel yoki qoʻlda', ic: IC.plus, r: 'y', bor: (Y) => Y.has('yangi', Y.here().id) && !!(W.QOQosh && B().HAQ), go: () => W.QOQosh.och('katalog') },
+    { t: 'Kategoriyalar', s: 'Har birida qancha tovar va pul turgani', ic: IC.hamma, r: 'b', bor: (Y) => Y.page('QO-Ombor'), go: kat },
+    { t: 'Excel fayllari', s: 'Tovarlar, sotuvlar, mijozlar va qarzlar', ic: IC.yukla, r: 'o', bor: eksport, go: fayllar }
+  );
+  P.kat = kat;
+  M.omb = { v: 1, royxat, karta, och, kat, fayllar };
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-mob-ombor:end*/
+
+/*qo-mob-joy:begin v1 — telefonda ish joyi: egasining oʻz smenasi (ochish, yopish, boshqa filialga oʻtish), qaysi filial nomidan ishlayotgani va filiallar (tahrirlash, yangisini qoʻshish). Qoidalari va matni kompyuterdagi yuqori menyu (QO-Topbar) va Filial oynasiniki (QO-Filial).
+  QOMobIsh.joy: bosh() — bosh ekran va skaner sarlavhasidagi tugma · och() — «Ish joyi» oynasi · tanla() — faqat filialni tanlash · sotuv(X, br, oz) — roʻyxat oynasi sarlavhasidagi filial · smena(k, br) — och | yop | ot · fil() — filiallar · filial(id) — tahrirlash, id boʻsh boʻlsa yangisi
+  Tanlangan filial shu qurilmada turadi (X.setPlace): sotuv, qabul, sanoq, koʻchirish va buyurtma A.joy(X, db) orqali oʻshanga yoziladi. Ikkinchi qiymati 1 — roʻyxat va hisobotlar hamma filialniki boʻlib qoladi*/
+(function (W) {
+  'use strict';
+  const M = W.QOMobIsh, P = M && M.P, O = W.QSync && W.QSync.oyna, U = M && M.ich;
+  if (!P || !U || !O || M.joy) return;
+  const B = () => W.qoDB, X = () => W.__qoX(), A = () => W.QOAmal, e = O.e, { g, svg, IC, RG } = U;
+  const SOAT = 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z', UY = O.I.uy;
+  O.css('.mo-kv{display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding:8px 0;border-top:1px solid var(--line);font-size:14px;line-height:19px;color:var(--soft)}.mo-kv:first-child{border-top:0}.mo-kv b{font-size:15.5px;font-weight:800;color:var(--ink);white-space:nowrap}.mo-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}.mo-xx{color:var(--bad);font-weight:600;font-size:13.5px;line-height:19px}input.mo-xi{border-color:var(--bad)}.pq>.mo-p2 svg{display:block;flex:none}label.f>small,.mo-ff>small{font-size:13px;line-height:18px;font-weight:500;color:var(--mut)}.mo-ff{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600;color:var(--soft)}');
+
+  const raqam = (v) => String(v || '').replace(/\D/g, '').slice(0, 12), joylar = (c) => c.places.filter((p) => p.open), qisqa = (db, id) => X().bs(db, id);
+  const kodi = (db, b) => '<span class="mo-av" aria-hidden="true" style="background:' + B().bcol(db, b.id) + ';color:#FFFFFF;font-size:' + (String(b.code || '').length > 2 ? 13 : 15) + 'px">' + e(b.code || String(b.name).slice(0, 1).toUpperCase()) + '</span>';
+  // shu filialda hozir kimning smenasi ochiq
+  const ishda = (db, br) => Object.keys(db.shift || {}).map((k) => db.shift[k]).filter((s) => s && !s.to && s.br === br && (db.staff || {})[s.staff]).map((s) => db.staff[s.staff].name);
+
+  // ---------------------------------------------------------------- qaysi filial nomidan ishlayotgani
+  function qoy(id) { const Y = X(), db = B().load(); if (Y.here(db).id === id) return; Y.setPlace(id, true); O.toast('Endi ' + Y.bn(db, id) + ' uchun ishlaysiz'); }
+  const izohi = (db, id, sh) => { const L = ishda(db, id); return sh && sh.br === id ? 'Smenangiz shu yerda ochiq' : L.length ? 'Hozir smenada: ' + L.join(', ') + '.' : 'Smena ochilmagan'; };
+  function tanla() { const Y = X(), db = B().load(), c = Y.ctx(db); O.och('mtan', M.yangiX({ t: 'Ish joyi', v: c.br, L: joylar(c).map((p) => [p.br, p.name, izohi(db, p.br, c.shift)]), f: qoy })); }
+  function sotuv(Y, br, oz) {          // oz — roʻyxatning oʻz filiali bor (kassadan ochilgan): uni almashtirib boʻlmaydi
+    const db = B().load(); if (!Y || !P.on() || db.br.length < 2) return null;
+    const nom = A().brNom(br), z = 'Sotuv joyi: ' + nom, al = !oz && Y.owner();
+    return { t: nom, bor: al, yoq: !al, r: 'currentColor', al: z + '. Filialni almashtirish', izoh: z, go: tanla };
+  }
+
+  // ---------------------------------------------------------------- «Ish joyi»: filial va smena
+  const vaqti = (sh) => B().hm(sh.from) + ' dan beri, ' + X().dur(Date.now() - sh.from), pul = (n) => A().pul(n);
+  const qatorlar = (s, hammasi) => [['Ish vaqti', X().dur(s.ms)], ['Cheklar', s.n + ' ta'], ['Savdo', pul(s.sum)], ['Naqd', pul(s.naqd)]].concat(s.karta ? [['Karta', pul(s.karta)]] : [], s.nasiya ? [['Nasiya', pul(s.nasiya)]] : [], s.ret ? [['Qaytarildi (ayirilgan)', pul(s.ret)]] : [], s.ry && s.ry.n ? [['Roʻyxatingiz bilan kassada', pul(s.ry.sum)]] : []).slice(hammasi ? 0 : 1).map((z) => '<div class="mo-kv"><span>' + e(z[0]) + '</span><b>' + e(z[1]) + '</b></div>').join('');
+  M.oyna('mjoy', (x) => {
+    const Y = X(), db = B().load(), c = Y.ctx(db), sh = c.shift, J = joylar(c), kop = J.length > 1, uzoq = !!sh && sh.br !== c.br, z = sh ? Y.shiftSum(db, sh) : null;
+    const qat = (p) => { const on = p.br === c.br; return '<button type="button" class="o" role="radio" aria-checked="' + on + '"' + g(() => { qoy(p.br); M.yangila(x); }) + '>' + kodi(db, db.br.find((b) => b.id === p.br)) + '<span class="t"><b>' + e(p.name) + '</b><small>' + e(izohi(db, p.br, sh)) + '</small></span>' + (on ? '<span style="color:var(--pri);display:flex">' + svg(IC.ok, 24) + '</span>' : '') + '</button>'; };
+    const sm = U.blok(sh ? 'y' : 'o', SOAT, sh ? 'Smena ochiq: ' + qisqa(db, sh.br) : 'Smena ochilmagan', sh ? vaqti(sh) : c.owner ? 'Egasiga smena shart emas. Kassada oʻzingiz tursangiz, oching.' : 'Naqd pul, qabul, berish va sanoq uchun smena kerak.',
+      (sh ? '<div>' + qatorlar(z) + '</div>' + (Y.has('kassa', sh.br) ? '<p class="mo-iz">' + e('Kassada ' + pul(z.need) + ' soʻm boʻlishi kerak.') + '</p>' : '') : '') + '<div class="mo-b">' + (sh ? (uzoq ? U.tug({ t: 'Shu yerga oʻtdim', a: 'p', go: () => smena('ot', c.br) }) : '') + U.tug({ t: 'Smenani yopish', go: () => smena('yop') }) : J.length ? U.tug({ t: 'Smenani ochish', a: 'y', go: () => smena('och', c.br) }) : '') + '</div>');
+    return { t: kop ? 'Ish joyi' : 'Smena', iz: kop ? 'Sotuv, qabul, sanoq va buyurtma shu filialga yoziladi' : '', h: '<div class="mo-l">' + (kop ? '<div role="radiogroup" aria-label="Filial" style="display:flex;flex-direction:column;gap:10px">' + J.map(qat).join('') + '</div>' : '') + sm + '</div>' };
+  });
+  const och = () => O.och('mjoy', M.yangiX({}));
+
+  // smenani ochish, yopish va boshqa filialga oʻtish: kassadagi pul shu yerda yoziladi
+  const NOM = { och: 'Smenani ochish', yop: 'Smenani yopish', ot: 'Shu yerga oʻtdim' };
+  function farq(x, s) {
+    const v = raqam(x.pul); if (x.k === 'och') return ['Boʻlmasa boʻsh qoldiring.', 'mut'];
+    const d = v === '' ? null : +v - s.need;
+    return d === null ? ['Kassada ' + pul(s.need) + ' soʻm boʻlishi kerak.', 'mut'] : !d ? ['Toʻgʻri keldi, farq yoʻq.', 'ok'] : d < 0 ? ['Kam: ' + pul(-d) + ' soʻm yetishmayapti.', 'bad'] : ['Ortiq: ' + pul(d) + ' soʻm.', 'wr'];
+  }
+  function smena(k, br) { O.och('msmen', { k, br: br || '', pul: '' }); }
+  O.KOR.msmen = (x) => {
+    const Y = X(), db = B().load(), c = Y.ctx(db), sh = c.shift, ochish = x.k === 'och', J = joylar(c);
+    if (ochish ? !!sh : !sh) return { t: NOM[x.k], h: '<p>' + e(sh ? 'Smena ochiq: ' + qisqa(db, sh.br) : 'Smena ochilmagan') + '</p>' };          // boshqa qurilmada ochilgan yoki yopilgan
+    if (ochish && !J.some((p) => p.br === x.br)) x.br = (J[0] || {}).br || '';
+    const s = ochish ? null : Y.shiftSum(db, sh), f = farq(x, s), kas = Y.has('kassa', ochish ? x.br : sh.br);
+    const bosh = ochish ? (J.length > 1 ? '<p>Hozir turgan joyingizni tanlang</p><div class="chs" role="group" aria-label="Filial">' + J.map((p) => '<button type="button" data-a="msmfil" data-v="' + e(p.br) + '" aria-pressed="' + (p.br === x.br) + '">' + e(p.name) + '</button>').join('') + '</div>' : '<p>' + e((J[0] || {}).name) + '</p>')
+      : '<p>' + e(x.k === 'yop' ? Y.bn(db, sh.br) + ', ' + B().hm(sh.from) + ' dan beri' : qisqa(db, sh.br) + 'dagi smena yopiladi, ' + qisqa(db, x.br) + 'da yangisi ochiladi') + '</p><div class="c" style="gap:0;padding:6px 16px">' + qatorlar(s, 1) + '</div>';
+    return { t: NOM[x.k], h: '<form class="m" style="padding:0">' + bosh + (kas ? '<label class="f">' + (ochish ? 'Kassada boshlangʻich naqd pul, soʻm' : 'Kassadagi naqd pulni sanab yozing, soʻm') + '<input type="text" name="pul" inputmode="numeric" autocomplete="off" value="' + e(x.pul) + '"><small id="smf" role="status" style="color:var(--' + f[1] + ')">' + e(f[0]) + '</small></label>' : '') + O.btn('msmok', x.k === 'ot' ? 'Yopib, bu yerda ochish' : NOM[x.k], { ok: 1, c: x.k === 'yop' ? 'y' : '' }) + '</form>' };
+  };
+  O.KI.msmen = (x, nom, i) => {
+    if (nom !== 'pul') return;
+    const v = raqam(x.pul), o = i.value.length - i.selectionStart; x.pul = v ? pul(+v) : '';
+    if (i.value !== x.pul) { i.value = x.pul; const q = Math.max(0, x.pul.length - o); i.setSelectionRange(q, q); }
+    const z = O.ildiz().querySelector('#smf'), Y = X(), db = B().load(), sh = Y.ctx(db).shift; if (!z || (x.k !== 'och' && !sh)) return;
+    const f = farq(x, x.k === 'och' ? null : Y.shiftSum(db, sh)); z.textContent = f[0]; z.style.color = 'var(--' + f[1] + ')'; if (W.QOTil) W.QOTil.hozir(z);
+  };
+  O.AM.msmfil = (v, x) => { x.br = v; };
+  O.AM.msmok = (v, x) => {
+    const Y = X(), q = raqam(x.pul), r = x.k === 'och' ? Y.openShift(x.br, +q || 0) : x.k === 'yop' ? Y.closeShift(q) : Y.moveShift(x.br, q);
+    if (!r.ok) O.xato('smena', r.err);
+    const nom = Y.bn(B().load(), x.br); O.orqa();
+    O.toast(x.k === 'och' ? nom + ': smena ochildi' : x.k === 'yop' ? 'Smena yopildi · savdo ' + pul(r.sum.sum) + ' soʻm' : 'Endi ' + nom + 'dasiz');
+    return 'joyida';
+  };
+
+  // ---------------------------------------------------------------- filiallar
+  const viloyat = (b) => '<small><span>' + e(B().vilName(b.vil || '1726')) + '</span>' + (b.tum ? '<span>, ' + e(b.tum) + '</span>' : '') + '</small>';
+  // har filialda kim qaysi lavozimda; sotadigan odam boʻlmasa, shuni aytadi (kompyuterdagi «Xodimlar qamrovi» kartasi va «Lavozimlar va filiallar» jadvali). Xodimsiz doʻkonda boʻsh
+  const SOTADI = { sotuvchi: 1, kassir: 1, filial: 1 };
+  function odamlar(db, br) {
+    const Y = X(), H = W.QOHuquq, D = Y.list(db).filter((z) => z.id !== Y.EGA && z.st !== 'off'), R = {}; if (!H || !D.length) return '';
+    D.forEach((z) => H.tayinlov(db, z.id).forEach((a) => { if (a.on && a.br === br && (R[a.role] = R[a.role] || []).indexOf(z.name) < 0) R[a.role].push(z.name); }));
+    return H.LAVOZIM.filter((l) => R[l.k]).map((l) => '<small><span>' + e(l.nom) + '</span>: ' + e(R[l.k].join(', ')) + '</small>').join('') + (Object.keys(R).some((k) => SOTADI[k]) ? '' : '<small style="color:var(--wr);font-weight:700">Sotadigan odam yoʻq</small>');
+  }
+  M.oyna('mfil', () => {
+    const Q = B(), db = Q.load(), L = Q.list(db);
+    const kar = (b) => { const n = L.reduce((a, p) => a + (+Q.bs(p, b.id).q > 0 ? 1 : 0), 0); return '<button type="button" class="o"' + g(() => filial(b.id), 'Tahrirlash: ' + b.name) + '>' + kodi(db, b) + '<span class="t"><b>' + e(b.name) + '</b><small>' + e(b.kind + (b.area ? ' · ' + b.area + ' m²' : '') + ' · ' + n + ' ta mahsulotda qoldiq bor' + (b.boss ? ' · ' + b.boss : '')) + '</small>' + viloyat(b) + odamlar(db, b.id) + '</span>' + svg(IC.qalam, 22) + '</button>'; };
+    return { t: 'Filiallar', h: '<div class="mo-l">' + db.br.map(kar).join('') + '</div>', past: '<button type="button" class="p q mo-p2"' + g(() => filial('')) + '>' + svg(IC.plus, 20) + 'Yangi filial</button>' };
+  });
+  const fil = () => O.och('mfil', M.yangiX({}));
+
+  // kodi yozilmasa, nomidan band boʻlmagani tanlanadi
+  function kodTop(db, nom, id) {
+    if (!String(nom).trim()) return '';
+    const h = B().norm(nom).replace(/[^a-z]/g, '').toUpperCase(), band = {}; db.br.forEach((b) => { if (b.id !== id) band[b.code] = 1; });
+    const L = [h.slice(0, 2), h.slice(0, 3), h.slice(0, 1) + h.slice(-1)]; for (let i = 2; i < 100; i++) L.push((h.slice(0, i < 10 ? 2 : 1) || 'F') + i);
+    return L.find((k) => /^[A-Z0-9]{2,3}$/.test(k) && !band[k]) || '';
+  }
+  const TURI = () => B().KINDS || [];
+  function filial(id) {
+    const db = B().load(), b = id ? db.br.find((z) => z.id === id) : null, b0 = db.br[0] || {};
+    O.och('mfilt', b ? { id, nom: b.name, qk: b.code || '', may: b.area ? String(b.area) : '', tur: b.kind || TURI()[0], vil: b.vil || '1726', tum: b.tum || '', so: b.soato && b.soato !== b.vil ? b.soato : '', addr: b.addr || '', boss: b.boss || '', tel: b.tel || '' }
+      : { id: '', nom: '', qk: '', may: '', tur: TURI()[0], vil: b0.vil || '1726', tum: '', so: '', addr: '', boss: '', tel: '', dan: b0.id || '' });
+  }
+  const joyi = (x, n, l, ph, iz, o) => '<label class="f">' + e(l) + '<input type="' + (n === 'tel' ? 'tel' : 'text') + '" name="' + n + '" value="' + e(x[n]) + '" placeholder="' + e(ph) + '" autocomplete="off" enterkeyhint="next" ' + (o || 'maxlength="80"') + (x.xn === n ? ' class="mo-xi" aria-invalid="true"' : '') + '>' + (x.xn === n ? '<span class="mo-xx" role="alert">' + e(x.xt) + '</span>' : '') + (iz ? '<small>' + e(iz) + '</small>' : '') + '</label>';
+  const chip = (L, v, a, al) => '<div class="chs" role="group" aria-label="' + e(al) + '">' + L.map((z) => '<button type="button" data-a="' + a + '" data-v="' + e(z[0]) + '" aria-pressed="' + (z[0] === v) + '" style="flex:0 1 auto;padding:0 15px">' + e(z[1]) + '</button>').join('') + '</div>';
+  O.KOR.mfilt = (x) => {
+    const Q = B(), db = Q.load(), vn = Q.vilName(x.vil);
+    return { t: x.id ? 'Filialni tahrirlash' : 'Yangi filial', keng: 1,
+      h: '<form class="m" style="padding:0;gap:14px">' + joyi(x, 'nom', 'Filial nomi *', 'masalan: Qarshi markaziy bozori', '', 'maxlength="60" autocapitalize="sentences"')
+        + '<div class="mo-2">' + joyi(x, 'qk', 'Qisqa kod (2–3 harf)', kodTop(db, x.nom, x.id) || 'QM', '', 'maxlength="3" autocapitalize="characters" spellcheck="false"') + joyi(x, 'may', 'Maydoni, m²', 'masalan: 40', '', 'inputmode="decimal" maxlength="8"') + '</div>'
+        + '<div class="mo-ff">Turi' + chip(TURI().map((k) => [k, k]), x.tur, 'mfiltur', 'Turi') + '</div>'
+        + '<label class="f">Viloyat<select name="vil">' + Q.VIL.map((v) => '<option value="' + v[0] + '"' + (v[0] === x.vil ? ' selected' : '') + '>' + e(v[1]) + '</option>').join('') + '</select></label>'
+        + '<div class="mo-2">' + joyi(x, 'tum', 'Tuman / shahar', 'masalan: Qarshi shahri', '') + joyi(x, 'so', 'SOATO kodi', x.vil + '…', '', 'inputmode="numeric" maxlength="10"') + '</div>'
+        + '<p class="x">' + e('Viloyat kodi ' + x.vil + ' (' + vn + '). Tuman kodini bilsangiz toʻliq yozing (7 xona, masalan ' + x.vil + '401). Boʻsh qolsa, viloyat kodi yoziladi.') + '</p>'
+        + joyi(x, 'addr', 'Manzil', 'koʻcha, uy, moʻljal', '', 'maxlength="120"') + '<div class="mo-2">' + joyi(x, 'boss', 'Masʼul (boshqaruvchi)', 'ism', '') + joyi(x, 'tel', 'Telefon', '+998 __ ___ __ __', '', 'maxlength="20"') + '</div>'
+        + (x.id ? '' : '<div class="mo-ff">Mahsulot sozlamalari qayerdan olinsin' + chip([['', 'Boʻsh (avtomatik)']].concat(db.br.map((b) => [b.id, b.name])), x.dan, 'mfildan', 'Mahsulot sozlamalari qayerdan olinsin') + '<small>Ehtiyot zaxira, buyurtma chegarasi va ombor sigʻimi har mahsulot uchun shu filialdagidek boshlanadi. Qoldiq 0 boʻladi — kirim yoki transfer bilan toʻldirasiz.</small></div>') + '</form>',
+      past: O.btn('mfilok', x.id ? 'Saqlash' : 'Filialni qoʻshish', { c: 'mo-p2' }),
+      keyin: (s) => {
+        const f = s.querySelector('form'), I = () => [...f.querySelectorAll('input')];
+        f.addEventListener('keydown', (z) => { if (z.key !== 'Enter' || z.target.tagName !== 'INPUT') return; z.preventDefault(); const L = I(), n = L[L.indexOf(z.target) + 1]; if (n) n.focus(); else z.target.blur(); });
+        if (x.xf) { x.xf = 0; setTimeout(() => { const i = O.ildiz().querySelector('.mo-xi'); if (i) { i.focus({ preventScroll: true }); i.closest('label').scrollIntoView({ block: 'center' }); } }, 0); }
+      } };
+  };
+  O.KI.mfilt = (x, nom, i) => {
+    if (nom === 'qk') { x.qk = String(x.qk).toUpperCase(); if (i.value !== x.qk) i.value = x.qk; }
+    if (nom === 'so') { x.so = String(x.so).replace(/\D/g, ''); if (i.value !== x.so) i.value = x.so; }
+    if (nom === 'nom') { const k = O.ildiz().querySelector('input[name="qk"]'); if (k) k.placeholder = kodTop(B().load(), x.nom, x.id) || 'QM'; }
+    if (nom === 'vil') { if (x.so && x.so.slice(0, 4) !== x.vil) x.so = ''; O.chiz(); }
+    if (x.xn === nom) { x.xn = ''; i.classList.remove('mo-xi'); i.removeAttribute('aria-invalid'); const z = i.parentNode.querySelector('.mo-xx'); if (z) z.remove(); }
+  };
+  O.AM.mfiltur = (v, x) => { x.tur = v; }; O.AM.mfildan = (v, x) => { x.dan = v; };
+  O.AM.mfilok = (v, x) => {
+    const Q = B(), db = Q.load(), nom = String(x.nom).trim(), so = String(x.so).trim(), qol = db.br.filter((b) => b.id !== x.id), kod = String(x.qk).trim().toUpperCase() || kodTop(db, nom, x.id), kimda = qol.find((b) => b.code === kod);
+    const xt = !nom ? ['nom', 'Filial nomini yozing'] : qol.some((b) => Q.norm(b.name) === Q.norm(nom)) ? ['nom', 'Bu nomli filial bor'] : !/^[A-Z0-9]{1,3}$/.test(kod) ? ['qk', 'Kod 1–3 ta lotin harf yoki raqam'] : kimda ? ['qk', 'Bu kod band: ' + kimda.name]
+      : so && (!/^\d{4,10}$/.test(so) || so.slice(0, 4) !== x.vil) ? ['so', 'SOATO kodi ' + x.vil + ' bilan boshlanishi kerak (tanlangan viloyat)'] : null;
+    if (xt) { x.xn = xt[0]; x.xt = xt[1]; x.xf = 1; return; }
+    const D = { name: nom, code: kod, kind: x.tur, area: Q.num(x.may), vil: x.vil, tum: String(x.tum).trim(), soato: so || x.vil, addr: String(x.addr).trim(), boss: String(x.boss).trim(), tel: String(x.tel).trim() }, Y = X(); let bor = !x.id;
+    Q.upd((d) => {
+      if (x.id) { const b = d.br.find((z) => z.id === x.id); if (b) { Object.assign(b, D); bor = true; } return; }
+      const b = Q.addBranch(d, Object.assign({ from: x.dan }, D)); b.code = kod; let kim = d.me; try { kim = Y.stamp(d, 'sozlama').by || d.me; } catch (z) { /* xodimlar moduli yoʻq */ }
+      Q.ev(d, { t: 'br', b: b.id, by: kim, note: 'Filial qoʻshildi' });
+    }, 'branch');
+    if (!bor) O.xato('filial', 'Bu filial topilmadi, sahifani yangilang');
+    O.orqa(); O.toast((x.id ? 'Saqlandi: ' : 'Filial qoʻshildi: ') + nom); if (x.tugadi) x.tugadi();
+    return 'joyida';
+  };
+
+  // ---------------------------------------------------------------- bosh ekran va skaner sarlavhasi: qaysi filialda ishlayotgani. Smena ochiq boʻlsa, belgisi yashil (boshqa filialda ochilgan boʻlsa sariq)
+  function bosh() {
+    const Y = P.on() ? X() : null; if (!Y || !Y.owner()) return { bor: false, yoq: true };
+    const db = B().load(), c = Y.ctx(db), sh = c.shift, kop = db.br.length > 1;
+    return { bor: true, yoq: false, kop, t: c.brName, r: sh ? P.rang(U.tun(), sh.br !== c.br ? '#E08A00' : '#1F9D69') : 'currentColor', al: (kop ? 'Ish joyi: ' + c.brName : 'Egasi · ' + c.brName) + '. ' + (sh ? 'Smena ochiq: ' + qisqa(db, sh.br) : 'Smena ochilmagan'), go: och };
+  }
+
+  // «Hamma boʻlimlar» dagi qatorlar
+  const kop = () => B().load().br.length > 1;
+  // shu qurilmada boshqa odam ham ishlay oladimi: kirish sahifasidagi roʻyxatning oʻzi (QO-M-Kirish). PIN qoʻyilmagan boʻlsa, egasining telefonida ismni bosib kiriladi
+  const boshqa = (Y) => { const dv = Y.dev() === Y.EGA ? '' : Y.dev(); return Y.list(B().load()).filter((z) => z.st !== 'off' && (!dv || z.id === dv || Y.pinHas(z.id))).length > 1; };
+  U.yana.unshift(
+    { t: 'Ish joyi va smena', s: 'Filialni almashtirish, smenani ochish va yopish', ic: SOAT, r: 'y', bor: (Y) => Y.owner() && kop(), go: och },
+    { t: 'Smena', s: 'Ish boshlash, kassani topshirish', ic: SOAT, r: 'y', bor: (Y) => Y.owner() && !kop(), go: och }
+  );
+  U.yana.push(
+    { t: 'Filiallar', s: 'Nomi, manzili va masʼuli, yangi filial qoʻshish', ic: UY, r: 'k', bor: (Y) => Y.page('QO-Filial'), go: fil },
+    { t: 'Xodimni almashtirish', s: 'Shu qurilmada endi boshqa odam ishlaydi', ic: IC.kochir, r: 'p', bor: boshqa, go: () => { O.yop(); if (W.qoKirish) W.qoKirish('kim'); U.sahifaga('Kirish'); } }
+  );
+  M.joy = { v: 1, bosh, och, tanla, sotuv, smena, fil, filial };
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-mob-joy:end*/
 
 /*qo-mobil:begin v2 — mobil ekranlarni umumiy bazaga va haqiqiy amallarga ulaydi (yozish: qo-amal.js, oynalar: qo-ish.js).
   PR qatori: [kod, nomi, kategoriya, birlik, narx, qoldiq (1-filial), qoldiq (2-filial), min, …, kunlik savdo 1, kunlik savdo 2, …, qidiruv matni, laqab]
@@ -10064,7 +13016,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   const kalit = () => (haqiqiy() ? '-' + ((Q.holat().dokon || {}).id || '') : '');
   // suzuvchi tugmaning joyi va «Tushunarli» bosilgani hamma ish joyi uchun bitta
   const bosh = () => { let z = null; try { z = JSON.parse(window.localStorage.getItem('qo-m-suz-v1') || 'null'); } catch (e) { z = null; } return { v: 1, seq: 0, chk: 0, cur: '', tip: z ? z.tip : 1, pos: (z && z.pos) || [320, 548], lists: [], hist: [] }; };
-  const br = (X, cfg) => A.joy(X, B().load(), (cfg && cfg.br) || 0);
+  const br = (X, cfg) => (cfg && cfg.joy) || A.joy(X, B().load(), (cfg && cfg.br) || 0);          // cfg.joy — roʻyxat boshqa filialniki (royOl)
   const mayli = (X, k, cfg, val) => A.mumkin(X, k, br(X, cfg), val);
 
   /* roʻyxatning oʻz toʻlovi (kassadan ochilganda) */
@@ -10088,6 +13040,12 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   const kassaga = (X, cfg, cur, pay, band) => A.kassaga(X, Object.assign({ lines: cur.lines, cust: cur.cu || '', nom: cur.name, pay: pay || 'naqd', br: br(X, cfg), kim: cfg.who, band: band ? 1 : 0 }, turi(cur)));
   const HOL = { kut: 'Kassada kutmoqda', olindi: 'Kassa ochdi', qaytdi: 'Qaytarib olindi' };
   function rHolat(id) { const db = B().load(), r = db.list && db.list[id]; if (!r) return 'Kassaga berildi'; return r.st === 'olindi' && db.ev.some((e) => e.ry === id) ? 'Sotildi' : HOL[r.st] || 'Kassaga berildi'; }
+  /* kassadagi bitta roʻyxatni shu telefonning roʻyxatlariga olish → {l: roʻyxat | null, t: xabar}. Boshqa filialniki boʻlsa, l.br: tovar oʻsha filialdan sotiladi */
+  function royOl(X, cfg, id, qayt) {
+    const y = A.roy(X, id, qayt ? 1 : 0); if (!y.ok) return { l: null, t: y.txt };
+    const r = y.r, db = B().load(), c = (B().CU || []).find((z) => z.id === r.cust);
+    return { l: Object.assign({ id: 'K' + id, name: c ? c.name : r.nom || 'Xaridor', cu: r.cust || '', ty: 'erkin', h: 0, ry: id, lines: r.lines.filter((l) => db.p[l.k]).map((l) => (l.pr ? [l.k, l.q, l.pr, { why: l.why || '', okD: l.okD || 0, okBy: l.okBy || '' }] : [l.k, l.q])) }, r.pay && r.pay !== 'naqd' ? { tp: r.pay } : {}, turi(r), r.br === br(X, cfg) ? {} : { br: r.br }), t: qayt ? 'Roʻyxat qaytarib olindi' : (r.by || 'Xodim') + ' tuzgan roʻyxat ochildi' };
+  }
   /* shu joy kassasida kutayotgan roʻyxatlar: kassir ochadi, yuborgan odam qaytarib oladi */
   function kutgan(X, cfg, ochish) {
     if (!haqiqiy()) return [];
@@ -10095,7 +13053,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     return A.kutgan(X, br(X, cfg)).filter((r) => so || (r.sid || '') === men).slice(0, 5).map((r) => {
       const c = CU.find((z) => z.id === r.cust), sum = A.jami(r.lines, { cust: r.cust, pay: r.pay, nd: r.nd }), oz = !so || (r.sid || '') === men;
       return { t: (c ? c.name : r.nom || 'Xaridor') + ', ' + r.lines.length + ' ta, ' + A.pul(sum) + ' soʻm', s: (r.sid || '') === men ? 'Siz yuborgansiz, kassada kutmoqda' : (r.by || 'Xodim') + ' yubordi', b: oz && !so ? 'Qaytarish' : 'Ochish',
-        go: () => { const y = A.roy(X, r.id, oz && !so ? 1 : 0); if (!y.ok) return ochish(null, y.txt); ochish(Object.assign({ id: 'K' + r.id, name: c ? c.name : r.nom || 'Xaridor', cu: r.cust || '', ty: 'erkin', h: 0, ry: r.id, lines: r.lines.filter((l) => db.p[l.k]).map((l) => (l.pr ? [l.k, l.q, l.pr, { why: l.why || '', okD: l.okD || 0, okBy: l.okBy || '' }] : [l.k, l.q])) }, r.pay && r.pay !== 'naqd' ? { tp: r.pay } : {}, turi(r)), oz && !so ? 'Roʻyxat qaytarib olindi' : (r.by || 'Xodim') + ' tuzgan roʻyxat ochildi'); } };
+        go: () => { const z = royOl(X, cfg, r.id, oz && !so); ochish(z.l, z.t); } };
     });
   }
 
@@ -10165,7 +13123,9 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     const n = (z) => qisqa(db, z) + ' ' + (hz(p, z.id) ? 'yozilmagan' : q(z)), x = L.slice(1);
     return [n(L[0]), x.length < 2 ? n(x[0]) : 'boshqa filiallarda ' + A.son(x.reduce((a, z) => a + (hz(p, z.id) ? 0 : A.bor(kod, z.id)), 0))];
   }
-  function qoldiq(kod, b) { const Q2 = qoldiqL(kod, b); return Q2[1] ? Q2.join(' · ') : (/^\S*\d/.test(Q2[0]) ? 'qoldiq ' : '') + Q2[0]; }
+  // b berilmasa (egasining sahifalari) — hozir tanlangan ish joyi
+  const ishN = (b) => { const X = !b && W.__qoX && W.__qoX(); if (!X || !haqiqiy()) return b || 0; const db = B().load(), j = A.joy(X, db, 0); return Math.max(0, db.br.findIndex((z) => z.id === j)); };
+  function qoldiq(kod, b) { const Q2 = qoldiqL(kod, ishN(b)); return Q2[1] ? Q2.join(' · ') : (/^\S*\d/.test(Q2[0]) ? 'qoldiq ' : '') + Q2[0]; }
   /* yuqoridagi «Onlayn» tugmasi */
   function aloqa() { const h = Q.holat(), u = h.aloqa === 'ulandi'; return { bor: !!h.dokon, ok: u, txt: u ? 'Onlayn' : h.navbat ? 'Aloqasiz, ' + h.navbat : 'Aloqasiz', och: () => Q.open('qurilmalar') }; }
   const xaridYoz = (X, cfg, kod, n) => { const r = buyurtma(X, cfg, [[kod, n]]); return r.ok ? 'Buyurtma roʻyxatiga yozildi: ' + B().load().p[kod].name + ', roʻyxatda ' + r.n + ' ta' : r.txt; };
@@ -10214,6 +13174,16 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     O.AM.icheki = (no, x) => { I.chek({ X: x.X, br: x.br, no, kim: x.kim }); return 'joyida'; };
   }
   const cheklar = (X, cfg) => O.och('icheklar', { X, br: br(X, cfg), kim: cfg && cfg.who });
+  /* sotuv yakuni: xabar va «Chek» tugmasi (chop etish, mijozga yuborish). Shaxsiy sozlamada «Oʻzi chiqsin» tanlangan boʻlsa, chop etish oynasi oʻzi ochiladi, «Chiqmasin» boʻlsa faqat xabar.
+     Namuna doʻkonda false: xabarni sahifaning oʻzi yozadi */
+  function sotildi(X, cfg, r, matn) {
+    if (!O || !haqiqiy()) return false;
+    const q = W.QOShaxsiy && I.chopBor() ? W.QOShaxsiy.ol('chek') : 'sorab';
+    if (q === 'yoq') O.toast(matn);
+    else O.toast(matn, 'Chek', () => I.chek({ X, br: br(X, cfg), no: r.no, kim: cfg && cfg.who }), 8000);
+    if (q === 'ozi') I.chekChop(I.chekM(r.no, X, 1));
+    return true;
+  }
 
   // ---------------------------------------------------------------- sotuv roʻyxati oynasi (generator/fl.py): narxlar, narx turi, ruxsat, «Aralash» va tugmalar
   const PN = { naqd: 'Naqd', karta: 'Karta', nasiya: 'Nasiya', aralash: 'Aralash' };
@@ -10221,16 +13191,19 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   const OQ = () => R('#F4F6FD', '#2E343C'), SARIQ = () => R('#FEF3C7', '#3D3318'), YASHIL = () => R('#167F55', '#14B87C');
   /* fl — sahifaga beriladigan qiymatlar; c — flVals ichidagilar; c.H — sahifadagi roʻyxat saqlagichi */
   function sheet(fl, c) {
-    const { self, X, cfg, s, cur, view, say, H, ci } = c, db = B().load(), N = W.QONarx, pul = A.pul;
+    const { self, X, cfg, s, cur, view, say, H, ci } = c, lc = c.lc || cfg, db = B().load(), N = W.QONarx, pul = A.pul;          // lc — roʻyxatning oʻz filiali bilan
     const ol = (id) => H.data().lists.find((y) => y.id === id);
     const yoz = (id, fn) => { const nd = H.clone(H.data()), L = nd.lists.find((y) => y.id === id); if (L) { fn(L); H.put(nd); } };
+    // sotuv qaysi filialga yozilishi: oyna sarlavhasida turadi, egasi bosib almashtiradi (qo-mob-joy.js)
+    const JY = W.QOMobIsh && W.QOMobIsh.joy && X ? W.QOMobIsh.joy.sotuv(X, br(X, lc), !!(cur && cur.br)) : null;
+    if (JY && view === 'list') { fl.kicker = JY.izoh; fl.jy = JY; } else if (JY && view === 'pay') fl.kicker = [fl.kicker, A.brNom(br(X, lc))].filter(Boolean).join(' · ');
     const mayliK = (k) => { const R = mayli(X, k, cfg); return R.ok || R.why === 'smena' || R.why === 'joyida'; };          // smena yopiq boʻlsa tugma turadi va sababini aytadi
 
     // narx oynalari
     const narxOch = (id, i) => {
       const L = ol(id), x = L && L.lines[i]; if (!x || !N || !N.oyna) return;
       const k = x[0], q = A.r3(L.lines.reduce((a, y) => a + (y[0] === k ? y[1] : 0), 0));
-      N.oyna.kelish({ X, br: br(X, cfg), k, q, cust: L.cu || '', pay: c.pk || tp(L), nd: L.nd, ndOk: L.ndOk, pr: x[2] || 0, why: (x[3] || {}).why }).then((r) => {
+      N.oyna.kelish({ X, br: br(X, lc), k, q, cust: L.cu || '', pay: c.pk || tp(L), nd: L.nd, ndOk: L.ndOk, pr: x[2] || 0, why: (x[3] || {}).why }).then((r) => {
         if (r) yoz(id, (M) => {
           const y = M.lines.find((z) => z[0] === k); if (!y) return;
           const o = Object.assign({}, y[3]); delete o.why; delete o.okD; delete o.okBy;
@@ -10238,7 +13211,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
         });
       });
     };
-    const turOch = (id) => { const L = ol(id); if (L && N && N.oyna) N.oyna.tur({ X, br: br(X, cfg), lines: L.lines, cust: L.cu || '', pay: c.pk || tp(L), nd: L.nd }).then((r) => { if (r) yoz(id, (M) => { M.nd = r.nd; M.ndOk = r.ndOk; }); }); };
+    const turOch = (id) => { const L = ol(id); if (L && N && N.oyna) N.oyna.tur({ X, br: br(X, lc), lines: L.lines, cust: L.cu || '', pay: c.pk || tp(L), nd: L.nd }).then((r) => { if (r) yoz(id, (M) => { M.nd = r.nd; M.ndOk = r.ndOk; }); }); };
     // sotuv chegirma sababli rad etilsa, kerakli oyna ochiladi
     fl.tuzat = (r) => { if (!cur) return; if (r.nd) { turOch(cur.id); return; } const L = ol(cur.id), i = L ? L.lines.findIndex((x) => x[0] === r.k) : -1; if (i >= 0) narxOch(cur.id, i); };
     if (cur) {
@@ -10263,7 +13236,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     // kassaga (band qilib yoki shunchaki) va kutishga
     const kassaBer = (pay, band) => {
       const L = cur && ol(cur.id); if (!L || !L.lines.length) { say('Roʻyxat boʻsh'); return; }
-      const r = kassaga(X, cfg, L, pay || tp(L), band); if (!r.ok) { say(r.txt || r.err); return; }
+      const r = kassaga(X, lc, L, pay || tp(L), band); if (!r.ok) { say(r.txt || r.err); return; }
       H.tugat(L.id, 'kassa', { pay: '', rid: r.id, sum: r.sum });
       say(band ? L.name + ' uchun ' + r.n + ' ta tovar band qilindi' + (r.kam.length ? '. Yetmaydi: ' + r.kam.map((x) => x.nom).join(', ') : '') : L.name + ' roʻyxati ' + A.brNom(r.br) + ' kassasi navbatiga qoʻyildi');
     };
@@ -10278,7 +13251,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     const qaytPin = mayliK('sotuv') && I.pinBor(X, mayli(X, 'qaytarish', cfg));          // qaytarish huquqi yoʻq sotuvchi boshqa odamning PIN kodi bilan qaytaradi
     const ish = (k, f, pin) => () => { const R = mayli(X, k, cfg); if (!R.ok && !pin) { say(R.err); return; } f(); };
     const tovar = (tur) => I.tovar({ tur, X, br: br(X, cfg), kim: cfg.who });
-    fl.ab = { on: true, ochiq: !!s.flYana, yanaOn: s.flYana ? 'true' : 'false', yanaGo: () => { self.setState({ flYana: !s.flYana }); if (!s.flYana) setTimeout(() => { const q = W.document.querySelector('[aria-label="Boshqa amallar"]'); if (q) q.scrollIntoView({ block: 'nearest' }); }, 80); }, yopGo: () => self.setState({ flYana: false }),
+    fl.ab = { on: true, ochiq: !!s.flYana, yanaOn: s.flYana ? 'true' : 'false', yanaGo: () => { self.setState({ flYana: !s.flYana }); if (!s.flYana) setTimeout(() => { const q = W.document.querySelector(':is([aria-label="Boshqa amallar"],[data-uz-aria-label="Boshqa amallar"])'); if (q) q.scrollIntoView({ block: 'nearest' }); }, 80); }, yopGo: () => self.setState({ flYana: false }),
       band: mayliK('royxat'), bandGo: () => kassaBer('', 1), royGo: () => kassaBer('', 0), kutGo: kut,
       ret: mayliK('qaytarish') || qaytPin, retGo: ish('qaytarish', () => I.chek({ X, br: br(X, cfg), kim: cfg.who, qaytar: 1 }), qaytPin),
       kir: mayliK('qabul'), kirGo: ish('qabul', () => tovar('kirim')), yoq: mayliK('hisobdan'), yoqGo: ish('hisobdan', () => tovar('chiqim')),
@@ -10288,7 +13261,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     // ---------------- toʻlov bosqichi
     const pm = s.flPm || 'naqd', H0 = his(cur, c.pk, c.tk), farq = H0.sum - his(cur, 'naqd').sum;
     fl.farq = farq && H0.pay !== 'naqd' ? (H0.pay === 'karta' ? 'Karta narxi: ' : 'Nasiya narxi: ') + pul(Math.abs(farq)) + ' soʻm ' + (farq > 0 ? 'qimmat' : 'arzon') : '';
-    const so = mayli(X, 'sotuv', cfg);
+    const so = mayli(X, 'sotuv', lc);
     const tolSora = () => {
       const L = ol(cur.id); if (!L) return;
       const jami = his(L, 'aralash').sum;
@@ -10296,7 +13269,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     };
     fl.pays.forEach((p) => { if (p.lbl === 'Aralash' && ci) p.pick = () => { self.setState({ flPm: 'aralash', flKam: 0 }); tolSora(); }; });
     if ((pm !== 'nasiya' && pm !== 'aralash') || !ci) return;
-    const nas = H0.nas, tos = nas ? A.qarzTosiq(cur.cu, ci[2] + nas) : '', na = mayli(X, 'nasiya', cfg, nas), lim = A.mumkin(X, 'limit', '').ok;
+    const nas = H0.nas, tos = nas ? A.qarzTosiq(cur.cu, ci[2] + nas) : '', na = mayli(X, 'nasiya', lc, nas), lim = A.mumkin(X, 'limit', '').ok;
     const kassaBtn = () => { fl.payBtn = 'Kassaga yuborish · ' + pul(H0.sum) + ' soʻm'; fl.payBg = YASHIL(); fl.payGo = () => kassaBer(pm, 0); };
     if (pm === 'aralash') {
       if (c.tk === undefined) fl.note = { show: true, bg: OQ(), txt: 'Hozir toʻlanadigan pulni yozing, qolgani ' + ci[0] + ' qarziga yoziladi.' };
@@ -10309,19 +13282,214 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     if (tos && !lim) kassaBtn();
     if ((!na.ok || (tos && !lim)) && X && X.approver && (!X.pinAny || X.pinAny())) {
       fl.rux = true;
-      fl.ruxGo = () => I.ruxsat({ X, br: br(X, cfg), k: [na.ok ? '' : 'nasiya', tos && !lim ? 'limit' : ''].filter(Boolean), val: nas, matn: ci[0] + ': qarzga ' + pul(nas) + ' soʻm' + (tos ? ' (' + tos + ')' : '') }).then((ok) => {
+      fl.ruxGo = () => I.ruxsat({ X, br: br(X, lc), k: [na.ok ? '' : 'nasiya', tos && !lim ? 'limit' : ''].filter(Boolean), val: nas, matn: ci[0] + ': qarzga ' + pul(nas) + ' soʻm' + (tos ? ' (' + tos + ')' : '') }).then((ok) => {
         const L = ok && ol(cur.id); if (!L || H.narxsiz(L)) return;
-        const r = sot(X, cfg, L, pm, { okBy: ok.sid, tol: c.tk });
+        const r = sot(X, lc, L, pm, { okBy: ok.sid, tol: c.tk });
         if (!r.ok) { say(r.txt || r.err); if (r.chegirma) fl.tuzat(r); return; }
         H.tugat(L.id, 'sold', { pay: PN[pm === 'aralash' && !r.nas ? 'naqd' : pm], no: r.no, sum: r.sum });
-        say('Sotildi: ' + pul(r.sum) + ' soʻm · chek №' + r.no);
+        const m = 'Sotildi: ' + pul(r.sum) + ' soʻm · chek №' + r.no; if (!sotildi(X, lc, r, m)) say(m);
       });
     }
   }
 
-  W.QOM = { v: 2, sana, brNomlar, info, qoldiq, qoldiqL, aloqa, xaridYoz, kassaYoz, tasdiqlar, tasdiqla, nav, jadval, haqiqiy, qator: qatorOl, pop, kalit, bosh, mayli, tolov, kamTxt, sot, kassaga, his, satr, sheet, narxlar, royNarx, rHolat, kutgan, qaytarib: (X, id) => A.roy(X, id, 1), bar, raf, skaner, sanoq, sanoqlar, kirim, buyurtma, son: I.son, chek: (X, no, cfg) => I.chek({ X, no, kim: cfg && cfg.who }), R };
+  W.QOM = { v: 2, sana, brNomlar, info, qoldiq, qoldiqL, aloqa, xaridYoz, kassaYoz, sotildi, tasdiqlar, tasdiqla, nav, jadval, haqiqiy, qator: qatorOl, pop, kalit, bosh, mayli, tolov, kamTxt, sot, kassaga, his, satr, sheet, narxlar, royNarx, rHolat, kutgan, royOl, royS: null, qaytarib: (X, id) => A.roy(X, id, 1), bar, raf, skaner, sanoq, sanoqlar, kirim, buyurtma, son: I.son, chek: (X, no, cfg) => I.chek({ X, no, kim: cfg && cfg.who }), R };
 })(window);
 /*qo-mobil:end*/
+
+/*qo-nusxa:begin v1 — telefon va planshetning oʻzidagi zaxira nusxalar. Kompyuterda buni ilovaning asosiy jarayoni qiladi (main.js, pc/zaxira-soat.js), sahifalar uchun kelishuv bir xil.
+  Ilova ochiq turganda kuniga bitta kunlik nusxa va maʼlumot oʻzgargan har soatda bitta soatlik nusxa olinadi; kunligi uzoqroq turadi. Rasmlar nusxada yoʻq: tiklashda qurilmadagi rasmlar qoladi.
+  Nusxa siqilib yoziladi (oʻn barobarcha kichik). Qoʻlda olingani avval ochiq matn boʻlib yoziladi, shunda tugma bosilgan zahoti nusxa bor, soʻng siqilgani oʻrnini oladi.
+  window.qoNusxa.zaxira(amal, x): '' → {ok, L: [{f, kun, at, auto, soat, kb}]}, yangisi birinchi; 'ol' → {ok, f, L}; 'oqi' → Promise {ok, f, matn}
+  window.qoNusxa.qadam() → Promise: vaqti kelgan boʻlsa, avtomatik nusxaning nomi, aks holda ''*/
+(function (W) {
+  'use strict';
+  const D = W.qoDisk, B = W.qoDB, Q = W.QSync;
+  if (W.qoHost || W.qoNusxa || !D || !D.keys || !D.belgi || !B) return;
+  const BOSH = 'qo-nusxa-', HOLAT = 'qo-nusxa-holat', KDB = 'qo-db-v1', RE = /^qo-nusxa-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)-([ksq])$/;
+  const SOAT = 3600e3, TUR = { k: 14, s: 24, q: 10 }, HAJM = 60e6;          // nechta kunlik, soatlik va qoʻlda olingan nusxa turadi; hammasi birga shuncha baytdan oshmaydi
+  const jurnal = (x) => { try { W.console.error('[nusxa]', x); } catch (e) { /* yoʻq */ } };
+  const ikki = (n) => String(n).padStart(2, '0'), kunNomi = (d) => d.getFullYear() + '-' + ikki(d.getMonth() + 1) + '-' + ikki(d.getDate());
+  const nomi = (d, tur) => BOSH + kunNomi(d).replace(/-/g, '') + '-' + ikki(d.getHours()) + ikki(d.getMinutes()) + ikki(d.getSeconds()) + '-' + tur;
+
+  // ---------------------------------------------------------------- siqish
+  const siqadi = typeof W.CompressionStream === 'function' && typeof W.DecompressionStream === 'function';
+  const gz = async (u, och) => new Uint8Array(await new W.Response(new W.Blob([u]).stream().pipeThrough(new (och ? W.DecompressionStream : W.CompressionStream)('gzip'))).arrayBuffer());
+  const b64 = (u) => { const L = []; for (let i = 0; i < u.length; i += 0x8000) L.push(String.fromCharCode.apply(null, u.subarray(i, i + 0x8000))); return W.btoa(L.join('')); };
+  const ochiq = (s) => { const b = W.atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+  const siq = async (m) => (siqadi ? 'gz:' + b64(await gz(new W.TextEncoder().encode(m))) : m);
+  const xesh = async (m) => b64(new Uint8Array(await W.crypto.subtle.digest('SHA-256', new W.TextEncoder().encode(m))));
+
+  // ---------------------------------------------------------------- roʻyxat
+  // telefon soati oldinga surilib qolganda olingan nusxalar oxiriga tushadi: tozalashda birinchi boʻlib shular ketadi
+  function royxat() {
+    const h = Date.now() + 60e3, L = [];
+    D.keys().forEach((f) => {
+      const m = RE.exec(f); if (!m) return;
+      const b = +String(D.belgi(f)).split('|')[1] || 0;
+      L.push({ f, kun: m[1] + '-' + m[2] + '-' + m[3], at: new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime(), auto: m[7] !== 'q', soat: m[7] === 's' ? 1 : 0, tur: m[7], b, kb: Math.max(1, Math.round(b / 1024)) });
+    });
+    return L.sort((x, y) => (x.at > h) - (y.at > h) || y.at - x.at);
+  }
+  function tozala() {
+    const n = { k: 0, s: 0, q: 0 }; let jami = 0;
+    royxat().forEach((x, i) => { n[x.tur]++; jami += x.b; if (n[x.tur] > TUR[x.tur] || (i > 1 && jami > HAJM)) D.remove(x.f); });
+  }
+  // joy yetmasa, eng eski nusxa oʻrniga yoziladi. Oxirgi ikkita nusxaga tegilmaydi
+  function yoz(f, m) {
+    for (;;) { if (D.write(f, m)) return true; const L = royxat().filter((x) => x.f !== f); if (L.length < 3) return false; D.remove(L[L.length - 1].f); }
+  }
+
+  // ---------------------------------------------------------------- nusxa olish
+  const matni = (raw, at, tur) => '{"kind":"qurilish-ombori-zaxira","v":1,"at":' + at + ',"auto":' + (tur !== 'q') + (tur === 's' ? ',"soat":1' : '') + ',"rasmsiz":1,"db":' + raw + '}';
+  // faqat egasining qurilmasida: xodim telefonida doʻkonning bir qismigina bor
+  const kerakli = () => { if (Q && Q.ulangan() && !Q.holat().ega) return false; const d = B.load(); return !!(d && d.p && d.br && ((d.dk && d.dk.at) || (d.ids && d.ids.length))); };
+  function qolda() {
+    const raw = D.read(KDB), t = Date.now(); if (!raw || !kerakli()) return '';
+    let n = t; while (D.belgi(nomi(new Date(n), 'q'))) n += 1000;          // bir soniyada ikki marta olingan nusxalar bir-birini bosmaydi
+    const f = nomi(new Date(n), 'q'), m = matni(raw, t, 'q');
+    if (!yoz(f, m)) return '';
+    if (siqadi) siq(m).then((z) => { if (D.belgi(f)) D.write(f, z); tozala(); }).catch(jurnal); else tozala();
+    return f;
+  }
+  let band = 0;
+  async function qadam() {
+    if (band || !kerakli()) return '';
+    const t = new Date(), L = royxat().filter((x) => x.auto && x.at <= t.getTime() + 60e3);
+    if (L.length && t - L[0].at < SOAT) return '';
+    band = 1;
+    try {
+      const raw = D.read(KDB), h = await xesh(raw);
+      let o = {}; try { o = JSON.parse(D.read(HOLAT) || '{}'); } catch (e) { o = {}; }
+      const tur = L.some((x) => x.tur === 'k' && x.kun === kunNomi(t)) ? 's' : 'k', f = nomi(t, tur);
+      if (tur === 's' && o.h === h) return '';                  // oxirgi nusxadan beri hech narsa oʻzgarmagan
+      if (!yoz(f, await siq(matni(raw, t.getTime(), tur)))) return '';
+      D.write(HOLAT, JSON.stringify({ h })); tozala();
+      return f;
+    } finally { band = 0; }
+  }
+  async function oqi(f) {
+    const m = RE.test(f || '') ? D.read(f) : null; if (!m) return { ok: false };
+    return { ok: true, f, matn: m.slice(0, 3) === 'gz:' ? new W.TextDecoder().decode(await gz(ochiq(m.slice(3)), 1)) : m };
+  }
+
+  W.qoNusxa = {
+    qadam,
+    zaxira(a, x) { if (a === 'oqi') return oqi(x); const f = a === 'ol' ? qolda() : ''; return { ok: a !== 'ol' || !!f, f, L: royxat() }; }
+  };
+  const yur = () => { qadam().catch(jurnal); };
+  setTimeout(yur, 8000); setInterval(yur, 5 * 60e3);            // telefonda ilova bir-ikki daqiqagina ochiladi: birinchi nusxa tez olinadi
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-nusxa:end*/
+
+/*qo-uy-oyna:begin v1 — telefon yoki planshet doʻkonning asosiy qurilmasi boʻlganda chiqadigan oynalar. Kompyuterda bular kerak emas: u yerda server dasturning oʻzi bilan ishlaydi.
+  'uyshart' — nima boʻlishi aytiladi va rozilik soʻraladi, keyin AM.mahalliy (qo-hisob.js) doʻkonni shu telefonda ochadi
+  'uyhol'   — holati: nechta qurilma ulangan, telefon uxlab qolmasligi uchun nima qilish kerak
+  window.qoUy (qo-uy.js) va QSync.oyna (qo-hisob.js) ustida ishlaydi.*/
+(function (W) {
+  'use strict';
+  const U = W.qoUy, Q = W.QSync, O = Q && Q.oyna;
+  if (!U || !O || O.KOR.uyhol) return;
+  const { KOR, AM, EF, e, ic, btn, kart } = O, ESL = 'qo-uy-esl-v1';
+  const plan = () => Q.qurilma().tur === 'planshet';
+  const st = (tur, belgi, b, s) => '<div class="st ' + tur + '" role="status">' + ic(belgi, 26) + '<div><b>' + e(b) + '</b>' + (s ? '<span>' + e(s) + '</span>' : '') + '</div></div>';
+  const qator = (bor, b, s, t) => '<div class="d">' + ic(bor ? 'ok' : 'ogoh', 24) + '<div><b>' + e(b) + '</b>' + (s ? '<small>' + e(s) + '</small>' : '') + '</div>' + (bor ? '' : t || '') + '</div>';
+  const eslab = () => { try { return JSON.parse(W.localStorage.getItem(ESL) || '{}') || {}; } catch (z) { return {}; } };
+  const eslaQoy = (k, v) => { const s = eslab(); s[k] = v; try { W.localStorage.setItem(ESL, JSON.stringify(s)); } catch (z) { /* yoʻq */ } };
+  const drive = () => { try { return W.QOBulut ? W.QOBulut.holat() : null; } catch (z) { return null; } };
+
+  // ------------------------------------------------------------ yoqishdan oldin
+  KOR.uyshart = () => {
+    const p = plan(), h = drive();
+    if (!U.mos()) return { t: 'Avval yangilash kerak', h: st('wr', 'ogoh', '«Android System WebView» eskirgan', p ? 'Planshetning shu qismi yangilanmaguncha u asosiy qurilma boʻla olmaydi.' : 'Telefonning shu qismi yangilanmaguncha u asosiy qurilma boʻla olmaydi.')
+      + '<p>Play Market ochiladi: «Обновить» yoki «Yangilash» ni bosing, keyin ilovani yopib, qayta oching.</p>' + btn('uywv', 'Play Market ni ochish') + btn('orqa', 'Keyinroq', { c: 'q' }) };
+    return { t: p ? 'Shu planshet asosiy boʻlsinmi?' : 'Shu telefon asosiy boʻlsinmi?', h: '<p>' + (p ? 'Doʻkon maʼlumoti shu planshetda turadi, boshqa telefon va kompyuterlar unga ulanadi. Doʻkonga alohida kompyuter kerak emas.' : 'Doʻkon maʼlumoti shu telefonda turadi, boshqa telefon va kompyuterlar unga ulanadi. Doʻkonga alohida kompyuter kerak emas.') + '</p>'
+      + '<div class="c"><ol><li>' + (p ? 'Ish vaqtida planshet doʻkonda, yoniq va Wi-Fi ga ulangan tursin. Imkoni boʻlsa, quvvatga qoʻying.' : 'Ish vaqtida telefon doʻkonda, yoniq va Wi-Fi ga ulangan tursin. Imkoni boʻlsa, quvvatga qoʻying.') + '</li>'
+      + '<li>' + (p ? 'Doʻkonda Wi-Fi boʻlmasa, shu planshetda «Modem rejimi» ni yoqing: boshqa telefonlar shu tarmoqqa ulanadi.' : 'Doʻkonda Wi-Fi boʻlmasa, shu telefonda «Modem rejimi» ni yoqing: boshqa telefonlar shu tarmoqqa ulanadi.') + '</li>'
+      + '<li>Bildirishnomalar orasida doimiy yozuv turadi: u doʻkon ishlab turganini bildiradi.</li>'
+      + '<li>' + (h && h.ulangan ? 'Siz doʻkondan chiqsangiz, xodimlar ishlayveradi. Internet boʻlsa, ishlari Drive orqali darhol yetadi, boʻlmasa, telefonida saqlanib, keyin qoʻshiladi.' : 'Siz doʻkondan chiqsangiz, xodimlar ishlayveradi. Ishlari telefonida saqlanadi va siz qaytganingizda oʻzi qoʻshiladi.') + '</li></ol></div>'
+      + btn('mahalliy', p ? 'Ha, shu planshet asosiy boʻlsin' : 'Ha, shu telefon asosiy boʻlsin') + btn('orqa', 'Keyinroq', { c: 'q' }) };
+  };
+  AM.uyshart = () => O.och('uyshart', {});
+  Object.defineProperty(U, 'yoqsa', { configurable: true, get: () => !!U.server && !Q.holat().dokon });          // asosiy qilish hali taklif qilinadimi (izlash uchun)
+  AM.uywv = () => { U.webviewYangila(); return 'joyida'; };
+
+  // ------------------------------------------------------------ ishlab chiqaruvchilarning oʻz cheklovi: buni ilova koʻra olmaydi, shuning uchun egasi oʻzi belgilaydi
+  const CHEKLOV = [
+    [/xiaomi|redmi|poco|blackshark/i, 'Ochilgan oynada «Автозапуск» ni yoqing, keyin «Экономия заряда батареи» da «Без ограничений» ni tanlang.'],
+    [/samsung/i, 'Ochilgan oynada «Батарея» ni bosib, «Не ограничено» ni tanlang.'],
+    [/huawei|honor/i, 'Ochilgan oynada «Батарея», keyin «Запуск приложений» ni bosing, «Управлять вручную» ni tanlab, uchalasini yoqing.'],
+    [/oppo|realme|oneplus/i, 'Ochilgan oynada «Использование батареи» ni bosib, «Разрешить фоновую активность» va «Разрешить автозапуск» ni yoqing.'],
+    [/tecno|infinix|itel|transsion/i, '«Phone Master» ilovasida «Управление автозапуском» ni ochib, «Raqamli ombor» ni yoqing.'],
+    [/vivo|iqoo/i, 'Ochilgan oynada «Батарея» ni bosib, fonda ishlashga va oʻzi ishga tushishiga ruxsat bering.']
+  ];
+  const cheklov = (t) => { const c = CHEKLOV.find((x) => x[0].test(t.ishlab || '')); return c ? c[1] : ''; };
+  // hal qilinmagan ishlar soni: «Qurilmalar» oynasidagi kartada va eslatmada
+  const kam = (t) => (t.batareya ? 0 : 1) + (t.bildirish ? 0 : 1) + (cheklov(t) && !eslab().cheklov ? 1 : 0);
+
+  // ------------------------------------------------------------ holati
+  const holati = (x) => {
+    const t = x.t || {}, s = x.s, n = (s && s.ulanish) || 0, d = drive();
+    if (x.xato) return ['bad', 'ogoh', 'Doʻkon serveri ishlamayapti', x.xato];
+    const ok = plan() ? 'Doʻkon shu planshetda ishlayapti' : 'Doʻkon shu telefonda ishlayapti';
+    if (!s && !(Q.holat().uy && Q.holat().aloqa === 'ulandi')) return ['in', 'sinx', 'Doʻkon serveri ochilmoqda', 'Bir oz kuting.'];
+    if (!t.tarmoq) return ['wr', 'uz', 'Wi-Fi yoqilmagan', d && d.ulangan ? 'Boshqa qurilmalar hozir faqat Drive orqali ulana oladi.' : 'Boshqa qurilmalar ulanishi uchun Wi-Fi ni yoki «Modem rejimi» ni yoqing.'];
+    if (!s) return ['ok', 'ok', ok, 'Ulangan qurilmalar sanalmoqda.'];
+    return ['ok', 'ok', ok, n ? 'Hozir ' + n + ' ta qurilma ulangan.' : 'Hozircha boshqa qurilma ulanmagan.'];
+  };
+  KOR.uyhol = (x) => {
+    const p = plan(), t = x.t = U.telefon(), H = Q.holat(), L = holati(x), c = cheklov(t), d = drive(), K = kam(t);
+    let s = (x.yangi && !x.xato ? st('ok', 'uy', H.dokon && H.dokon.nom ? '«' + H.dokon.nom + '» ochildi' : 'Doʻkon ochildi', H.navbat ? H.navbat + ' ta boʻlak yuborilmoqda.' : '') : '') + (x.m ? '<p>' + e(x.m) + '</p>' : '') + st(L[0], L[1], L[2], L[3]);
+    if (x.xato) s += btn('uyqayta', 'Qayta yoqish');
+    s += '<h3>' + (K ? (p ? 'Planshet uxlab qolmasligi uchun' : 'Telefon uxlab qolmasligi uchun') : (p ? 'Planshet sozlangan' : 'Telefon sozlangan')) + '</h3><div class="c">'
+      + qator(t.batareya, 'Batareya cheklovi', t.batareya ? 'Olib tashlangan.' : 'Cheklov tursa, ekran oʻchgach Android doʻkonni toʻxtatib qoʻyadi.', btn('uybat', 'Olib tashlash', { c: 'k' }))
+      + qator(t.bildirish, 'Bildirishnoma', t.bildirish ? 'Yoqilgan.' : 'Doʻkon ishlab turganini shu yozuvdan bilasiz.', btn('uybil', 'Yoqish', { c: 'k' }))
+      + (c ? qator(!!eslab().cheklov, 'Ishlab chiqaruvchining cheklovi', eslab().cheklov ? 'Olib tashlangan deb belgilangan.' : c, '') + (eslab().cheklov ? '' : '<div class="v">' + btn('uysoz', 'Sozlamani ochish', { c: 'k' }) + btn('uychk', 'Bajardim', { c: 'k q' }) + '</div><p class="x">Yozuvlar telefon tiliga qarab boshqacha boʻlishi mumkin.</p>') : '') + '</div>';
+    if (t.foiz >= 0 && t.foiz < 25 && !t.quvvat) s += st('wr', 'ogoh', 'Batareya ' + t.foiz + ' %', p ? 'Planshet oʻchib qolmasin, quvvatga qoʻying.' : 'Telefon oʻchib qolmasin, quvvatga qoʻying.');
+    // telefon yoʻqolsa, doʻkon ham yoʻqoladi: nusxa shu yerda alohida muhim
+    if (d && !(d.meniki && !d.kochgan && d.kod)) s += st('wr', 'nusxa', 'Zaxira nusxa yoqilmagan', p ? 'Planshet yoʻqolsa yoki buzilsa, doʻkon maʼlumoti ham yoʻqoladi.' : 'Telefon yoʻqolsa yoki buzilsa, doʻkon maʼlumoti ham yoʻqoladi.') + btn('uynus', 'Zaxira nusxani yoqish', { c: 'q', i: 'nusxa' });
+    s += btn('ulash', 'Yangi qurilma ulash', { i: 'qr' }) + btn('yordam', 'Telefon ulanmayaptimi?', { c: 'q' })
+      + '<p class="x">' + (p ? 'Planshetni almashtirsangiz, yangisida birinchi oynada «Nusxadan tiklash» ni tanlang: doʻkon ham, ulangan qurilmalar ham unga oʻtadi.' : 'Telefonni almashtirsangiz, yangisida birinchi oynada «Nusxadan tiklash» ni tanlang: doʻkon ham, ulangan qurilmalar ham unga oʻtadi.') + '</p>';
+    return { t: p ? 'Shu planshet asosiy qurilma' : 'Shu telefon asosiy qurilma', h: s };
+  };
+  async function sora(x, men) {
+    try { const h = await U.server.holat(); x.s = h && h.port ? h : null; x.xato = h && !h.yoqilgan ? 'Uni qayta yoqing.' : ''; } catch (z) { x.s = null; x.xato = O.matnX(z); }
+    if (O.holat() === men) O.chiz();
+  }
+  // oyna ochiq turganda holati yangilanib turadi: ruxsat berib qaytganda ham darhol koʻrinsin
+  EF.uyhol = (x) => {
+    const men = O.holat(); let n = 0;
+    const T = W.setInterval(() => { if (O.holat() !== men) { W.clearInterval(T); return; } if (W.document.hidden) return; const k = JSON.stringify([U.telefon(), Q.holat().navbat]); if (k !== x.k || ++n % 5 === 0) { x.k = k; sora(x, men); } }, 1000);
+    if (T.unref) T.unref();
+    return sora(x, men);
+  };
+  AM.uyhol = () => O.och('uyhol', {});
+  AM.uyqayta = async (v, x) => { await U.server.yoq(); x.xato = ''; await sora(x, O.holat()); };
+  AM.uybat = () => { U.batareyaSora(); return 'joyida'; };
+  AM.uybil = () => { U.bildirishSora(); return 'joyida'; };
+  AM.uysoz = () => { U.sozlama(); return 'joyida'; };
+  AM.uychk = () => { eslaQoy('cheklov', 1); };
+  AM.uynus = () => { if (W.QOBulut && W.QOBulut.open) W.QOBulut.open('drive'); return 'joyida'; };
+
+  // ------------------------------------------------------------ boshqa oynalar uchun: «Qurilmalar» dagi karta va kunlik eslatma
+  U.oyna = {
+    kerak: () => !!Q.holat().uy && kam(U.telefon()) > 0,
+    karta() {
+      const t = U.telefon(), k = kam(t), p = plan();
+      return kart('uyhol', p ? 'plan' : 'tel', p ? 'Shu planshet asosiy qurilma' : 'Shu telefon asosiy qurilma', !t.tarmoq ? 'Wi-Fi yoqilmagan, boshqa qurilmalar ulana olmaydi.' : k ? (p ? 'Planshet uxlab qolmasligi uchun ' + k + ' ta sozlama qoldi.' : 'Telefon uxlab qolmasligi uchun ' + k + ' ta sozlama qoldi.') : 'Boshqa telefon va kompyuterlar shu yerga ulanadi.', { c: k || !t.tarmoq ? 'a' : '' });
+    },
+    /* batareya cheklovi turgan boʻlsa, doʻkon telefon uxlaganda toʻxtaydi: kuniga bir marta, ilova ochilganda aytiladi */
+    eslat() {
+      if (!Q.holat().uy || O.holat() || U.telefon().batareya) return false;
+      const b = new Date(Date.now() + 5 * 36e5).toISOString().slice(0, 10);
+      if (eslab().kun === b) return false;
+      eslaQoy('kun', b);
+      O.toast(plan() ? 'Planshet uxlasa, xodimlar ulana olmaydi' : 'Telefon uxlasa, xodimlar ulana olmaydi', 'Tuzatish', () => { if (O.holat()) O.yop(); O.och('uyhol', {}); }, 12000);
+      return true;
+    }
+  };
+  W.setTimeout(() => { try { U.oyna.eslat(); } catch (z) { /* yoʻq */ } }, 20000);
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-uy-oyna:end*/
 
 /*qo-boshla:begin v2 — pilot (1.3): birinchi ochilish va eski bazadagi namunalarni yopish. window.qoDB, QSync.oyna va QOQosh dan keyin turadi.
   QOBoshla.kerak()  — bu qurilmada hali doʻkon ochilmagan va u hech qaysi doʻkonga ulanmagan
@@ -10375,8 +13543,8 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   const logo = () => (L ? '<div class="lg" role="img" aria-label="Raqamli ombor"><svg width="92" height="87" viewBox="0 0 ' + L.w + ' ' + L.h + '" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="' + L.belgi + '"/></svg><svg width="196" height="27" viewBox="0 0 ' + L.yw + ' ' + L.yh + '" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="' + L.yotiq + '"/></svg></div>' : '');
   Object.assign(O.I, { nusxa: 'M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z' });
 
-  KOR.boshla = () => ({ t: 'Xush kelibsiz', qulf: 1, toliq: 1, tepa: logo(), h: (W.QOHisoblar && W.QOHisoblar.kartalar ? W.QOHisoblar.kartalar() : '') + kart('bsyangi', 'uy', 'Yangi doʻkon ochish', 'Nomini yozasiz va mahsulotlaringizni qoʻshasiz. Bir-ikki daqiqa ketadi.', { c: 'a' })
-    + (PC ? kart('bsulan', 'qr', 'Mavjud doʻkonga ulanish', 'Doʻkon boshqa kompyuterda ochilgan boʻlsa. Ikkalasi bitta tarmoqda turadi.') : kart('bsulan', 'qr', 'Doʻkonga ulanish', 'Kompyuterdagi QR kodni yoki egasi bergan taklifni skanerlaysiz.'))
+  KOR.boshla = () => ({ t: 'Xush kelibsiz', qulf: 1, toliq: 1, tepa: logo() + (O.tillar ? O.tillar() : ''), h: (W.QOHisoblar && W.QOHisoblar.kartalar ? W.QOHisoblar.kartalar() : '') + kart('bsyangi', 'uy', 'Yangi doʻkon ochish', 'Nomini yozasiz va mahsulotlaringizni qoʻshasiz. Bir-ikki daqiqa ketadi.', { c: 'a' })
+    + (PC ? kart('bsulan', 'qr', 'Mavjud doʻkonga ulanish', 'Doʻkon boshqa kompyuter yoki telefonda ochilgan boʻlsa. Ikkalasi bitta tarmoqda turadi.') : kart('bsulan', 'qr', 'Doʻkonga ulanish', 'Asosiy qurilmadagi QR kodni yoki egasi bergan taklifni skanerlaysiz.'))
     + kart('bstikla', 'nusxa', 'Nusxadan tiklash', 'Oldingi ' + QUR() + 'dan saqlangan zaxira nusxa boʻlsa.') });
   AM.bsyangi = () => O.och('bdokon', {});
   AM.bsulan = () => (PC ? AM.bosh1() : AM.skaner()); AM.bosh1 = () => O.och('bosh', {}); AM.bstikla = () => O.och('btikla', {});
@@ -10438,27 +13606,64 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   // ---------------------------------------------------------------- nusxadan tiklash
   const mos = (o) => !!(o && o.kind === 'qurilish-ombori-zaxira' && o.db && o.db.v === 1 && o.db.p && o.db.br && o.db.ids);
   const nech = (o) => o.db.ids.filter((i) => o.db.p[i] && !o.db.p[i].del).length;
-  const nusxalar = () => { try { const r = W.qoHost && W.qoHost.zaxira ? W.qoHost.zaxira('') : null; return ((r && r.L) || []).slice(0, 12); } catch (x) { return []; } };
+  const NX = () => (W.qoHost && W.qoHost.zaxira ? W.qoHost : W.qoNusxa || null);          // kompyuterda ilovaning papkasi, telefon va planshetda qo-nusxa.js
+  const nusxalar = () => { try { const h = NX(), r = h ? h.zaxira('') : null; return (r && r.L) || []; } catch (x) { return []; } };
+  const nxTur = (n) => (n.soat ? 'Soatlik' : n.auto ? 'Avtomatik' : 'Qoʻlda olingan') + ', ' + (n.kb > 1023 ? (n.kb / 1024).toFixed(1) + ' MB' : n.kb + ' KB');
+  const nxKart = (o) => '<div class="c"><div class="d">' + ic('nusxa', 28) + '<div><b>' + e((o.db.dk && o.db.dk.nom) || o.db.br[0].name) + '</b><small>' + nech(o) + ' ta mahsulot, ' + o.db.br.length + ' ta filial' + (o.at ? '<br>Olingan vaqti: ' + e(O.vaqt(o.at)) : '') + '</small></div></div></div>';
   KOR.btikla = (x) => {
-    if (x.o) return { t: 'Shu nusxa tiklansinmi?', qulf: 1, toliq: 1, h: '<div class="c"><div class="d">' + ic('nusxa', 28) + '<div><b>' + e((x.o.db.dk && x.o.db.dk.nom) || x.o.db.br[0].name) + '</b><small>' + nech(x.o) + ' ta mahsulot, ' + x.o.db.br.length + ' ta filial' + (x.o.at ? '<br>Olingan vaqti: ' + e(O.vaqt(x.o.at)) : '') + '</small></div></div></div><p>Doʻkon shu nusxadagi holatida ochiladi. PIN kodlar nusxada turmaydi, ularni qayta qoʻyasiz.</p>' + btn('btha', 'Tiklash') };
-    const N = nusxalar();
+    if (x.o) return { t: 'Shu nusxa tiklansinmi?', qulf: 1, toliq: 1, h: nxKart(x.o) + '<p>Doʻkon shu nusxadagi holatida ochiladi. PIN kodlar nusxada turmaydi, ularni qayta qoʻyasiz.</p>' + btn('btha', 'Tiklash') };
+    const N = nusxalar().slice(0, 12);
     return { t: 'Nusxadan tiklash', qulf: 1, toliq: 1, h: '<p>Zaxira nusxa «qurilish-ombori-…json» nomli fayl. Uni fleshka, Telegram yoki Google Drive dan shu ' + QUR() + 'ga oling va tanlang.</p><label class="p">' + ic('papka', 22) + 'Faylni tanlash<input type="file" name="fayl" accept=".json,application/json"></label>'
-      + (N.length ? '<h3>Shu kompyuterdagi nusxalar</h3>' + N.map((n) => kart('btn', 'nusxa', O.vaqt(n.at), (n.auto ? 'Avtomatik' : 'Qoʻlda olingan') + ', ' + n.kb + ' KB', { v: n.f })).join('') : '') };
+      + (N.length ? '<h3>' + (PC ? 'Shu kompyuterdagi nusxalar' : W.QOPc ? 'Shu planshetdagi nusxalar' : 'Shu telefondagi nusxalar') + '</h3>' + N.map((n) => kart('btn', 'nusxa', O.vaqt(n.at), nxTur(n), { v: n.f })).join('') : '') };
   };
   const oqildi = (x, matn) => { let o = null; try { o = JSON.parse(matn); } catch (z) { o = null; } if (!mos(o)) { O.xatoKor('Bu fayl «Raqamli ombor» zaxira nusxasi emas.'); return; } O.och('btikla', { o, ha: x.ha }); };
   KI.btikla = (x, nom, i) => { if (nom !== 'fayl') return; const f = i.files && i.files[0]; delete x.fayl; if (!f) return; const r = new W.FileReader(); r.onerror = () => O.xatoKor('Faylni oʻqib boʻlmadi.'); r.onload = () => oqildi(x, String(r.result || '')); r.readAsText(f); };
-  AM.btn = (v, x) => { let r = null; try { r = W.qoHost.zaxira('oqi', v); } catch (z) { r = null; } if (!r || !r.ok) O.xato('oqi', 'Bu nusxani oʻqib boʻlmadi.'); oqildi(x, r.matn); };
+  const nxOqi = (v) => Promise.resolve().then(() => NX().zaxira('oqi', v)).catch(() => null).then((r) => { if (!r || !r.ok) O.xato('oqi', 'Bu nusxani oʻqib boʻlmadi.'); return r.matn; });
+  AM.btn = (v, x) => nxOqi(v).then((m) => { oqildi(x, m); });
   /* o: {db, img} — nusxaning oʻzi. Drive dagi nusxa ham shu yerdan tiklanadi */
   function tikla(o) {
     if (!mos(o)) O.xato('nusxa', 'Bu fayl «Raqamli ombor» zaxira nusxasi emas.');
     if (B.save(o.db, 'import') === false) O.xato('xotira', 'Xotirada joy yetmadi, nusxa tiklanmadi.');
     Object.keys(o.img || {}).forEach((id) => B.setImg(id, o.img[id]));
+    if (!o.img) B.upd((d) => { Object.keys(d.p).forEach((i) => { d.p[i].img = B.img(i) ? 1 : 0; }); }, 'import');          // soatlik nusxada rasm yoʻq: qurilmadagi rasmlar qoladi
     tekshir(); const db = B.load(); if (!db.dk || !db.dk.at) B.upd((d) => { d.dk = { nom: (d.dk && d.dk.nom) || '', at: Date.now() }; }, 'dokon');
     aytgin('tiklandi');
     return B.list().length;
   }
   AM.btha = (v, x) => { const n = tikla(x.o); O.yop(); if (x.ha) x.ha(n); else O.och('btay', { n }); return 'joyida'; };
   KOR.btay = (x) => ({ t: 'Tiklandi', h: '<div class="st ok">' + ic('ok', 28) + '<div><b>Doʻkoningiz qaytdi</b><span>' + x.n + ' ta mahsulot, savdo tarixi va mijozlar joyida.</span></div></div><p>Telefon va boshqa qurilmalar oldin ulangan boʻlsa, ularni «Qurilmalarim» oynasida qayta ulang.</p>' + btn('yop', 'Boshlash') });
+
+  // ---------------------------------------------------------------- telefon va planshetning oʻzidagi nusxalar (kompyuterda bu roʻyxat Sozlamalar sahifasining oʻzida)
+  const pl = () => !!W.QOPc, NXN = 10;
+  KOR.nusxalar = (x) => {
+    if (x.o) {
+      const u = Q && Q.ulangan(), hub = u && Q.holat().uy;
+      return { t: 'Shu holatga qaytarish', h: nxKart(x.o) + (u
+        ? '<p>' + (hub ? (pl() ? 'Doʻkon boshqa qurilmalar bilan ulangan. Tiklash uchun avval «Qurilmalar» oynasida «Shu planshet asosiy boʻlmasin» ni bosing. Tiklagach, uni yana asosiy qilasiz va qolgan qurilmalarni qayta ulaysiz.' : 'Doʻkon boshqa qurilmalar bilan ulangan. Tiklash uchun avval «Qurilmalar» oynasida «Shu telefon asosiy boʻlmasin» ni bosing. Tiklagach, uni yana asosiy qilasiz va qolgan qurilmalarni qayta ulaysiz.') : 'Doʻkon boshqa qurilmalar bilan ulangan. Zaxiradan tiklash uchun avval «Qurilmalar» oynasida shu qurilmani uzing.') + '</p>'
+        : '<p>Hozirgi maʼlumot shu nusxa bilan almashtiriladi. Avval hozirgi holatdan ham nusxa olinadi. Rasmlar joyida qoladi.</p>' + btn('nxha', 'Tiklash', { i: 'nusxa' })) + btn('nxfayl', 'Faylga saqlash', { c: 'q', i: 'papka' }) };
+    }
+    const N = nusxalar(), n = x.ham ? N.length : NXN;
+    return { t: 'Zaxira nusxalar', h: '<p>' + (pl() ? 'Ilova ochiq turganda maʼlumot oʻzgarsa, har soatda bitta nusxa oʻzi olinadi. Xato qilib qoʻysangiz, doʻkonni oldingi holatiga qaytarasiz. Planshet buzilsa yoki yoʻqolsa, bu nusxalar ham ketadi: undan Google Drive dagi nusxa saqlaydi.' : 'Ilova ochiq turganda maʼlumot oʻzgarsa, har soatda bitta nusxa oʻzi olinadi. Xato qilib qoʻysangiz, doʻkonni oldingi holatiga qaytarasiz. Telefon buzilsa yoki yoʻqolsa, bu nusxalar ham ketadi: undan Google Drive dagi nusxa saqlaydi.') + '</p>'
+      + btn('nxol', 'Hozir nusxa olish', { i: 'nusxa' }) + (N.length ? '<h3>' + (pl() ? 'Shu planshetdagi nusxalar' : 'Shu telefondagi nusxalar') + '</h3>' + N.slice(0, n).map((z) => kart('nxkor', 'nusxa', O.vaqt(z.at), nxTur(z), { v: z.f })).join('') + (N.length > n ? btn('nxham', 'Hammasini koʻrsatish', { c: 'q' }) : '') : '<p class="x">Hali nusxa yoʻq.</p>') };
+  };
+  AM.nxham = (v, x) => { x.ham = 1; return undefined; };
+  AM.nxol = () => { const r = NX().zaxira('ol'); if (!r.ok) O.xato('xotira', 'Nusxa olib boʻlmadi: xotirada joy borligini tekshiring.'); O.toast('Nusxa olindi'); return undefined; };
+  AM.nxkor = (v) => nxOqi(v).then((m) => { let o = null; try { o = JSON.parse(m); } catch (z) { o = null; } if (!mos(o)) O.xato('oqi', 'Bu nusxani oʻqib boʻlmadi.'); O.och('nusxalar', { o }); });
+  AM.nxha = (v, x) => {
+    if (Q && Q.ulangan()) return undefined;
+    if (!NX().zaxira('ol').ok) O.xato('xotira', 'Hozirgi holatdan nusxa olib boʻlmadi, shuning uchun tiklanmadi: xotirada joy borligini tekshiring.');
+    tikla(x.o); O.yop(); O.toast('Zaxira nusxadan tiklandi. Oldingi holat ham nusxalar orasida'); return 'joyida';
+  };
+  // soatlik nusxada rasm yoʻq: faylga qurilmadagi rasmlar bilan birga chiqadi, boshqa qurilmada ham toʻliq tiklanadi
+  AM.nxfayl = (v, x) => {
+    const o = x.o, img = {}, d = new Date(o.at || Date.now()), p = (n) => String(n).padStart(2, '0'), nom = 'qurilish-ombori-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + '-' + p(d.getMinutes()) + '.json';
+    Object.keys(o.db.p).forEach((id) => { const r = (o.img && o.img[id]) || B.img(id); if (r) img[id] = r; });
+    const m = JSON.stringify({ kind: 'qurilish-ombori-zaxira', v: 1, at: o.at, db: o.db, img });
+    if (W.QOApp && W.QOApp.saqla) { W.QOApp.saqla(nom, m); return 'joyida'; }
+    const a = D.createElement('a'); a.href = W.URL.createObjectURL(new W.Blob([m], { type: 'application/json' })); a.download = nom; a.style.display = 'none'; D.body.appendChild(a); a.click(); setTimeout(() => { W.URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    return 'joyida';
+  };
+  if (!PC && W.qoNusxa) API.nusxalar = () => O.och('nusxalar', {});
 
   // ---------------------------------------------------------------- qachon chiqadi
   // «yopildi»: ulanish oynasi doʻkon ochilmasdan yopildi — yana «Xush kelibsiz». Ulansa yoki doʻkon ochilsa, boshqa chiqmaydi
@@ -10500,11 +13705,13 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   const Y = () => W.QOYangi, bir = () => { try { return !!(Y() && Y().kerak()); } catch (z) { return false; } };
   const band = () => !!(O.holat() || (W.QOScan && W.QOScan.ochiq && W.QOScan.ochiq()));
   const SHU = () => (PC ? 'kompyuter' : Q.qurilma().tur === 'planshet' ? 'planshet' : 'telefon');
+  // «kompyuter» deb faqat asosiysi kompyuterligi aniq boʻlganda aytiladi, telefon yoki nomaʼlum boʻlsa — «asosiy qurilma»
+  const hubTel = () => !!Q.holat().hubTel;
   const kim = () => { const y = B.holat().yordam; return (y && y.ism) || 'dastur muallifi'; };
   const bosh = (s) => s.charAt(0).toUpperCase() + s.slice(1), ga = (s) => s + (/[kк]$/i.test(s) ? 'ka' : /[qқ]$/i.test(s) ? 'qa' : 'ga');
   const logo = () => { const L = W.QOBoshla && W.QOBoshla.logo; return L ? L() : ''; };
-  // doʻkonning asosiy qurilmasi boʻla oladimi: hech qayerga ulanmagan yoki serveri shu kompyuterning oʻzida
-  const asosMi = () => { const h = Q.holat(); return !h.dokon || (PC && !!h.server && /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(h.server.url || '')); };
+  // doʻkonning asosiy qurilmasi boʻla oladimi: hech qayerga ulanmagan yoki serveri shu qurilmaning oʻzida
+  const asosMi = () => { const h = Q.holat(); return !h.dokon || h.uy || (PC && !!h.server && /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(h.server.url || '')); };
   const st = (tur, belgi, b, s) => '<div class="st ' + tur + '" role="status">' + ic(belgi, 26) + '<div><b>' + e(b) + '</b>' + (s ? '<span>' + e(s) + '</span>' : '') + '</div></div>';
   const qator = (belgi, b, s, t) => '<div class="d">' + ic(belgi, 24) + '<div><b>' + e(b) + '</b><small>' + e(s) + '</small></div>' + (t || '') + '</div>';
   const chiziq = (f) => '<div class="pb" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + f + '"><i data-tf style="width:' + Math.max(2, f) + '%"></i></div>';
@@ -10513,7 +13720,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   Object.assign(O.I, {
     kalit: 'M12.65 10A5.99 5.99 0 0 0 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6a5.99 5.99 0 0 0 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z',
     yordam: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.21 1.79-4 4-4s4 1.79 4 4c0 .88-.36 1.68-.93 2.25z',
-    yangi: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z', xat: 'M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z',
+    yangi: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z', tg: 'M2.01 21 23 12 2.01 3 2 10l15 2-15 2z', xat:'M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z',
     qongiroq: 'M20.01 15.38c-1.23 0-2.42-.2-3.53-.56a.977.977 0 0 0-1.01.24l-1.57 1.97c-2.83-1.35-5.48-3.9-6.89-6.83l1.95-1.66c.27-.28.35-.67.24-1.02-.37-1.11-.56-2.3-.56-3.53 0-.54-.45-.99-.99-.99H4.19C3.65 3 3 3.24 3 3.99 3 13.28 10.73 21 20.01 21c.71 0 .99-.63.99-1.18v-3.45c0-.54-.45-.99-.99-.99z',
     rasm: O.I.rasm || 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z'
   });
@@ -10531,8 +13738,8 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
   const kunda = (k) => { const b = new Date(Date.now() + 5 * 36e5).toISOString().slice(0, 10); if (eslab()[k] === b) return false; eslaQoy(k, b); return true; };
 
   // ------------------------------------------------------------ birinchi ochilish
-  KOR.dxush = () => ({ t: 'Xush kelibsiz', qulf: 1, toliq: 1, tepa: logo(), h: (W.QOHisoblar && W.QOHisoblar.kartalar ? W.QOHisoblar.kartalar() : '') + kart('dxkod', 'kalit', 'Pilot kodim bor', 'Yangi doʻkon ochasiz yoki bor doʻkoningizga shu qurilmani qoʻshasiz.', { c: 'a' })
-    + kart('dxulan', 'qr', PC ? 'Mavjud doʻkonga ulanish' : 'Doʻkonga ulanish', PC ? 'Doʻkon boshqa kompyuterda ochilgan boʻlsa. ' + (W.QO_DRIVE ? 'Bitta tarmoqda u oʻzi topiladi, boshqa joydan havola bilan ulanasiz.' : 'Ikkalasi bitta tarmoqda turadi.') : 'Xodim boʻlsangiz yoki doʻkon kompyuterda ochilgan boʻlsa: QR kodni skanerlaysiz.')
+  KOR.dxush = () => ({ t: 'Xush kelibsiz', qulf: 1, toliq: 1, tepa: logo() + (O.tillar ? O.tillar() : ''), h: (W.QOHisoblar && W.QOHisoblar.kartalar ? W.QOHisoblar.kartalar() : '') + kart('dxkod', 'kalit', 'Pilot kodim bor', 'Yangi doʻkon ochasiz yoki bor doʻkoningizga shu qurilmani qoʻshasiz.', { c: 'a' })
+    + kart('dxulan', 'qr', PC ? 'Mavjud doʻkonga ulanish' : 'Doʻkonga ulanish', PC ? 'Doʻkon boshqa kompyuter yoki telefonda ochilgan boʻlsa. ' + (W.QO_DRIVE ? 'Bitta tarmoqda u oʻzi topiladi, boshqa joydan havola bilan ulanasiz.' : 'Ikkalasi bitta tarmoqda turadi.') : 'Xodim boʻlsangiz yoki doʻkon boshqa qurilmada ochilgan boʻlsa: QR kodni skanerlaysiz.')
     + kart('dxtik', 'nusxa', 'Nusxadan tiklash', 'Oldingi kompyuter yoki telefondagi doʻkoningizni qaytarasiz.')
     + btn('dxsiz', 'Kodsiz boshlash', { c: 'q' }) });
   AM.dxkod = () => O.och('dkod', {}); AM.dxtik = () => O.och('dtik', {}); AM.dxulan = () => (AM.bsulan ? AM.bsulan() : PC ? O.och('bosh', {}) : AM.skaner());
@@ -10544,7 +13751,7 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
   KOR.dkod = (x) => { const b = bir(); return { t: 'Pilot kodi', qulf: b, toliq: b, h: '<form class="m" style="padding:0"><p>Sizga berilgan 8 belgili kodni yozing. Kod bir marta ishlaydi.</p><input class="kt p8" type="text" name="pkod" aria-label="Pilot kodi" maxlength="12" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="ABCD-EFGH" value="' + e(x.pkod || '') + '">' + btn('dkodok', 'Davom etish', { ok: 1 }) + '</form>' + (PC ? '' : btn('dkodqr', 'QR kodini skanerlash', { c: 'q', i: 'qr' })) }; };
   const bekor = (h) => h.sabab === 'kalit' || !!(h.nusxa && h.nusxa.xato && h.nusxa.xato.kod === 'kalit');          // dastur egasi qurilmalar ruxsatini almashtirgan
   AM.dkodok = async (v, x) => {
-    if (!asosMi()) O.xato('asos', 'Bu ' + SHU() + ' asosiy kompyuterga ulangan. Pilot kodini oʻsha kompyuterda yozing.');
+    if (!asosMi()) O.xato('asos', hubTel() ? 'Bu ' + SHU() + ' asosiy qurilmaga ulangan. Pilot kodini oʻsha qurilmada yozing.' : 'Bu ' + SHU() + ' asosiy kompyuterga ulangan. Pilot kodini oʻsha kompyuterda yozing.');
     const h = B.holat(); if (h.meniki && !h.kochgan && !bekor(h)) O.xato('bor', 'Bu doʻkon pilotga allaqachon ulangan.');
     const k = B.kodHarflar(x.pkod);
     if (k.length !== 8) O.xato('kod', 'Kod 8 ta belgidan iborat, masalan ABCD-EFGH.');
@@ -10556,7 +13763,8 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
   const BITTA = 'Mahsulot, savdo va qoldiq hamma qurilmada bitta boʻladi. Asosiy qurilmada ruxsat beriladi.';
   // ulanib boʻlmasligining sababi: a — asosiy qurilma haqida {tur, pub}
   const tosiq = (a) => (Q.ulangan() ? 'Bu ' + SHU() + 'da hozir oʻz doʻkoni ochiq. Avval «Qurilmalar» oynasida «Shu qurilmani uzish» ni bosing.'
-    : a.pub ? '' : a.tur === 'tel' || a.tur === 'pln' ? 'Asosiy qurilma telefon yoki planshet. Qurilmalar bitta doʻkonda ishlashi uchun hozircha doʻkonda kompyuter kerak: unga dasturni oʻrnatib, pilot kodi bilan asosiy qiling va «Shu kompyuter asosiy boʻlsin» ni bosing.'
+    : a.pub ? '' : a.tur === 'tel' ? 'Avval asosiy telefonda «Qurilmalar» ni oching va «Shu telefon asosiy boʻlsin» ni bosing. Bunday tugma boʻlmasa, undagi ilovani yangilang. Keyin shu yerda yana «Shu doʻkonga ulanish» ni bosing.'
+      : a.tur === 'pln' ? 'Avval asosiy planshetda «Qurilmalar» ni oching va «Shu planshet asosiy boʻlsin» ni bosing. Bunday tugma boʻlmasa, undagi ilovani yangilang. Keyin shu yerda yana «Shu doʻkonga ulanish» ni bosing.'
       : 'Avval asosiy kompyuterda «Qurilmalar» ni oching va «Shu kompyuter asosiy boʻlsin» ni bosing. Keyin shu yerda yana «Shu doʻkonga ulanish» ni bosing.');
   KOR.dtanla = (x) => {
     const r = x.r, a = r.asos, b = bir(), s = x.tush ? tosiq(a) : '';
@@ -10577,16 +13785,16 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
   KOR.dqosh = (x) => ({ t: 'Doʻkonga ulanish', qulf: bir(), toliq: bir(), h: '<form class="m" style="padding:0">'
     + (x.soraIsm ? '<label class="f">Ismingiz<input type="text" name="ism" maxlength="60" autocomplete="name" value="' + e(x.ism || '') + '"></label>' : '')
     + (x.bor ? st('in', 'nusxa', 'Shu ' + SHU() + 'dagi maʼlumot oʻchmaydi', 'U chetga olib qoʻyiladi va doʻkondan uzilganingizda qaytadi.') : '')
-    + '<p>' + e((x.m.nom ? '«' + x.m.nom + '» doʻkoniga' : 'Doʻkonga') + ' ulanish uchun asosiy kompyuterda ruxsat berish kerak.') + '</p>' + btn('dqoshok', 'Ruxsat soʻrash', { ok: 1 }) + '</form>' });
+    + '<p>' + e((x.m.nom ? '«' + x.m.nom + '» doʻkoniga' : 'Doʻkonga') + ' ulanish uchun asosiy qurilmada ruxsat berish kerak.') + '</p>' + btn('dqoshok', 'Ruxsat soʻrash', { ok: 1 }) + '</form>' });
   AM.dqoshok = (v, x) => { const n = String(x.ism || '').trim(); if (!n) O.xato('ism', 'Ismingizni yozing.'); B.qoshilBoshla(x.m, n); kutOch(); return 'joyida'; };
   KOR.dkut = (x) => {
     const h = B.qoshilHolat() || x.h || { st: 'muddat' }, b = bir(); x.h = h;
     if (h.st === 'rad' || h.st === 'muddat' || h.st === 'xato') {
-      return { t: h.st === 'rad' ? 'Ruxsat berilmadi' : h.st === 'muddat' ? 'Vaqt tugadi' : 'Ulanib boʻlmadi', h: st('wr', 'ogoh', h.st === 'rad' ? 'Asosiy qurilmada ruxsat berilmadi' : h.st === 'muddat' ? 'Javob kelmadi' : h.matn, h.st === 'rad' ? 'Shu yerdagi maʼlumotga tegilmadi.' : h.st === 'muddat' ? 'Asosiy kompyuter yoniq turganda qayta soʻrang.' : '')
+      return { t: h.st === 'rad' ? 'Ruxsat berilmadi' : h.st === 'muddat' ? 'Vaqt tugadi' : 'Ulanib boʻlmadi', h: st('wr', 'ogoh', h.st === 'rad' ? 'Asosiy qurilmada ruxsat berilmadi' : h.st === 'muddat' ? 'Javob kelmadi' : h.matn, h.st === 'rad' ? 'Shu yerdagi maʼlumotga tegilmadi.' : h.st === 'muddat' ? 'Asosiy qurilma yoniq turganda qayta soʻrang.' : '')
         + (h.st === 'rad' ? '' : btn('dkqayta', 'Qayta soʻrash')) + btn('dkyop', 'Yopish', { c: 'q' }) };
     }
-    return { t: 'Asosiy kompyuterda ruxsat bering', qulf: b, toliq: b, h: (h.raqam ? '<div class="qrq" role="text" aria-label="Raqam ' + e(h.raqam) + '">' + e(h.raqam) + '</div><p class="mk">Asosiy kompyuter ekranida shu raqam chiqadi.</p>' : '<div class="w"><span class="sp"></span>Soʻrov yuborilmoqda</div>')
-      + (h.st === 'uyqu' ? st('in', 'uz', 'Asosiy kompyuter hozir oʻchiq yoki internetsiz', h.raqam ? 'U yoqilganda javob keladi.' : 'Soʻrov u yoqilganda yetib boradi.') : '') + btn('dkbek', 'Bekor qilish', { c: 'q' }) };
+    return { t: 'Asosiy qurilmada ruxsat bering', qulf: b, toliq: b, h: (h.raqam ? '<div class="qrq" role="text" aria-label="Raqam ' + e(h.raqam) + '">' + e(h.raqam) + '</div><p class="mk">Asosiy qurilma ekranida shu raqam chiqadi.</p>' : '<div class="w"><span class="sp"></span>Soʻrov yuborilmoqda</div>')
+      + (h.st === 'uyqu' ? st('in', 'uz', 'Asosiy qurilma hozir oʻchiq yoki internetsiz', h.raqam ? 'U yoqilganda javob keladi.' : 'Soʻrov u yoqilganda yetib boradi.') : '') + btn('dkbek', 'Bekor qilish', { c: 'q' }) };
   };
   AM.dkbek = () => { B.qoshilBekor(); O.yop(); return 'joyida'; };
   AM.dkyop = () => { B.qoshilKorildi(); O.yop(); return 'joyida'; };
@@ -10608,9 +13816,9 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
   KOR.dkoch = (x) => {
     const k = B.holat().koch;
     if (!k) return { t: 'Doʻkon', h: st('ok', 'ok', 'Bu qurilma asosiy') + btn('yop', 'Tushunarli') };
-    // shu yerda oʻz serveri bor (asosiy kompyuter): u boshqasiga qoʻshilmaydi, faqat asosiylikni qaytarib oladi
+    // shu yerda oʻz serveri bor (asosiy qurilma): u boshqasiga qoʻshilmaydi, faqat asosiylikni qaytarib oladi
     const oz = Q.ulangan(), s = x.tush ? tosiq(k) : '';
-    return { t: kochGap(k), h: '<p>' + (oz ? 'Boshqa tarmoqdagi qurilmalar hozir shu kompyuter bilan almashmaydi va zaxira nusxa yuborilmaydi.' : 'Bu yerdagi savdolar u yerda koʻrinmaydi va zaxira nusxaga tushmaydi.') + '</p>' + (s ? st('wr', 'ogoh', 'Hozircha ulanib boʻlmaydi', s) : '')
+    return { t: kochGap(k), h: '<p>' + (oz ? 'Boshqa tarmoqdagi qurilmalar hozir shu ' + SHU() + ' bilan almashmaydi va zaxira nusxa yuborilmaydi.' : 'Bu yerdagi savdolar u yerda koʻrinmaydi va zaxira nusxaga tushmaydi.') + '</p>' + (s ? st('wr', 'ogoh', 'Hozircha ulanib boʻlmaydi', s) : '')
       + (oz ? '' : kart('dkulan', 'qr', 'Shu doʻkonga ulanish', BITTA, { c: k.pub ? 'a' : '' })) + kart('dasos', PC ? 'pc' : 'tel', 'Shu ' + SHU() + ' yana asosiy boʻlsin', 'Savdo shu yerda davom etadi.') + btn('yop', 'Keyinroq', { c: 'q' }) };
   };
   AM.dkochoch = () => O.och('dkoch', {});
@@ -10620,9 +13828,9 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
   KOR.dbek = () => ({ t: 'Drive ruxsati bekor qilingan', h: st('wr', 'ogoh', 'Bu qurilmaning Drive ruxsati bekor qilingan', 'Ish davom etaveradi, hech narsa oʻchmaydi.')
     + '<p>Zaxira nusxa va yangilanish yana kelishi uchun ' + e(kim()) + 'dan yangi pilot kodi soʻrang.</p>' + btn('dxkod2', 'Yangi pilot kodini yozish', { i: 'kalit' }) + btn('yop', 'Keyinroq', { c: 'q' }) });
 
-  // ------------------------------------------------------------ asosiy boʻlgan kompyuter: telefonlar ham shu doʻkonda ishlashi uchun
-  const telTaklif = () => { const h = B.holat(); return PC && !!(W.qoHost && W.qoHost.server) && h.meniki && !h.kochgan && !Q.ulangan() && !Q.holat().server && egaman() && !bir(); };
-  KOR.dtel = () => ({ t: 'Telefonlar ham shu doʻkonda ishlasinmi?', h: '<p>Telefon va planshetda ham shu mahsulot, savdo va qoldiq koʻrinadi. Internetdagi server va toʻlov kerak emas. Windows ruxsat soʻrasa, bering.</p>' + btn('mahalliy', 'Ha, shu kompyuter asosiy boʻlsin') + btn('yop', 'Keyinroq', { c: 'q' }) });
+  // ------------------------------------------------------------ pilotga ulangan qurilma: boshqa telefonlar ham shu doʻkonda ishlashi uchun
+  const telTaklif = () => { const h = B.holat(); return (PC ? !!(W.qoHost && W.qoHost.server) : !!(KOR.uyshart && W.qoUy.mos())) && h.meniki && !h.kochgan && !Q.ulangan() && !Q.holat().server && egaman() && !bir(); };
+  KOR.dtel = () => (!PC ? { t: 'Boshqa telefonlar ham ishlasinmi?', h: '<p>Xodimingiz yoki oʻzingiz boshqa telefonda ham ishlasangiz, shu ' + SHU() + ' doʻkonning asosiy qurilmasi boʻladi va qolganlari unga ulanadi. Kompyuter kerak emas.</p>' + btn('uyshart', 'Ha, boshqa telefonni ham ulayman') + btn('yop', 'Yoʻq, bitta oʻzi yetadi', { c: 'q' }) + '<p class="x">Keyin ham «Qurilmalar» oynasida yoqishingiz mumkin.</p>' } : { t: 'Telefonlar ham shu doʻkonda ishlasinmi?', h: '<p>Telefon va planshetda ham shu mahsulot, savdo va qoldiq koʻrinadi. Internetdagi server va toʻlov kerak emas. Windows ruxsat soʻrasa, bering.</p>' + btn('mahalliy', 'Ha, shu kompyuter asosiy boʻlsin') + btn('yop', 'Keyinroq', { c: 'q' }) });
   const telOch = () => { if (eslab().tel || !telTaklif()) return false; eslaQoy('tel', 1); O.och('dtel', {}); return true; };
   // QR dan kelgan kod: oyna ochilishi bilan oʻzi tekshiriladi
   EF.dkod = (x) => { if (x.avto) { x.avto = 0; const b = el('[data-ok]'); if (b) b.click(); } };
@@ -10683,7 +13891,7 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
   EF.dkodi = async (x) => { const men = O.holat(); if (x.kod) return; try { if (!B.holat().kod) await B.kodYarat(); x.kod = B.kodKor(); if (O.holat() === men) O.chiz(); } catch (z) { if (O.holat() === men) { x.bosh = 0; O.xatoKor(O.matnX(z)); } } };
   AM.dknus = async (v, x) => { O.toast((await W.QOIsh.nusxa(x.kod)) ? 'Kod nusxalandi. Uni ishonchli joyga saqlang' : 'Nusxa olib boʻlmadi, kodni qogʻozga yozing'); };
   const kodMatn = (x) => 'Raqamli ombor, tiklash kodi' + (dokonim() ? ' («' + dokonim() + '»)' : '') + ': ' + x.kod;
-  AM.dkul = (v, x) => { W.QOSinx.ulash(kodMatn(x)); return 'joyida'; };
+  AM.dkul = (v, x) => { W.QOSinx.ulash(W.QOTil ? W.QOTil.matn(kodMatn(x)) : kodMatn(x)); return 'joyida'; };
   AM.dkchop = (v, x) => { W.QOIsh.chop('Tiklash kodi', '<h1>Raqamli ombor: tiklash kodi</h1><p>' + e(dokonim()) + ', ' + e(new Date().toLocaleDateString('ru-RU')) + '</p><p style="font:700 22pt/2 monospace;letter-spacing:1pt">' + e(x.kod) + '</p><p>Kompyuter yoki telefon yoʻqolsa yoki buzilsa: yangisiga «Raqamli ombor» ni oʻrnating, birinchi oynada «Nusxadan tiklash» ni tanlang va shu kodni yozing.</p><p>Bu qogʻozni pul kabi saqlang. Kodni bilgan odam doʻkon maʼlumotini ocha oladi.</p>'); return 'joyida'; };
   AM.dkyoz = (v, x) => { O.och('dkodt', { bosh: x.bosh }); return 'joyida'; };
   AM.dkkey = () => { kunda('kod'); davom(1); return 'joyida'; };
@@ -10713,7 +13921,7 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
       + (b ? btn('dtfayl', 'Kod emas, faylim bor', { c: 'q', i: 'papka' }) : '') };
   };
   KI.dtik = (x, nom) => { if (nom !== 'tkod') return; const k = kodHolati(x.tkod), q = el('[data-kh]'), b = el('[data-ok]'); if (q) q.textContent = k[1]; if (b) b.disabled = !k[0]; };
-  AM.dtikok = async (v, x) => { if (!asosMi()) O.xato('asos', 'Bu ' + SHU() + ' boshqa kompyuterga ulangan. Avval «Qurilmalar» oynasida uni uzing.'); const r = await B.tiklaKor(x.tkod, x.skript); O.och('dnuq', { r }); };
+  AM.dtikok = async (v, x) => { if (!asosMi()) O.xato('asos', hubTel() ? 'Bu ' + SHU() + ' boshqa qurilmaga ulangan. Avval «Qurilmalar» oynasida uni uzing.' : 'Bu ' + SHU() + ' boshqa kompyuterga ulangan. Avval «Qurilmalar» oynasida uni uzing.'); const r = await B.tiklaKor(x.tkod, x.skript); O.och('dnuq', { r }); };
   AM.dtfayl = () => yur(async () => { const n = await Y().tikla(); O.och('btay', { n }); });
   const hajm = (n) => (n > 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
   KOR.dnuq = (x) => {
@@ -10738,10 +13946,13 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
     const t = x.t || (x.t = B.holat().tik) || {};
     return { t: 'Doʻkoningiz qaytdi', qulf: 1, h: st('ok', 'ok', t.dokon ? '«' + t.dokon + '»' : 'Hammasi joyida', (t.mahsulot || 0) + ' ta mahsulot, ' + (t.at ? O.vaqt(t.at) + 'dagi holati' : 'savdo tarixi va mijozlari bilan'))
       + (t.rasmYoq ? '<p>' + t.rasmYoq + ' ta rasm nusxada topilmadi, qolgan hammasi joyida.</p>' : '')
-      + (t.hub ? '<p>Doʻkondagi telefonlar shu Wi-Fi tarmogʻida oʻzi ulanadi va nusxadan keyin yozgan savdolarini yuboradi. Ulanmasa, «Qurilmalar» oynasidagi yangi QR kodni skanerlang. Windows ruxsat soʻrasa, bering.</p>' : PC ? '' : '<p>Bu telefon endi doʻkonning asosiy qurilmasi.</p>')
+      + (t.hub && !PC ? '<p>Boshqa qurilmalar shu Wi-Fi tarmogʻida oʻzi ulanadi va nusxadan keyin yozgan savdolarini yuboradi. Ulanmasa, «Qurilmalar» oynasidagi yangi QR kodni skanerlang.</p>' : t.hub ? '<p>Doʻkondagi telefonlar shu Wi-Fi tarmogʻida oʻzi ulanadi va nusxadan keyin yozgan savdolarini yuboradi. Ulanmasa, «Qurilmalar» oynasidagi yangi QR kodni skanerlang. Windows ruxsat soʻrasa, bering.</p>' : PC ? '' : '<p>Bu telefon endi doʻkonning asosiy qurilmasi.</p>')
       + '<p>Bundan keyin nusxalarni shu ' + SHU() + ' yuboradi. Oldingi qurilma topilsa, unda savdo qilmang.</p>' + btn('dqaytha', 'Boshlash') + (x.kech ? btn('dqaytk', 'Keyinroq', { c: 'q' }) : '') };
   };
-  AM.dqaytha = async (v, x) => { try { await B.tiklashTugadi(); } catch (z) { x.kech = 1; throw z; } davom(); };
+  AM.dqaytha = async (v, x) => {
+    try { await B.tiklashTugadi(); } catch (z) { x.kech = 1; throw z; }
+    if (!davom() && W.qoUy && W.qoUy.oyna && W.qoUy.oyna.kerak()) O.och('uyhol', {});          // yangi asosiy telefon uxlab qolmasin: sozlamalari shu yerda qilinadi
+  };
   AM.dqaytk = () => { tikKeyin = 1; O.yop(); return 'joyida'; };
 
   // ------------------------------------------------------------ nusxa holati va sozlamalar
@@ -10761,9 +13972,13 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
     const h = B.holat(), E = egaman(), y = h.yangi, past = '<h3>Boshqa</h3>' + kart('dxyor', 'yordam', 'Yordam soʻrash', 'Xabar yozasiz yoki aloqaga chiqasiz.') + kart('dxyan', 'yangi', 'Yangilanish', y.matn2 || '');
     if (!h.meniki) {
       let s;
-      if (h.ulangan || !asosMi()) s = st('in', 'pc', h.nom ? '«' + h.nom + '»' : 'Asosiy kompyuterga ulangan', 'Zaxira nusxani asosiy kompyuter yuboradi, bu qurilmada hech narsa qilish kerak emas.');
+      if (h.ulangan || !asosMi()) s = hubTel() ? st('in', 'tel', h.nom ? '«' + h.nom + '»' : 'Asosiy qurilmaga ulangan', 'Zaxira nusxani asosiy qurilma yuboradi, bu yerda hech narsa qilish kerak emas.') : st('in', 'pc', h.nom ? '«' + h.nom + '»' : 'Asosiy kompyuterga ulangan', 'Zaxira nusxani asosiy kompyuter yuboradi, bu qurilmada hech narsa qilish kerak emas.');
       else if (!E) s = st('in', 'bulut', 'Drive ulanmagan', 'Uni doʻkon egasi ulaydi.');
-      else s = (h.sozlangan ? st('wr', 'ogoh', 'Hozir boshqa doʻkon ochiq', 'Drive «' + h.bnom + '» doʻkoniga ulangan. Ochiq turgan doʻkonning nusxasi yuborilmaydi.') : st('in', 'bulut', 'Drive ulanmagan', 'Ulansangiz, har kuni shifrlangan nusxa internetga ketadi. ' + bosh(SHU()) + ' buzilsa ham doʻkoningizni qaytarasiz.')) + btn('dxkod', 'Pilot kodini yozish', { i: 'kalit' }) + (h.tiklashBor ? btn('dxtik', 'Tiklash kodi bilan tiklash', { c: 'q', i: 'nusxa' }) : '');
+      else {
+        const r = rz(), ochiq = !r.kerak && rzOchiq(r), tas = ochiq && tgKerak(r), yoq = ochiq && !tas;          // roʻyxatdan oʻtgan doʻkon zaxira nusxani pilot kodisiz yoqadi (shart boʻlsa, raqamini tasdiqlagach)
+        s = (h.sozlangan ? st('wr', 'ogoh', 'Hozir boshqa doʻkon ochiq', 'Drive «' + h.bnom + '» doʻkoniga ulangan. Ochiq turgan doʻkonning nusxasi yuborilmaydi.') : st('in', 'bulut', 'Drive ulanmagan', 'Ulansangiz, har kuni shifrlangan nusxa internetga ketadi. ' + bosh(SHU()) + ' buzilsa ham doʻkoningizni qaytarasiz.'))
+          + rzQator(r) + (yoq ? btn('rzulan', 'Zaxira nusxani yoqish', { i: 'bulut' }) : tas ? btn('rztg', 'Telegram orqali tasdiqlash', { i: 'tg' }) : '') + btn('dxkod', 'Pilot kodini yozish', { i: 'kalit', c: yoq || tas ? 'q' : '' }) + (h.tiklashBor ? btn('dxtik', 'Tiklash kodi bilan tiklash', { c: 'q', i: 'nusxa' }) : '');
+      }
       return { t: 'Drive va zaxira nusxa', h: s + past };
     }
     const a = ahvol(h), z = h.nusxa || {}, r = h.roz || {};
@@ -10773,6 +13988,8 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
     else if (!h.kod) s += E ? btn('dkkor', 'Tiklash kodini yaratish', { i: 'kalit' }) : '';
     else if (!h.toxtagan) s += btn('dnus', 'Hozir nusxa olish', { c: 'q', i: 'nusxa' });
     if (E) {
+      const t = rz();          // roʻyxat orqali ulangan doʻkon raqamini keyin ham tasdiqlay oladi (bot zaxira nusxa yoqilgandan keyin ulangan boʻlishi mumkin)
+      if (t.shu && t.yub && t.st === 'ulangan' && t.tg && !t.tt && asosMi()) s += '<h3>Telefon raqami</h3><div class="c">' + qator('tg', O.telK(t.tel), 'Tasdiqlanmagan. Telegram orqali bir daqiqada tasdiqlanadi', btn('rztg', 'Hozir tasdiqlash', { c: 'k' })) + '</div>';
       if (h.kod) s += '<h3>Tiklash kodi</h3><div class="c">' + qator('kalit', h.kod.yozildi ? 'Yozib olingan' : 'Hali yozib olinmagan', h.kod.yozildi ? 'Qogʻoz joyida turganini vaqti-vaqti bilan tekshiring.' : 'Kodsiz nusxani ochib boʻlmaydi, uni qogʻozga yozing.', btn('dkkor', 'Koʻrish', { c: h.kod.yozildi ? 'k q' : 'k' })) + '</div>';
       s += '<h3>Rozilik</h3><div class="c">' + qator('jad', 'Xato va foydalanish hisoboti', r.h ? bosh(ga(kim())) + ' boradi, summa va mijozlarsiz' : 'Yuborilmaydi') + qator('kalit', 'Tiklash kodining zaxirasi', !r.k ? 'Faqat sizda' : r.kp ? bosh(kim()) + 'da ham turadi' : bosh(kim()) + 'ning kaliti hali tayyor emas, tayyor boʻlgach oʻzi ketadi') + (h.ochilgan.length ? qator('ogoh', 'Zaxira kod ochilgan', h.ochilgan.slice(-3).map(O.vaqt).join(', ')) : '') + btn('drozk', 'Oʻzgartirish', { c: 'k q' }) + '</div>';
     }
@@ -10784,7 +14001,7 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
   AM.dxkod2 = () => O.och('dkod', {});
   KOR.dasos = () => ({ t: 'Shu ' + SHU() + ' asosiy boʻlsinmi?', h: '<p>Savdo faqat bitta asosiy qurilmada yuritiladi. Shu yerda davom etsangiz, boshqa qurilmada tiklangan doʻkondagi keyingi savdolar bu yerga oʻtmaydi va u nusxa yubora olmay qoladi.</p>' + btn('dasosha', 'Ha, shu ' + SHU() + ' asosiy') + btn('orqa', 'Yoʻq', { c: 'q' }) });
   AM.dasos = () => O.och('dasos', { yop: !!(O.holat() && O.holat().n === 'dkoch') }); AM.dasosha = async (v, x) => { await B.asosiyQil(); if (x.yop) O.yop(); else O.orqa(); O.toast('Nusxalarni endi shu ' + SHU() + ' yuboradi'); };
-  KOR.dchiq = () => ({ t: 'Pilotdan chiqish', h: '<p>Nusxa internetga yuborilmaydi, yangilanish va xabarlar ham kelmaydi. Doʻkon maʼlumoti shu ' + SHU() + 'da qoladi va dastur avvalgidek ishlaydi.</p><p>Drive dagi eski nusxa va hisobotlar oʻchirilishini istasangiz, ' + e(ga(kim())) + ' yozing.</p>' + btn('dchiqha', 'Chiqish', { c: 'y' }) + btn('orqa', 'Qolaman', { c: 'q' }) });
+  KOR.dchiq = () => ({ t: 'Pilotdan chiqish', h: '<p>Nusxa internetga yuborilmaydi, umumiy katalog va xabarlar ham kelmaydi. Yangi versiya kelaveradi. Doʻkon maʼlumoti shu ' + SHU() + 'da qoladi va dastur avvalgidek ishlaydi.</p><p>Drive dagi eski nusxa va hisobotlar oʻchirilishini istasangiz, ' + e(ga(kim())) + ' yozing.</p>' + btn('dchiqha', 'Chiqish', { c: 'y' }) + btn('orqa', 'Qolaman', { c: 'q' }) });
   AM.dchiq = () => O.och('dchiq', {}); AM.dchiqha = () => { B.uz(); O.yop(); O.toast('Drive uzildi'); return 'joyida'; };
 
   // ------------------------------------------------------------ yordam soʻrash
@@ -10812,7 +14029,7 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
   function ulanishGapi(h) {
     if (h.ulangan && !h.bekor) return '';
     const oz = egaman() && asosMi();
-    return '<p class="x">' + (h.bekor ? 'Bu qurilmaning Drive ruxsati bekor qilingan.' : 'Bu ilova pilotga ulanmagan.') + ' Yordam xati baribir yetib boradi, lekin doʻkonni yangi kod bilan ' + (h.ulangan ? 'qayta ' : '') + 'ulash kerak' + (oz ? '.</p>' + btn('dxkod', 'Yangi pilot kodini yozish', { c: 'q', i: 'kalit' }) : ': buni asosiy kompyuterda qiling.</p>');
+    return '<p class="x">' + (h.bekor ? 'Bu qurilmaning Drive ruxsati bekor qilingan.' : 'Bu ilova pilotga ulanmagan.') + ' Yordam xati baribir yetib boradi, lekin doʻkonni yangi kod bilan ' + (h.ulangan ? 'qayta ' : '') + 'ulash kerak' + (oz ? '.</p>' + btn('dxkod', 'Yangi pilot kodini yozish', { c: 'q', i: 'kalit' }) : hubTel() ? ': buni asosiy qurilmada qiling.</p>' : ': buni asosiy kompyuterda qiling.</p>');
   }
   KOR.dyor = (x) => {
     const h = B.holat();
@@ -10888,14 +14105,182 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
     if (y.st === 'tayyor') return { t: 'Yangilanish', h: st('ok', 'yangi', 'Versiya ' + y.ver + ' tayyor', 'Hozirgi versiya ' + v + '.') + izoh + '<p>Oʻrnatish uchun dastur yopilib, qayta ochiladi. Maʼlumotlaringiz joyida qoladi.</p>' + btn('dyanq', 'Hozir oʻrnatish') + btn('yop', 'Keyinroq', { c: 'q' }) + '<p class="x">Hozir bosmasangiz ham, keyingi safar ochilganda oʻzi yangilanadi.</p>' };
     const s = y.st === 'yuklanmoqda' ? st('in', 'yangi', 'Versiya ' + y.ver + ' yuklanmoqda', y.foiz + ' %') + chiziq(y.foiz || 0) + izoh
       : y.st === 'xato' ? st('wr', 'ogoh', 'Versiya ' + y.ver + ' olinmadi', y.matn) + izoh
-        : !h.ulangan ? st('in', 'yangi', 'Versiya ' + v, 'Yangilanish pilotga ulangan ilovaga oʻzi keladi.') : st('ok', 'ok', 'Eng yangi versiya', 'Versiya ' + v + (h.at ? '. Oxirgi tekshiruv ' + O.vaqt(h.at) : ''));
-    return { t: 'Yangilanish', h: s + (h.ulangan ? btn('dyant', 'Hozir tekshirish', { c: 'q', i: 'sinx' }) : '') };
+        // pilotga ulanmagan ilova ham oʻzi tekshiradi (1.3.5 dan); Drive manzili yoʻq ilovada eski gap qoladi
+        : !h.ulangan ? (!y.kodsiz ? st('in', 'yangi', 'Versiya ' + v, 'Yangilanish pilotga ulangan ilovaga oʻzi keladi.') : y.kat ? st('ok', 'ok', 'Eng yangi versiya', 'Versiya ' + v + '. Oxirgi tekshiruv ' + O.vaqt(y.kat)) : st('in', 'yangi', 'Versiya ' + v, 'Yangi versiya chiqsa, shu yerda koʻrinadi.'))
+          : st('ok', 'ok', 'Eng yangi versiya', 'Versiya ' + v + (h.at ? '. Oxirgi tekshiruv ' + O.vaqt(h.at) : ''));
+    return { t: 'Yangilanish', h: s + (h.ulangan || y.kodsiz ? btn('dyant', 'Hozir tekshirish', { c: 'q', i: 'sinx' }) : '') + (!h.ulangan && y.kodsiz ? '<p class="x">Tekshiruvda faqat ilova versiyasi va tasodifiy raqam yuboriladi. Doʻkon maʼlumoti yuborilmaydi.</p>' : '') };
   };
-  AM.dyant = async () => { await B.holatSora(); await Promise.race([B.yangilanish(), kut(1500)]); }; AM.dyanq = async () => { await B.yangiQolla(); };
+  AM.dyant = async () => { if (B.holat().ulangan) await B.holatSora(); else await B.kodsizTekshir(); await Promise.race([B.yangilanish(), kut(1500)]); }; AM.dyanq = async () => { await B.yangiQolla(); };
 
   // ------------------------------------------------------------ xabarlar
   KOR.dxab = () => { const L = B.xabarlar(); return { t: 'Xabarlar', h: L.length ? L.map((m) => '<div class="c"><p class="mt">' + e(m.matn) + '</p><p class="x">' + e(kim()) + ', ' + e(O.vaqt(m.at)) + '</p></div>').join('') + btn('dxabo', 'Oʻqidim') : '<p>Yangi xabar yoʻq.</p>' }; };
   AM.dxabo = () => { B.xabarlar().forEach((m) => B.oqildi(m.id)); O.yop(); return 'joyida'; };
+
+  // ------------------------------------------------------------ pilot kodisiz doʻkon: roʻyxatdan oʻtish (mantigʻi qo-bulut.js da)
+  /* dastur egasi qarorlari (28-dekabr 2026): doʻkon uch kun toʻliq ishlaydi, keyin doʻkon nomi va telefon raqami soʻraladi. Yozilmasa sotuv ishlayveradi,
+     mahsulot qoʻshish, kirim va hisobotlar kutadi. Bu birinchi ochilishdayoq aytiladi; telefon soʻralgan joyning oʻzida sababi yoziladi; SMS yoʻq; pilot kodi majburiy emas.
+     Shakl va ogohlantirish faqat egasiga, doʻkonning asosiy qurilmasida chiqadi. Boshqa qurilmada va xodimda yopiq boʻlim qisqa xabar bilan aytiladi. */
+  const rz = () => { try { return B.royxat(); } catch (z) { return { bor: false, kerak: false, cheklov: false }; } };
+  const rzEga = () => egaman() && asosMi(), rzKun = (ms) => Math.max(1, Math.ceil(ms / KUN));
+  // har boʻlimning gapi butun yoziladi: tarjimada soʻz oxiri boʻlimga qarab oʻzgaradi (til/lugat.tsv)
+  const RZ_YOPIQ = { mahsulot: 'Mahsulot qoʻshish vaqtincha yopiq', kirim: 'Kirim vaqtincha yopiq', hisobot: 'Hisobotlar vaqtincha yopiq' };
+  const RZ_XODIM = { mahsulot: 'Mahsulot qoʻshish vaqtincha yopiq: doʻkon egasi asosiy qurilmada roʻyxatdan oʻtishi kerak', kirim: 'Kirim vaqtincha yopiq: doʻkon egasi asosiy qurilmada roʻyxatdan oʻtishi kerak', hisobot: 'Hisobotlar vaqtincha yopiq: doʻkon egasi asosiy qurilmada roʻyxatdan oʻtishi kerak' };
+  const RZ_SABAB = 'Qurilma buzilsa, yoʻqolsa yoki PIN kod esdan chiqsa, doʻkon sizniki ekanini shu raqam orqali bilamiz va tiklashga yordam beramiz. Raqam notoʻgʻri yozilsa, yordam bera olmaymiz. Raqam reklama uchun ishlatilmaydi va hech kimga berilmaydi.';
+  const rzKim = (r) => (r.ega && r.ega.ism) || kim();
+  // zaxira nusxadan oldin raqamni Telegramda tasdiqlash kerakmi (bot ulangan, shart yoqilgan, hali tasdiqlanmagan)
+  const tgKerak = (r) => !!(r.tg && r.shart && !r.tt && r.st !== 'ulangan');          // oldin ulangan doʻkondan (pilotdan chiqib, qayta yoqayotgan) skript ham tasdiq soʻramaydi
+  // roʻyxat yozuvi ochiq, zaxira nusxa shu qurilmada yoqilmagan. «ulangan» ham shunga kiradi: zaxira nusxa oldin yoqilgan, keyin pilotdan chiqilgan
+  const rzOchiq = (r) => !!(r.bor && r.shu && r.yub && (r.st === 'ochiq' || r.st === 'ulangan'));
+  const sanaK = (t) => { const d = new Date(t + 5 * 36e5), b = (n) => String(n).padStart(2, '0'); return b(d.getUTCDate()) + '.' + b(d.getUTCMonth() + 1) + '.' + d.getUTCFullYear(); };          // Toshkent vaqti bilan
+  // doʻkon shu qurilmada, shu oynalar orqali ochildi: ogohlantirish birinchi oynalar yopilgach chiqadi (qara). Pilot kodi bilan ochilgan doʻkonda kerak emas, belgi oʻzi oʻchadi
+  try { W.addEventListener('qo-boshla', (o) => { if (((o && o.detail) || {}).t === 'ochildi') eslaQoy('rzk', 1); }); } catch (z) { /* yoʻq */ }
+  KOR.rzxabar = (x) => {
+    const r = rz();
+    if (r.cheklov) return { t: 'Roʻyxatdan oʻting', h: st('wr', 'ogoh', RZ_YOPIQ[x.nima] || 'Baʼzi boʻlimlar vaqtincha yopiq', 'Uch kunlik muddat tugadi. Sotuv ishlayapti.')
+      + '<p>Doʻkon nomi va telefon raqamingizni yozsangiz, hammasi shu zahoti ochiladi. Bu bepul.</p>' + btn('rzhozir', 'Roʻyxatdan oʻtish') + btn('yop', 'Keyinroq', { c: 'q' }) };
+    return { t: 'Roʻyxatdan oʻtish', h: st('in', 'odam', 'Uch kun hech narsa soʻralmaydi', r.bosh && r.qoldi < 3 * KUN - 36e5 ? rzKun(r.qoldi) + ' kun qoldi.' : 'Dasturdan toʻliq foydalanasiz.')
+      + '<p>Shundan keyin doʻkon nomi va telefon raqamingizni yozib, roʻyxatdan oʻtasiz. Bu bepul va bir daqiqa oladi.</p>'
+      + '<p>Roʻyxatdan oʻtmasangiz ham sotuv ishlayveradi. Mahsulot qoʻshish, kirim va hisobotlar roʻyxatdan oʻtguningizcha yopiladi.</p>'
+      + btn('rzhozir', 'Hozir roʻyxatdan oʻtish') + btn('yop', 'Keyinroq', { c: 'q' }) };
+  };
+  AM.rzhozir = () => { O.och('rzshakl', {}, { almash: 1 }); return 'joyida'; };
+  // doʻkon ochishda (yoki «Doʻkon maʼlumoti» da) yozilgan telefon: qoDB.dokon() — birinchi joyning telefoni yoki keyin oʻzgartirilgani. Toʻliq raqam boʻlmasa, maydon boʻsh boshlanadi
+  const dkTel = () => { try { const t = String(W.qoDB.dokon().tel || '').replace(/\D/g, '').replace(/^998(?=\d{9}$)/, ''); return t.length === 9 ? O.telK(t) : '+998 '; } catch (z) { return '+998 '; } };
+  KOR.rzshakl = (x) => {
+    const r = rz();
+    if (x.nom === undefined) { x.nom = r.nom || dokonim(); x.tel = r.tel ? O.telK(r.tel) : dkTel(); }
+    return { t: r.at ? 'Roʻyxatdagi maʼlumot' : 'Roʻyxatdan oʻtish', h: '<form class="m" style="padding:0"><label class="f">Doʻkon nomi<input type="text" name="nom" value="' + e(x.nom) + '" maxlength="60" autocomplete="off" placeholder="Masalan: Baraka qurilish mollari"></label>'
+      + '<label class="f">Telefon raqamingiz<input type="tel" name="tel" value="' + e(x.tel) + '" maxlength="24" inputmode="tel" autocomplete="tel" placeholder="+998 90 123 45 67"></label>'
+      + '<div class="c"><b>Telefon raqamingiz nima uchun kerak?</b><p>' + e(RZ_SABAB) + '</p></div>'
+      + btn('rzok', r.at ? 'Saqlash' : 'Roʻyxatdan oʻtish', { ok: 1 }) + '</form>'
+      + '<p class="x">Dastur muallifiga faqat doʻkon nomi va telefon raqamingiz yuboriladi. Savdo, narx, qoldiq va mijozlaringiz yuborilmaydi.</p>' };
+  };
+  AM.rzok = async (v, x) => {
+    if (!rzEga()) O.xato('huquq', 'Roʻyxatdan doʻkon egasi asosiy qurilmada oʻtadi.');
+    const y = !rz().at; await B.royxatOt({ nom: x.nom, tel: x.tel }); kunda('rz');
+    // raqam Telegramdagi tasdiqlash oynasidan tuzatildi: yangi raqam skriptga yetgan boʻlsa, oʻsha oynaga qaytiladi (botdagi suhbat davom etadi, havola oʻsha)
+    const T = O.yigin(), r = rz();
+    if (T.length > 1 && T[T.length - 2][0] === 'rztg' && r.yub && r.tg && !r.tt && !r.rad) { O.orqa(); return; }
+    O.och('rztayyor', { yangi: y }, { almash: 1 });
+  };
+  KOR.rztayyor = (x) => {
+    const r = rz(), K = rzKim(r), yoq = rzOchiq(r), tirik = r.shu && r.yub && !r.rad && (r.st === 'ochiq' || r.st === 'kutadi' || r.st === 'ulangan'), tas = tirik && !!r.tg && !r.tt;
+    let s = st('ok', 'ok', x.yangi ? 'Roʻyxatdan oʻtdingiz' : 'Roʻyxatdan oʻtgansiz', 'Hamma boʻlimlar ochiq.');
+    if (r.shu) s += '<div class="c">' + qator('uy', r.nom, O.telK(r.tel), btn('rztuz', 'Tuzatish', { c: 'k q' })) + '</div>';
+    if (tirik && r.tt) s += st('ok', 'tg', x.tasdiq ? 'Telefon raqamingiz tasdiqlandi' : 'Telefon raqamingiz tasdiqlangan', 'Telegram orqali, ' + sanaK(r.tt) + '.');
+    // bot ulangan, raqam hali tasdiqlanmagan. shart = 1: zaxira nusxa shundan keyin yoqiladi, bu keyingi qadamning oʻzi; aks holda ixtiyoriy
+    const tgQism = (shart) => '<h3>' + (shart ? 'Keyingi qadam' : 'Telefon raqamini tasdiqlash') + '</h3><p>' + (shart ? 'Telefon raqamingizni Telegram orqali tasdiqlang: shundan keyin zaxira nusxani yoqasiz.' : 'Telefon raqamingizni Telegram orqali tasdiqlab qoʻying.') + '</p><p>Bir daqiqa oladi: bot ochiladi, siz «Raqamni yuborish» tugmasini bosasiz. Shunda doʻkon sizniki ekanini aniq bilamiz.</p>'
+      + btn('rztg', 'Telegram orqali tasdiqlash', { i: 'tg' });
+    if (r.rad) s += st('wr', 'ogoh', 'Maʼlumot qabul qilinmadi', r.rad.matn) + '<p>«Tuzatish» ni bosib, qayta yozing.</p>';
+    else if (!r.shu) s += '<p>Bu doʻkon boshqa qurilmadan roʻyxatdan oʻtgan. Zaxira nusxani shu ' + SHU() + 'da yoqish uchun maʼlumotni qayta yuboring yoki pilot kodini yozing.</p>' + btn('rztuz', 'Maʼlumotni qayta yuborish', { c: 'q' });
+    else if (!r.yub) s += '<p>' + (r.xizmat ? 'Maʼlumotingiz internet paydo boʻlganda oʻzi yuboriladi. Hozir hech narsa qilish shart emas.' : 'Maʼlumotingiz shu ' + SHU() + 'da saqlandi.') + '</p>';
+    else if (r.st === 'kutadi') s += st('in', 'bulut', 'Zaxira nusxa hali ochilmagan', bosh(K) + ' tasdiqlagach ochiladi. Dastur oʻzi xabar beradi.') + (tas ? tgQism(0) : '');
+    else if (r.st === 'toxtagan') s += st('wr', 'ogoh', 'Roʻyxatdagi yozuvingiz toʻxtatilgan', 'Dastur ishlayveradi. Sababini «Yordam soʻrash» orqali soʻrasangiz boʻladi.');
+    else if (r.st === 'yoq') s += st('wr', 'ogoh', 'Roʻyxatdagi yozuvingiz topilmadi', 'Dastur ishlayveradi. Zaxira nusxa kerak boʻlsa, maʼlumotni qayta yuboring.') + btn('rztuz', 'Maʼlumotni qayta yuborish', { c: 'q' });
+    else if (yoq) {
+      const nusxa = '<p>Zaxira nusxani yoqing: har kuni shifrlangan nusxa internetga ketadi. Shu ' + SHU() + ' buzilsa yoki yoʻqolsa, doʻkoningizni qaytarasiz. Bu ham bepul.</p>', shart = tgKerak(r);
+      if (tas) {
+        s += tgQism(shart);
+        if (shart) s += '<p class="x">Telegram ishlatmaysizmi? «Yordam soʻrash» orqali pilot kodi soʻrang: kod bilan zaxira nusxa tasdiqsiz ham yoqiladi.</p>' + btn('dxyor', 'Yordam soʻrash', { c: 'q', i: 'yordam' });
+        else s += '<h3>Zaxira nusxa</h3>' + nusxa + btn('rzulan', 'Zaxira nusxani yoqish', { i: 'bulut', c: 'q' });
+      } else s += '<h3>Keyingi qadam</h3>' + nusxa + btn('rzulan', 'Zaxira nusxani yoqish', { i: 'bulut' });
+    } else if (tas) s += tgQism(0);          // zaxira nusxa shu qurilmada allaqachon yoqilgan: tasdiq ixtiyoriy
+    return { t: 'Roʻyxatdan oʻtish', h: s + btn('yop', yoq ? 'Keyinroq' : 'Yopish', { c: 'q' }) };
+  };
+  /* Bot roʻyxatdan oʻtgandan keyin ulangan boʻlishi mumkin: oyna ochilganda holat soʻraladi (koʻpi bilan 10 daqiqada bir marta), tugma shundan keyin paydo boʻladi.
+     Raqami tasdiqlangan doʻkon boshqa soʻramaydi. «Drive va zaxira nusxa» oynasi ham shuni qiladi */
+  const rzYangila = async () => {
+    const men = O.holat(), r = rz();
+    if (!rzEga() || !r.shu || !r.yub || r.tt || !(r.st === 'ochiq' || r.st === 'kutadi' || r.st === 'ulangan') || Date.now() - (r.sat || 0) < 10 * 60000) return;
+    try { await B.royxatTgHolat(1); } catch (z) { return; }
+    if (O.holat() === men) O.chiz();
+  };
+  EF.rztayyor = rzYangila; EF.drive = rzYangila;
+  AM.rztuz = () => { O.och('rzshakl', {}); return 'joyida'; };
+  // zaxira nusxani yoqish: kalit olinadi, keyin pilot kodi bilan ulangandagi yoʻlning oʻzi (rozilik, tiklash kodi)
+  AM.rzulan = async () => {
+    if (!asosMi()) O.xato('asos', hubTel() ? 'Bu ' + SHU() + ' boshqa qurilmaga ulangan. Zaxira nusxa doʻkonning asosiy qurilmasida yoqiladi.' : 'Bu ' + SHU() + ' boshqa kompyuterga ulangan. Zaxira nusxa doʻkonning asosiy qurilmasida yoqiladi.');
+    try { await B.royxatUlan(); } catch (z) {
+      if (!z || z.kod !== 'tasdiq') throw z;
+      // skript raqam tasdigʻini soʻrayapti (shart shu orada yoqilgan): bot nomi olinadi va tasdiqlash taklif qilinadi. Bot nomi kelmasa, skriptning oʻz gapi koʻrsatiladi
+      try { await B.royxatTgHolat(1); } catch (y) { /* quyida */ }
+      if (!rz().tg || rz().tt) throw z;
+      O.och('rztayyor', {}, { almash: 1 }); O.toast('Avval telefon raqamingizni tasdiqlang', '', null, 9000);
+      return;
+    }
+    if (!B.ulanHa()) O.xato('ulan', 'Ulanish oxiriga yetmadi. Qayta urinib koʻring.');
+    davom(1);
+  };
+
+  // ------------------------------------------------------------ telefon raqamini Telegram orqali tasdiqlash (1.3.7 dan; mantigʻi qo-bulut.js da: rzTg, rzTgHolat)
+  /* dastur egasi qarori (28-dekabr 2026): SMS oʻrniga Telegram bot. Tugma botni ochadi, doʻkon egasi botda «Raqamni yuborish» ni bosadi; raqam roʻyxatdagisiga teng boʻlsa, tasdiqlanadi.
+     Bot ulanmagan boʻlsa (r.tg boʻsh), bu haqda hech narsa koʻrsatilmaydi. r.shart = 1: zaxira nusxa faqat tasdiqdan keyin yoqiladi (skript ham shuni tekshiradi).
+     Ilova Telegramga hech narsa yubormaydi: t.me havolasini ochadi (kompyuterda QR kodi ham bor) va tasdiq kelishini skriptdan soʻrab turadi: 3 daqiqa har 4 soniyada, keyin har 10 soniyada, jami 15 daqiqa. */
+  const TG_KUT = 15 * 60000;
+  AM.rztg = async () => {
+    if (!rzEga()) O.xato('huquq', 'Telefon raqamini doʻkon egasi asosiy qurilmada tasdiqlaydi.');
+    const r = await B.royxatTg(W.QOTil && W.QOTil.til ? W.QOTil.til() : 'uz');
+    const V = O.holat(), o = { almash: V && V.n === 'drive' ? 0 : 1 };          // «Drive va zaxira nusxa» oynasidan ochilsa, orqaga qaytish qoladi; boshqa joyda oyna oʻrnini almashtiradi
+    if (r.tt) { O.och('rztayyor', { tasdiq: 1 }, o); return; }
+    O.och('rztg', { havola: r.havola, bot: r.bot, tugaydi: Date.now() + Math.min(TG_KUT, r.muddat * 1000) }, o);
+  };
+  KOR.rztg = (x) => {
+    const r = rz(), kichik = Q.qurilma().tur === 'telefon';          // telefonda Telegram odatda shu telefonning oʻzida: QR kod soʻralganda koʻrsatiladi
+    let s = st('in', 'tg', 'Tasdiqlanadigan raqam', O.telK(r.tel));
+    if (x.tugadi) return { t: 'Raqamni tasdiqlash', h: s + st('wr', 'ogoh', 'Tasdiq kelmadi', 'Havolaning muddati tugadi.') + '<p>Qaytadan boshlasangiz, yangi havola beriladi.</p>' + btn('rztg', 'Qaytadan boshlash', { i: 'tg' }) + btn('yop', 'Yopish', { c: 'q' }) };
+    s += '<ol><li>«Telegramni ochish» ni bosing.</li><li>Botda pastdagi tugmani («Boshlash» yoki START), keyin «Raqamni yuborish» ni bosing. Telegram soʻrasa, rozilik bering.</li><li>Shu oynaga qayting: natija oʻzi koʻrinadi.</li></ol>'
+      + btn('rztgoch', 'Telegramni ochish', { i: 'tg' });
+    if (!kichik || x.qr) s += '<div class="qr">' + Q.qrSvg(x.havola, 220) + '</div><p class="x mk">Telegram telefoningizda boʻlsa, shu kodni telefon kamerasi bilan skanerlang.</p>';
+    else s += btn('rztgqr', 'Telegram boshqa telefonda: QR kodni koʻrsatish', { c: 'q' });
+    s += '<div class="w" style="min-height:56px" role="status"><span class="sp"></span>' + e(x.tarmoq ? 'Internet yoʻq. Aloqa tiklangach tekshiruv davom etadi' : 'Tasdiq kutilmoqda') + '</div>'
+      + '<p class="x">Telegram hisobingiz aynan shu raqamga ochilgan boʻlishi kerak. Raqam boshqa boʻlsa, avval uni tuzating.</p>' + btn('rztuz', 'Raqamni tuzatish', { c: 'q' });
+    return { t: 'Raqamni tasdiqlash', h: s + btn('yop', 'Yopish', { c: 'q' }) };
+  };
+  AM.rztgoch = (v, x) => { try { W.open(x.havola, '_blank'); } catch (z) { /* havola QR kodda ham bor */ } return 'joyida'; };
+  AM.rztgqr = (v, x) => { x.qr = 1; O.chiz(); return 'joyida'; };
+  EF.rztg = async (x) => {
+    const men = O.holat(), t0 = Date.now(), ochiq = () => O.holat() === men;
+    let n = 0, uygot = null;
+    const korindi = () => { if (!D.hidden && uygot) uygot(); };          // odam Telegramdan qaytdi: navbatdagi tekshiruv kutilmaydi
+    D.addEventListener('visibilitychange', korindi); W.addEventListener('focus', korindi);
+    try {
+      while (ochiq()) {
+        const otdi = Date.now() - t0;
+        if (Date.now() > x.tugaydi) { x.tugadi = 1; O.chiz(); return; }
+        await new Promise((ha) => { const t = setTimeout(ha, otdi < 3 * 60000 ? 4000 : 10000); uygot = () => { clearTimeout(t); ha(); }; });
+        uygot = null;
+        if (!ochiq()) return;
+        let tt = 0, tarmoq = 0;
+        try { tt = await B.royxatTgHolat(++n % 15 === 0 ? 1 : 0); } catch (z) { tarmoq = z && z.vaqtincha ? 1 : 0; }
+        if (!ochiq()) return;
+        if (tt) { O.och('rztayyor', { tasdiq: 1 }, { almash: 1 }); return; }
+        if (tarmoq !== (x.tarmoq || 0)) { x.tarmoq = tarmoq; O.chiz(); }
+      }
+    } finally { D.removeEventListener('visibilitychange', korindi); W.removeEventListener('focus', korindi); }
+  };
+  /* Toʻsiq: uch kun oʻtib, roʻyxatdan oʻtilmagan boʻlsa true qaytadi va sababini oʻzi aytadi. nima: 'mahsulot' | 'kirim' | 'hisobot'. jim = 1 — faqat javob, oyna ochilmaydi */
+  B.tosiq = (nima, jim) => {
+    if (!rz().cheklov) return false;
+    if (jim) return true;
+    const V = O.holat();
+    if (rzEga() && !(W.QOScan && W.QOScan.ochiq && W.QOScan.ochiq())) { if (!V || (V.n !== 'rzxabar' && V.n !== 'rzshakl')) O.och('rzxabar', { nima }); }
+    else O.toast(RZ_XODIM[nima] || 'Bu boʻlim vaqtincha yopiq: doʻkon egasi asosiy qurilmada roʻyxatdan oʻtishi kerak', '', null, 9000);
+    return true;
+  };
+  // mahsulot qoʻshish va kirim oynalari qayerdan ochilmasin, shu yerdan oʻtadi (QSync.oyna.och)
+  const RZ_OYNA = { qkat: () => 'mahsulot', qexc: () => 'mahsulot', qqol: () => 'mahsulot', itov: (x) => (x.tur === 'kirim' || x.tur === 'keldi' ? 'kirim' : '') };
+  if (O.tosiq) O.tosiq((nom, x) => { const n = RZ_OYNA[nom] ? RZ_OYNA[nom](x || {}) : ''; return n ? B.tosiq(n) : false; });
+  // sahifaning oʻzi mahsulot yaratadigan joylar (kartochkadan nusxa olish, telefon katalogidagi «Yangi mahsulot»): oxirgi toʻsiq
+  ['create', 'copy'].forEach((k) => { const f = W.qoDB && W.qoDB[k]; if (typeof f === 'function') W.qoDB[k] = function () { if (B.tosiq('mahsulot')) throw new Q.Xato('royxat', 'Mahsulot qoʻshish roʻyxatdan oʻtgach ochiladi.'); return f.apply(this, arguments); }; });
+  // sahifalar: hisobot va kartochkadan nusxa olish sahifasi oʻrniga sababi aytiladi (kompyuterda QOPc.yol, telefonda runtime.js shu yerni soʻraydi)
+  B.tosiqYol = (nom, jim) => { const n = /^QO-(M-)?Hisobot(Tun)?$/.test(nom) ? 'hisobot' : /^QO-Nusxa(Tun)?$/.test(nom) ? 'mahsulot' : ''; return n ? B.tosiq(n, jim) : false; };
+  const rzQator = (r) => {
+    if (!r.bor) return '';
+    if (r.kerak) return '<div class="c">' + qator('odam', r.cheklov ? 'Roʻyxatdan oʻtmagansiz' : 'Roʻyxatdan oʻtish', r.cheklov ? 'Mahsulot qoʻshish, kirim va hisobotlar yopiq' : r.bosh ? 'Doʻkon nomi va telefon raqami, ' + rzKun(r.qoldi) + ' kun qoldi' : 'Doʻkon nomi va telefon raqami', btn('rzhozir2', 'Ochish', { c: 'k' })) + '</div>';
+    return '<div class="c">' + qator('ok', 'Roʻyxatdan oʻtgansiz', r.rad ? 'Maʼlumot qabul qilinmadi' : !r.shu ? 'Boshqa qurilmadan' : !r.yub ? 'Maʼlumot internet paydo boʻlganda yuboriladi' : r.st === 'kutadi' ? 'Zaxira nusxa tasdiq kutmoqda' : rzOchiq(r) && tgKerak(r) ? 'Telefon raqamini tasdiqlang: keyin zaxira nusxa yoqiladi' : rzOchiq(r) && r.tg && !r.tt ? 'Telefon raqami tasdiqlanmagan' : rzOchiq(r) ? 'Zaxira nusxani yoqsangiz boʻladi' : r.st === 'toxtagan' ? 'Yozuvingiz toʻxtatilgan' : r.st === 'yoq' ? 'Yozuvingiz topilmadi' : O.telK(r.tel), btn('rzkor', 'Koʻrish', { c: 'k q' })) + '</div>';
+  };
+  AM.rzhozir2 = () => { O.och('rzshakl', {}); return 'joyida'; }; AM.rzkor = () => { O.och('rztayyor', {}); return 'joyida'; };
+  B.on((o) => { if (o.t === 'royxat' && o.st === 'ochiq' && o.eski === 'kutadi' && rz().bor && rzEga() && !O.holat()) O.toast('Zaxira nusxa doʻkoningizga ochildi', 'Yoqish', () => O.och('rztayyor', {}), 20000); });
 
   // ------------------------------------------------------------ tashqaridan ochish
   B.open = (nom, x) => {
@@ -10903,6 +14288,7 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
     if (nom === 'yordam') { yordam(); return true; }
     if (nom === 'kod') { O.och('dkod', x && x.kod ? { pkod: x.kod, skript: x.skript, avto: 1 } : {}); return true; }
     if (nom === 'rozilik') { AM.drozk(); return true; }
+    if (nom === 'royxat') { const r = rz(); if (!r.bor) return false; O.och(r.kerak ? 'rzshakl' : 'rztayyor', {}); return true; }
     O.och(({ yangi: 'dyan', pin: 'dpin', tiklash: 'dtik', xabar: 'dxab' })[nom] || 'drive', {}); return true;
   };
 
@@ -10920,6 +14306,15 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
     const h = B.holat();
     if (eslab().pin && X()) { O.och('dpiny', {}); return; }
     if (h.tik && !tikKeyin) { O.och('dqayt', {}); return; }
+    /* pilot kodisiz doʻkon: roʻyxatdan oʻtish birinchi ochilishdayoq aytiladi. Shu versiyada ochilgan doʻkonda uch kun ochilgan paytdan sanaladi (qo-db.js: ochil) va oyna doʻkon ochilgach,
+       birinchi oynalar yopilishi bilan chiqadi (rzk belgisi). Oldingi versiyada ochilgan doʻkonda uch kun shu oyna koʻrsatilgan paytdan sanaladi: bosh sahifada oyna,
+       boshqa sahifada (savdo ketayotgan boʻlishi mumkin) kuniga bir marta qisqa xabar */
+    const r0 = rz(), yangi = !!eslab().rzk;
+    if (yangi && !r0.kerak) eslaQoy('rzk');
+    if (r0.kerak && (!r0.bosh || yangi) && asosMi() && !h.tik) {
+      if (uyda()) { if (r0.bosh || B.royxatBoshla()) { eslaQoy('rzk'); kunda('rz'); O.och('rzxabar', {}); return; } }
+      else if (!r0.bosh && kunda('rz0')) { O.toast('Roʻyxatdan oʻtish haqida xabar bor', 'Koʻrish', () => { if (B.royxatBoshla()) { kunda('rz'); O.och('rzxabar', {}); } }, 15000); return; }
+    }
     if (!ochildi && uyda()) { ochildi = 1; if (h.meniki && !h.tik && (!h.roz || !h.kod)) { davom(); return; } }
     // bir marta chiqadigan oynalar; keyin kuniga bir marta qisqa xabar (eslat)
     if (!h.koch && eslab().kw) eslaQoy('kw');
@@ -10937,6 +14332,9 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
     if (h.yangi.st === 'tayyor' && yangiXabar()) return;
     if (bekor(h) && h.sozlangan && asosMi() && kunda('bek')) { O.toast('Bu qurilmaning Drive ruxsati bekor qilingan', 'Batafsil', () => O.och('dbek', {}), 15000); return; }
     if (m && kunda('x' + m.id)) { O.toast(bosh(kim()) + 'dan xabar: ' + (m.matn.length > 70 ? m.matn.slice(0, 68) + '…' : m.matn), 'Oʻqish', () => B.open('xabar'), 15000); return; }
+    const r = rz();
+    /* birinchi kuni eslatilmaydi: ogohlantirish oʻsha kuni koʻrsatilgan */
+    if (r.kerak && r.bosh && (r.cheklov || r.qoldi <= 2 * KUN) && asosMi() && kunda('rz')) { O.toast(r.cheklov ? 'Roʻyxatdan oʻtmagansiz: mahsulot qoʻshish, kirim va hisobotlar yopiq' : 'Roʻyxatdan oʻtishga ' + rzKun(r.qoldi) + ' kun qoldi', 'Roʻyxatdan oʻtish', () => O.och('rzshakl', {}), 15000); return; }
     if (!h.meniki) return;
     if (koch > (eslab().och || 0)) { eslaQoy('och', koch); O.toast(bosh(kim()) + ' tiklash kodingizning zaxirasini ochdi: ' + O.vaqt(koch), 'Batafsil', () => B.open('drive'), 20000); return; }
     if (h.kochgan) { if (kunda('koch')) O.toast(h.koch ? kochGap(h.koch) : 'Doʻkon boshqa qurilmaga oʻtgan, bu yerdan nusxa bormaydi', 'Batafsil', () => (h.koch ? O.och('dkoch', {}) : B.open('drive')), 15000); return; }
@@ -10949,8 +14347,10 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
     if (o.t === 'qosh') { if (V && V.n === 'dkut') { if (!qoshNatija() && O.holat() === V) O.chiz(); } else if (B.qoshilHolat()) keyin(100); }
     else if ((o.t === 'holat' || o.t === 'kalit') && !V) keyin(300);
   });
-  B.on((o) => { const V = O.holat(); if (V && (V.n === 'drive' || V.n === 'dyan' || (V.n === 'dyor' && (o.t === 'navbat' || o.t === 'kalit'))) && !kutadi) kutadi = setTimeout(() => { kutadi = 0; if (O.holat() === V) O.chiz(); }, 200); });
-  W.addEventListener('qo-sinx', (z) => { const t = z.detail && z.detail.t; if (t === 'yopildi' || t === 'chiqdi') setTimeout(() => { if (bir()) tekshir(); }, 60); });
+  B.on((o) => { const V = O.holat(); if (V && (V.n === 'drive' || V.n === 'dyan' || V.n === 'rztayyor' || (V.n === 'dyor' && (o.t === 'navbat' || o.t === 'kalit'))) && !kutadi) kutadi = setTimeout(() => { kutadi = 0; if (O.holat() === V) O.chiz(); }, 200); });
+  /* yangi doʻkonning roʻyxatdan oʻtish haqidagi ogohlantirishi (rzk) birinchi oynalar yopilishi bilan chiqadi: ikki soniyalik navbatni kutmaydi, aks holda egasi bosh sahifada
+     boshqa ishni boshlab qoʻygan paytda ustiga chiqib qolardi. 150 ms: doʻkon ochish qadamlari (qo-boshla.js, 60 va 80 ms) oʻz oynasini avval ochib olsin */
+  W.addEventListener('qo-sinx', (z) => { const t = z.detail && z.detail.t; if (t === 'yopildi' || t === 'chiqdi') { setTimeout(() => { if (bir()) tekshir(); }, 60); if (eslab().rzk) keyin(150); } });
   W.addEventListener('qo-db', (z) => { if (z.detail && z.detail.what === 'reset') keyin(60); });
   const boshla = () => { keyin(350); const t = setInterval(() => { if (!ochildi || bir()) tekshir(); }, 2000), m = setInterval(tekshir, 60000); if (t.unref) { t.unref(); m.unref(); } };
   if (D.readyState === 'complete') boshla(); else W.addEventListener('load', boshla);
@@ -10988,7 +14388,7 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
       + ' Hech narsa oʻchmaydi: «Oʻz hisobimga qaytish» tugmasi bilan istalgan payt qaytasiz.</p>';
     if (h.navbat) s += st('wr', 'ogoh', h.navbat + ' ta ish hali yuborilmagan.', 'Ular shu qurilmada saqlanadi va hisobingizga qaytganingizda yuboriladi.');
     if (x.nusxaXato) s += st('wr', 'ogoh', 'Zaxira nusxa hozir internetga bormadi', 'Hisobingiz shu qurilmada butun turadi. Nusxa qaytganingizdan keyin yuboriladi.');
-    if (A.hub()) s += st('bad', 'pc', 'Bu kompyuter doʻkonning asosiy kompyuteri', 'Shu kompyuterda bu hisobga qaytilmaguncha boshqa qurilmalar maʼlumot almasha olmaydi.');
+    if (A.hub()) s += PC ? st('bad', 'pc', 'Bu kompyuter doʻkonning asosiy kompyuteri', 'Shu kompyuterda bu hisobga qaytilmaguncha boshqa qurilmalar maʼlumot almasha olmaydi.') : st('bad', 'tel', 'Bu ' + SHU() + ' doʻkonning asosiy qurilmasi', 'Shu hisobga qaytilmaguncha boshqa qurilmalar maʼlumot almasha olmaydi.');
     // tiklash kodi yoki zaxira nusxa yoʻq: tavsiya qilinadi, lekin chiqishga toʻsiq emas
     if (b && egaman()) {
       if (b.meniki && !b.kochgan && !(b.kod && b.kod.yozildi)) s += st('wr', 'ogoh', 'Tiklash kodi hali yozib olinmagan', SHU().replace(/^./, (c) => c.toUpperCase()) + ' buzilsa, zaxira nusxani faqat shu kod ochadi. Avval uni yozib oling.') + btn('hskod', 'Tiklash kodini ochish', { c: 'q' });
@@ -11035,13 +14435,15 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
     } catch (z) { x.faza = ''; x.urindi = 0; if (O.holat() === V) O.xatoKor(O.matnX(z)); }
   }
   AM.hschiqha = (v, x) => { x.uch = 0; ketish(O.holat(), x); return 'joyida'; };
+  // asosiy telefondagi hisob: doʻkonning serveri ham shu yerda, oʻchirilsa boshqa telefonlar ulanadigan joy qolmaydi
+  const UYOCH = () => st('bad', 'uy', 'Doʻkonning hamma maʼlumoti shu yerda turadi', 'Hisob oʻchirilsa, boshqa qurilmalar ham ishlay olmay qoladi. Doʻkonni faqat zaxira nusxadan qaytarish mumkin.');
   // ikki bosqichli tasdiq; x.ona — chiqish oynasining oʻzi
   KOR.hsochiq = (x) => {
     const h = A.hozirgi(), ish = h.navbat ? st('bad', 'ogoh', h.navbat + ' ta ish hali yuborilmagan', 'Hisob oʻchirilsa, bu ishlar hech qayerga yuborilmaydi.') : '';
-    const oqibat = 'Doʻkon maʼlumoti, rasmlar va PIN bu qurilmadan butunlay oʻchadi, qaytarib boʻlmaydi.';
+    const oqibat = 'Doʻkon maʼlumoti, rasmlar va PIN bu qurilmadan butunlay oʻchadi, qaytarib boʻlmaydi.', uy = A.hub() ? UYOCH() : '';
     return x.q === 2
-      ? { t: 'Oxirgi tasdiq', h: st('bad', 'ogoh', '«' + h.nom + '» hozir oʻchiriladi', oqibat) + ish + btn('hsochiqha', 'Ha, chiqish va oʻchirish', { c: 'y' }) + btn('orqa', 'Yoʻq, qoldirish') }
-      : { t: 'Chiqish va oʻchirish', h: '<p>«' + e(h.nom) + '» hisobidan chiqib, uni shu qurilmadan oʻchirmoqchimisiz? ' + e(oqibat) + '</p>' + ish + btn('hsochiqd', 'Davom etish', { c: 'y' }) + btn('orqa', 'Bekor qilish') };
+      ? { t: 'Oxirgi tasdiq', h: st('bad', 'ogoh', '«' + h.nom + '» hozir oʻchiriladi', oqibat) + uy + ish + btn('hsochiqha', 'Ha, chiqish va oʻchirish', { c: 'y' }) + btn('orqa', 'Yoʻq, qoldirish') }
+      : { t: 'Chiqish va oʻchirish', h: '<p>«' + e(h.nom) + '» hisobidan chiqib, uni shu qurilmadan oʻchirmoqchimisiz? ' + e(oqibat) + '</p>' + uy + ish + btn('hsochiqd', 'Davom etish', { c: 'y' }) + btn('orqa', 'Bekor qilish') };
   };
   AM.hsochiq = (v, x) => { O.och('hsochiq', { q: 1, ona: x }); return 'joyida'; };
   AM.hsochiqd = (v, x) => { x.q = 2; O.chiz(); return 'joyida'; };
@@ -11062,10 +14464,10 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
     const h = A.royxat().find((z) => z.id === x.id);
     if (!h) return { t: 'Hisobni oʻchirish', h: '<p>Bu hisob roʻyxatda yoʻq.</p>' };
     const ish = h.navbat ? st('bad', 'ogoh', h.navbat + ' ta ish hali yuborilmagan', 'Hisob oʻchirilsa, bu ishlar hech qayerga yuborilmaydi.') : '';
-    const oqibat = PC ? 'Hisob roʻyxatdan olinadi, uning papkasi «oldingi» papkasiga oʻtadi (oxirgi uchtasi saqlanadi).' : 'Doʻkon maʼlumoti, rasmlar va PIN bu qurilmadan butunlay oʻchadi, qaytarib boʻlmaydi.';
+    const oqibat = PC ? 'Hisob roʻyxatdan olinadi, uning papkasi «oldingi» papkasiga oʻtadi (oxirgi uchtasi saqlanadi).' : 'Doʻkon maʼlumoti, rasmlar va PIN bu qurilmadan butunlay oʻchadi, qaytarib boʻlmaydi.', uy = h.uy && !PC ? UYOCH() : '';
     return x.q === 2
-      ? { t: 'Oxirgi tasdiq', h: st('bad', 'ogoh', '«' + h.nom + '» hozir oʻchiriladi', oqibat) + ish + btn('hsochha', 'Ha, «' + h.nom + '» ni oʻchirish', { c: 'y' }) + btn('orqa', 'Yoʻq, qoldirish') }
-      : { t: 'Hisobni oʻchirish', h: '<p>«' + e(h.nom) + '» hisobini (' + e(haqida(h)) + ') bu qurilmadan oʻchirmoqchimisiz? ' + e(oqibat) + '</p>' + ish + btn('hsochd', 'Davom etish', { c: 'y' }) + btn('orqa', 'Bekor qilish') };
+      ? { t: 'Oxirgi tasdiq', h: st('bad', 'ogoh', '«' + h.nom + '» hozir oʻchiriladi', oqibat) + uy + ish + btn('hsochha', 'Ha, «' + h.nom + '» ni oʻchirish', { c: 'y' }) + btn('orqa', 'Yoʻq, qoldirish') }
+      : { t: 'Hisobni oʻchirish', h: '<p>«' + e(h.nom) + '» hisobini (' + e(haqida(h)) + ') bu qurilmadan oʻchirmoqchimisiz? ' + e(oqibat) + '</p>' + uy + ish + btn('hsochd', 'Davom etish', { c: 'y' }) + btn('orqa', 'Bekor qilish') };
   };
   AM.hsoch = (v) => O.och('hsoch', { id: v, q: 1 });
   AM.hsochd = (v, x) => { x.q = 2; O.chiz(); return 'joyida'; };
@@ -11208,7 +14610,7 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
     clearInterval(soat); soat = setInterval(tekshir, 250);
     if (tur === 'pc') {
       // «bosh» birinchi ketadi: mikrofon ovozi undan keyin yuboriladi
-      sora('bosh').then((r) => { if (cur !== S || !r.xato) return; const J = joyi(S); bekor(); if (r.xato !== 'yoq') xatoAyt(J, 'Nutq dvigateli ochilmadi.'); sora('holat').then(() => { if (S.id !== SINOV) oynaOch(); else yangila(); }); });
+      sora('bosh', W.QOTil && W.QOTil.til() !== 'uz' ? W.QOTil.til() : undefined).then((r) => { if (cur !== S || !r.xato) return; const J = joyi(S); bekor(); if (r.xato !== 'yoq') xatoAyt(J, 'Nutq dvigateli ochilmadi.'); sora('holat').then(() => { if (S.id !== SINOV) oynaOch(); else yangila(); }); });
       holatOzgardi(S); mikOch(S);
     } else {
       holatOzgardi(S); telDavra(S);
@@ -11322,7 +14724,7 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
   function telDavra(S) {
     S.davra = false; S.oraliq = false; S.t0 = Date.now(); clearTimeout(S.kut);
     if (S.st === 'ochilyapti') S.kut = setTimeout(() => { if (cur === S) bekor(); }, VAQT.telOchish);
-    try { TEL.start('uz-UZ', 5); } catch (z) { xato(z); telXato(S, 0); }
+    try { TEL.start(W.QOGapTil ? W.QOGapTil.nutq() : 'uz-UZ', 5); } catch (z) { xato(z); telXato(S, 0); }          // ilova ruscha boʻlsa, gap ham ruscha eshitiladi
   }
   const TEL_XATO = { 1: 'net', 2: 'net', 4: 'net', 9: 'ruxsat', 12: 'til', 13: 'til' };
   const TEL_MATN = {

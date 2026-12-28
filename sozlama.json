@@ -13,29 +13,30 @@
   },
   "yangilangan": "2026-12-28",
   "indexnow": "ef387e696836bdc5b4de929cbfb03cdb",
-  "versiya": "1.3.5",
+  "versiya": "1.3.8",
   "versiyaSana": "2026-12-28",
+  "sinovToplam": 169,
   "yuklash": {
     "exe": {
       "havola": "",
-      "nom": "Raqamli-ombor-1.3.5-ornatish.exe",
-      "hajm": 106145568,
-      "sha256": "6b964c611bfd9bd13f659215169f4a2734cf0c5ce80c4037dbfac6cae03def48",
+      "nom": "Raqamli-ombor-1.3.8-ornatish.exe",
+      "hajm": 106176114,
+      "sha256": "0147a47914c5ef189213c52dd77a9bdbc56829bc389c775c8a44c7e11453ac17",
       "qismlar": [
-        "Raqamli-ombor-1.3.5-ornatish.exe.q01|16777216|0b36a01ff3ddfbffb2c875506a6f29ea699606d4726634530d49c1c51e2d38b1",
-        "Raqamli-ombor-1.3.5-ornatish.exe.q02|16777216|484d6a32024cbc24fbc967f9ffbe71c29687efc2ccd5df3cd690429161177c07",
-        "Raqamli-ombor-1.3.5-ornatish.exe.q03|16777216|fc3df703eedd83423e0ae1807fd8b0589bba62a212caf41f81e51d6d275c1a2b",
-        "Raqamli-ombor-1.3.5-ornatish.exe.q04|16777216|fb681320a567b32b4f94b2f3fbda3e00597d3db2283a53392cee8c437606fe98",
-        "Raqamli-ombor-1.3.5-ornatish.exe.q05|16777216|2bc8b6b360094976bb89295b9eeb628b04b5d2ceb791785930d883b22124ab53",
-        "Raqamli-ombor-1.3.5-ornatish.exe.q06|16777216|47e3699379191908b6a664009d2d6dedc38324258236ed8a71ff0fa61009c1f5",
-        "Raqamli-ombor-1.3.5-ornatish.exe.q07|5482272|db46734ba9a0ac7a04e9cedea3da7d5ba5851f665c5be8285212ba2c05511b76"
+        "Raqamli-ombor-1.3.8-ornatish.exe.q01|16777216|3466f82b9e13bcd9fec71da1456b02b8fd1a1f92a351b7dda69a1efe39906a1f",
+        "Raqamli-ombor-1.3.8-ornatish.exe.q02|16777216|39780d885b098c68a374c6802e446531e04aeafe1d514ee0d06fc86cde401071",
+        "Raqamli-ombor-1.3.8-ornatish.exe.q03|16777216|0eb51e86b747941fca57e4e0adc62dcc8bac28c9d88429c731b7a3e610354149",
+        "Raqamli-ombor-1.3.8-ornatish.exe.q04|16777216|2b90ddeb693ebeee4121b5f19f2b0577323849d35cf3e25bc1554c65c87c683e",
+        "Raqamli-ombor-1.3.8-ornatish.exe.q05|16777216|d15dad2fdbfc6854d1ed34c8e10de2da6e0ebf8c27a2dff766200ebae34d65d8",
+        "Raqamli-ombor-1.3.8-ornatish.exe.q06|16777216|025a4f8b5095d219559ba182a160c9c58861cb483faee0f281c17a722e9ac5e9",
+        "Raqamli-ombor-1.3.8-ornatish.exe.q07|5512818|de0ec7b0ab3ba3df3abbc28a5ff42f693fee0c2da7c6db32b010a830459b9762"
       ]
     },
     "apk": {
-      "havola": "https://myaiworks2001-afk.github.io/raqamliombor/yuklash/raqamli-ombor-1.3.5.apk",
-      "nom": "raqamli-ombor-1.3.5.apk",
-      "hajm": 5266370,
-      "sha256": "55ba39bbde1d5b0a0a267b289d3f95c92eaf9d41b85fa46d0bcf60c847e42d0e"
+      "havola": "https://myaiworks2001-afk.github.io/raqamliombor/yuklash/raqamli-ombor-1.3.8.apk",
+      "nom": "raqamli-ombor-1.3.8.apk",
+      "hajm": 5336002,
+      "sha256": "92bd497f917c1678a37d28a464df3f083508ffb90d4315d749ce3c04490b7298"
     }
   }
 }

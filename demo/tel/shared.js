@@ -128,6 +128,9 @@ const QDB = (function () {
   function ochil(o) {
     const db = load(), t = now(), b = db.br[0], nom = String(o.nom || '').trim().slice(0, 60), ism = String(o.egasi || '').trim().slice(0, 60);
     db.haq = db.haq || 1; db.dk = { nom, at: t };
+    // 1.3.6 dan: pilot kodisiz doʻkon uch kundan keyin roʻyxatdan oʻtadi (mijoz/qo-bulut.js). Yangi doʻkonda uch kun ochilgan paytdan sanaladi va bu egasiga shu yerning oʻzida aytiladi;
+    // oldingi versiyada ochilgan doʻkonda bu yozuv yoʻq: unga ogohlantirish birinchi koʻrsatilgan paytdan sanaladi
+    db.cfg = db.cfg || {}; if (!db.cfg.royxat) db.cfg.royxat = { bosh: t };
     if (ism) { db.me = ism; const st = db.staff && db.staff.ega; if (st) { st.name = ism; st.up = t; if (o.tel) st.phone = o.tel; } if (b) b.boss = ism; }
     if (b) {
       b.name = String(o.joy || '').trim().slice(0, 40) || nom || b.name; b.code = (norm(b.name).replace(/[^a-z0-9]/g, '').slice(0, 2) || 'a').toUpperCase();
@@ -564,6 +567,7 @@ const QH = (function () {
   ];
 
   // tur: 'ha' — ha/yoʻq, 'son' — chegara (0 = yoʻq). joyida:1 — faqat smena ochilgan joyda (naqd pul, tovar qabul qilish va berish, sanoq).
+  // qadam: huquq oynasida taklif qilinadigan chegaralar. qol: N — chegara qoʻlda ham yoziladi, koʻpi bilan N xonali butun son (dastur egasi, 28-dekabr 2026: chegirma chegarasi).
   // t: tavsiya, lavozimlar tartibida: egasi, filial, sotuvchi, kassir, omborchi, taminotchi, hisobchi, yordamchi.
   // xavf: shu huquq tavsiyada yoʻq lavozimga berilsa chiqadigan izoh.
   const HUQUQ = [
@@ -573,7 +577,7 @@ const QH = (function () {
     { k: 'qaytarish', g: 'savdo', nom: 'Tovarni qaytarib olish', izoh: 'Shu summagacha oʻzi qaytaradi, kattasi tasdiq bilan', tur: 'son', birlik: 'soʻm', qadam: [0, 100000, 200000, 500000, 1000000], joyida: 1, t: [MAX, 200000, 0, 0, 0, 0, 0, 0], xavf: 'Soxta qaytarish orqali kassadan pul chiqib ketishi mumkin.' },
     { k: 'bekor', g: 'savdo', nom: 'Chekni bekor qilish', izoh: 'Sotilgan chekni butunlay bekor qiladi', tur: 'ha', joyida: 1, t: [1, 1, 0, 0, 0, 0, 0, 0], xavf: 'Pul olinib, chek keyin bekor qilinsa, sotuv hisobotda koʻrinmaydi.' },
 
-    { k: 'chegirma', g: 'narx', nom: 'Chegirma berish', izoh: 'Shu foizgacha oʻzi tushiradi, kattasi tasdiq bilan', tur: 'son', birlik: '%', qadam: [0, 3, 5, 10, 15, 20], t: [100, 5, 3, 0, 0, 0, 0, 0], xavf: 'Bu lavozim odatda narx kelishmaydi.' },
+    { k: 'chegirma', g: 'narx', nom: 'Chegirma berish', izoh: 'Shu foizgacha oʻzi tushiradi, kattasi tasdiq bilan', tur: 'son', birlik: '%', qadam: [0, 3, 5, 10, 15, 20], qol: 2, t: [100, 5, 3, 0, 0, 0, 0, 0], xavf: 'Bu lavozim odatda narx kelishmaydi.' },
     { k: 'minnarx', g: 'narx', nom: 'Minimal narxdan past sotish', izoh: 'Kartochkadagi minimal narx toʻsmaydi', tur: 'ha', t: [1, 0, 0, 0, 0, 0, 0, 0], xavf: 'Tovar tannarxidan past, zarariga sotilishi mumkin.' },
     { k: 'narx', g: 'narx', nom: 'Sotuv narxini oʻzgartirish', izoh: 'Kartochkadagi asosiy, ulgurji va minimal narx', tur: 'ha', t: [1, 0, 0, 0, 0, 0, 0, 0], xavf: 'Narx hamma filialda birdan oʻzgaradi.' },
 
@@ -1268,8 +1272,8 @@ function qoAnimInit() {
     const root = () => D.getElementById('dc-root') || D.body;
     const inRoot = (n) => { const r = root(); return !!n && (n === r || r.contains(n)); };
     const EASE = 'cubic-bezier(.22,.8,.24,1)', SWEEP = 'cubic-bezier(.45,.05,.25,1)';
-    const NUM_OFF = '[data-dc-editor-overlay],nav,button,select,option,textarea,input,[role="status"],[data-qa-off],[aria-label="Savatlar"],[role="dialog"][aria-label]:not(.qo-pop2),[contenteditable="true"]';
-    const BAR_OFF = '[data-dc-editor-overlay],nav,[data-qa-off],[aria-label="Savatlar"]';
+    const NUM_OFF = '[data-dc-editor-overlay],nav,button,select,option,textarea,input,[role="status"],[data-qa-off],:is([aria-label="Savatlar"],[data-uz-aria-label="Savatlar"]),[role="dialog"][aria-label]:not(.qo-pop2),[contenteditable="true"]';
+    const BAR_OFF = '[data-dc-editor-overlay],nav,[data-qa-off],:is([aria-label="Savatlar"],[data-uz-aria-label="Savatlar"])';
     const GRP = 'section,figure,table,[role="img"],[role="dialog"],[role="tabpanel"],[role="list"],ul,ol,aside,article';
     const UNITS = new Set(['mln', 'mlrd', 'ming', 'soʻm', 'so‘m', "so'm", 'som', 'sum', 'm', 'm²', 'm³', 'mm', 'mm²', 'sm', 'km', 'kg', 'g', 't', 'l', 'dona', 'ta', 'kun', 'soat', 'daq', 'daqiqa', 'hafta', 'marta', 'x', 'qop', 'rulon', 'list', 'pachka', 'juft', 'chek', 'mijoz', 'mahsulot', 'pozitsiya', 'buyurtma', 'ball']);
     const SYM = /^[%+\-−–~≈]+$/;
@@ -1916,6 +1920,9 @@ const QDB = (function () {
   function ochil(o) {
     const db = load(), t = now(), b = db.br[0], nom = String(o.nom || '').trim().slice(0, 60), ism = String(o.egasi || '').trim().slice(0, 60);
     db.haq = db.haq || 1; db.dk = { nom, at: t };
+    // 1.3.6 dan: pilot kodisiz doʻkon uch kundan keyin roʻyxatdan oʻtadi (mijoz/qo-bulut.js). Yangi doʻkonda uch kun ochilgan paytdan sanaladi va bu egasiga shu yerning oʻzida aytiladi;
+    // oldingi versiyada ochilgan doʻkonda bu yozuv yoʻq: unga ogohlantirish birinchi koʻrsatilgan paytdan sanaladi
+    db.cfg = db.cfg || {}; if (!db.cfg.royxat) db.cfg.royxat = { bosh: t };
     if (ism) { db.me = ism; const st = db.staff && db.staff.ega; if (st) { st.name = ism; st.up = t; if (o.tel) st.phone = o.tel; } if (b) b.boss = ism; }
     if (b) {
       b.name = String(o.joy || '').trim().slice(0, 40) || nom || b.name; b.code = (norm(b.name).replace(/[^a-z0-9]/g, '').slice(0, 2) || 'a').toUpperCase();
@@ -3353,15 +3360,30 @@ const { QX } = __qoU("5ff1af60b9"); const { QDB } = __qoU("b0bb713a94"); /*qo-am
   // sotuv, qaytarish va toʻlov shu qurilmada darrov koʻrinishi uchun; aniq hisobni server yuritadi
   function hisobga(db, e, yangi) { const c = e.cust && db.cu && db.cu[e.cust]; if (c) Y().cuQosh(c, e, yangi); if (Y()) Y().xarYoz(db, e); }
   const telF = (t) => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 9) d = '998' + d; return d.length === 12 && d.indexOf('998') === 0 ? '+998 ' + d.slice(3, 5) + ' ' + d.slice(5, 8) + ' ' + d.slice(8, 10) + ' ' + d.slice(10) : String(t || '').trim().slice(0, 24); };
-  const koz = (c, t) => ({ id: c.id, name: c.name || 'Nomsiz mijoz', typ: c.typ || 'Xaridor', tel: c.tel || '', phone: c.tel || '', st: Y().cuHol(c, t), debt: Math.max(0, +c.qarz || 0), av: Math.max(0, -(+c.qarz || 0)), limit: +c.limit || 0, nx: +c.nx || 0, tl: +c.tl || 0, ol: +c.ol || 0, eng: c.ns && c.ns[0] ? c.ns[0][0] : 0, nd: c.nd || '' });
+  /* Mijoz statusi (toʻlov intizomi): nomi, belgisi, darajasi (yuz ifodasi) va rangi HAMMA joyda shu jadvaldan yoki shu bilan bir xil.
+     Sahifalardagi STS, FLST va MJS jadvallari ham aynan shu qiymatlarda (test/toplam/holat.js tekshiradi). Statusning oʻzini yadro.js cuHol() hisoblaydi.
+     Koʻrinishi — kanvasdagi «Mijoz statuslari» panelidagidek: rangli yorliqda belgi va nom, yonida yuz (dastur egasi, 28-dekabr 2026: «status iconi» hamma joyda shunday boʻlsin).
+     [nomi, daraja 0–5, yozuv rangi, fon, halqa, tungi: yozuv, fon, halqa, belgi (24 px li chizma yoʻli)] */
+  const HOLAT = {
+    naqd: ['Doimo naqd', 5, '#0B6644', '#E8F7EF', '#1F9D69', '#22E0A1', 'rgba(34, 224, 161, 0.16)', '#22E0A1', 'M19 14V6c0-1.1-.9-2-2-2H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zm-9-1c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-6v11c0 1.1-.9 2-2 2H4v-2h17V7h2z'],
+    vaqtida: ['Oʻz vaqtida toʻlaydi', 4, '#8A1F62', '#FDEEF6', '#CC4C97', '#FF5DB1', 'rgba(255, 93, 177, 0.16)', '#FF5DB1', 'M19 3h-1V1h-2v2H8V1H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-8.5 15.5L6.5 14.5l1.4-1.4 2.6 2.6 5.6-5.6 1.4 1.4z'],
+    kech: ['Kechiktirib toʻlaydi', 2, '#8A4B00', '#FFF3E0', '#E08A00', '#FFC11F', 'rgba(255, 193, 31, 0.16)', '#FFC11F', 'M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm4.2 14.2L11 13V7h1.5v5.2l4.5 2.7-.8 1.3z'],
+    qarz: ['Muddati oʻtgan qarz', 1, '#A8261F', '#FDECEA', '#D93A33', '#FF6464', 'rgba(255, 100, 100, 0.16)', '#FF6464', 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z'],
+    yangi: ['Yangi mijoz', 0, '#4A5463', '#F4F5F7', '#9AA5B9', '#C5CCD5', '#2E343C', '#7D8793', 'M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z']
+  };
+  // yuzning ogʻzi: 5 — kulib turgan, 2 — toʻgʻri chiziq, 1 — xafa, 0 — hali baholanmagan (halqasi punktir)
+  const OGIZ = { 5: 'M7 13.6 Q12 19.6 17 13.6', 4: 'M8 14.6 Q12 17.8 16 14.6', 3: 'M8.2 15.2 Q12 16.8 15.8 15.2', 2: 'M8.4 15.6 H15.6', 1: 'M8 17.2 Q12 13.4 16 17.2', 0: 'M10 15.6 H14' };
+  const holat = (st) => { const k = HOLAT[st] ? st : 'yangi', h = HOLAT[k]; return { k, nom: h[0], lvl: h[1], fg: h[2], bg: h[3], dot: h[4], tfg: h[5], tbg: h[6], tdot: h[7], ic: h[8], ogiz: OGIZ[h[1]], uzuq: h[1] ? 'none' : '2.2 2', izoh: h[1] ? 'Toʻlov intizomi: ' + h[1] + ' / 5' : 'Toʻlov intizomi: hali baholanmagan' }; };
+  const koz = (c, t) => ({ id: c.id, name: c.name || 'Nomsiz mijoz', typ: c.typ || 'Xaridor', tel: c.tel || '', phone: c.tel || '', st: Y().cuHol(c, t), debt: Math.max(0, +c.qarz || 0), av: Math.max(0, -(+c.qarz || 0)), limit: +c.limit || 0, nx: +c.nx || 0, tl: +c.tl || 0, ol: +c.ol || 0, eng: c.ns && c.ns[0] ? c.ns[0][0] : 0, nd: c.nd || '', chg: QN() && QN().shaxsiy ? QN().shaxsiy({ cu: { x: c } }, 'x') : 0 });
   function mijozlar(q) {
     if (!ulangan()) return B().CU.slice();
-    const db = B().load(), t = vaqt(), N = B().norm, S = N(q || '').split(' ').filter(Boolean), D = String(q || '').replace(/\D/g, '');
-    return Object.keys(db.cu || {}).map((k) => db.cu[k]).filter((c) => c && !c.del && (!S.length || S.every((w) => N([c.name, c.typ].join(' ')).indexOf(w) >= 0) || (D.length > 2 && String(c.tel || '').replace(/\D/g, '').indexOf(D) >= 0)))
+    const db = B().load(), t = vaqt(), N = B().norm, S = N(q || '').split(' ').filter(Boolean), D = String(q || '').replace(/\D/g, ''), T = W.QOTil, bor = (c, w) => N([c.name, c.typ].join(' ')).indexOf(w) >= 0 || !!(T && T.odam && (T.odam(N(c.name), w) || T.mos(w, c.typ || '')));          // «Бекзод» → Bekzod
+    return Object.keys(db.cu || {}).map((k) => db.cu[k]).filter((c) => c && !c.del && (!S.length || S.every((w) => bor(c, w)) || (D.length > 2 && String(c.tel || '').replace(/\D/g, '').indexOf(D) >= 0)))
       .sort((a, b) => (+b.ol || +b.at || 0) - (+a.ol || +a.at || 0)).map((c) => koz(c, t));
   }
   const cuBor = (id) => { const c = (B().load().cu || {})[id]; return c ? koz(c, vaqt()) : B().CU.find((x) => x.id === id) || null; };
-  /* o: {id?, name, tel, typ, limit?}; id yoʻq — yangi mijoz. Shu telefon bilan mijoz bor boʻlsa, oʻsha qaytadi (bor: 1) */
+  /* o: {id?, name, tel, typ, limit?, nd?, chg?}; id yoʻq — yangi mijoz. Shu telefon bilan mijoz bor boʻlsa, oʻsha qaytadi (bor: 1).
+     chg — mijozning shaxsiy chegirma foizi (qoʻlda yoziladi: «7», «2,5»; boʻsh yoki 0 — yoʻq) */
   function mijoz(X, o) {
     const db = B().load(), R = mumkin(X, 'mijoz', ''), nom = String(o.name || '').trim().slice(0, 80), tel = telF(o.tel), c0 = o.id ? (db.cu || {})[o.id] : null;
     if (!R.ok) return R;
@@ -3375,6 +3397,13 @@ const { QX } = __qoU("5ff1af60b9"); const { QDB } = __qoU("b0bb713a94"); /*qo-am
     if (o.limit !== undefined && (Math.round(+o.limit) || 0) !== ((c0 && +c0.limit) || 0)) { const L = mumkin(X, 'limit', ''); if (!L.ok) return L; F.limit = Math.max(0, Math.round(+o.limit) || 0); }
     // mijoz turi narxni oʻzgartiradi: huquqsiz odamda eskisi qoladi, qolgani saqlanadi
     if (o.nd !== undefined) { const nd = QN().turi(db, '', o.nd || ''); if (nd !== ((c0 && c0.nd) || '') && (mumkin(X, 'narx', '').ok || mumkin(X, 'limit', '').ok)) F.nd = nd; }
+    // shaxsiy chegirma ham narxni oʻzgartiradi: tur bilan bir xil huquq
+    if (o.chg !== undefined && (mumkin(X, 'narx', '').ok || mumkin(X, 'limit', '').ok)) {
+      const n = raqamT(o.chg);
+      if (!(n >= 0 && n <= 99)) return rad('Chegirma 0 dan 99 foizgacha boʻladi', { maydon: 'chg' });
+      const v = Math.round(n * 100) / 100;
+      if (v !== (c0 ? QN().shaxsiy({ cu: { x: c0 } }, 'x') : 0)) F.chg = v;
+    }
     if (c0) Object.assign(c0, F); else db.cu[id] = Object.assign({ id, at: vaqt() }, F);
     B().save(db, 'mijoz');
     royxatlar();
@@ -3541,7 +3570,7 @@ const { QX } = __qoU("5ff1af60b9"); const { QDB } = __qoU("b0bb713a94"); /*qo-am
   try { royxatlar(); } catch (x) { /* baza hali yoʻq */ }
   try { if (ulangan() && Y()) Y().xarTayyor(B().load()); } catch (x) { /* baza hali yoʻq */ }          // eski bazada tarix hodisalar qisqarmasidan oldin yigʻiladi
 
-  W.QOAmal = { v: 1, ozimniki: (id) => !!OZ[id], nasiyasi: (pay, s, nas) => (Y() ? Y().nasiyasi(pay, s, nas) : 0), qarzTosiq: (id, q) => { const c = (B().load().cu || {})[id]; return c ? qarzTosiq(c, q) : ''; }, erkin: (k, br) => { const p = B().load().p[k]; return p ? erkin(p, br) : 0; }, royxatlar, mijozlar, mijoz, mijozi: cuBor, tolov, tarix, tarixJami, telF, taminotchilar, taminotchi, buyQaytar, raqam, kochir, jonat, qabulk, kochirrad, kochirlar, joy, bor: (k, br) => { const p = B().load().p[k]; return p ? bor(p, br) : 0; }, brNom: (br) => brNom(B().load(), br), kam, sotuv, hisob, jami, narxQoida, narxMah, kassaga, kutgan, roy, chek, qaytar, bekorMi, bekor, eskiServer: () => eskiServer(), kirim, buyQator, keldi, chiqim, sanoq, buyurtma, tasdiq, mumkin, pinli, pul, son, r3 };
+  W.QOAmal = { v: 1, ozimniki: (id) => !!OZ[id], nasiyasi: (pay, s, nas) => (Y() ? Y().nasiyasi(pay, s, nas) : 0), qarzTosiq: (id, q) => { const c = (B().load().cu || {})[id]; return c ? qarzTosiq(c, q) : ''; }, erkin: (k, br) => { const p = B().load().p[k]; return p ? erkin(p, br) : 0; }, royxatlar, mijozlar, mijoz, mijozi: cuBor, HOLAT, holat, tolov, tarix, tarixJami, telF, taminotchilar, taminotchi, buyQaytar, raqam, kochir, jonat, qabulk, kochirrad, kochirlar, joy, bor: (k, br) => { const p = B().load().p[k]; return p ? bor(p, br) : 0; }, brNom: (br) => brNom(B().load(), br), kam, sotuv, hisob, jami, narxQoida, narxMah, kassaga, kutgan, roy, chek, qaytar, bekorMi, bekor, eskiServer: () => eskiServer(), kirim, buyQator, keldi, chiqim, sanoq, buyurtma, tasdiq, mumkin, pinli, pul, son, r3 };
 })(typeof window !== 'undefined' ? window : globalThis);
 /*qo-amal:end*/
 return {  };
@@ -3987,15 +4016,30 @@ const { QX } = __qoU("6b10cf038b"); const { QDB } = __qoU("e479b8d4d4"); /*qo-am
   // sotuv, qaytarish va toʻlov shu qurilmada darrov koʻrinishi uchun; aniq hisobni server yuritadi
   function hisobga(db, e, yangi) { const c = e.cust && db.cu && db.cu[e.cust]; if (c) Y().cuQosh(c, e, yangi); if (Y()) Y().xarYoz(db, e); }
   const telF = (t) => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 9) d = '998' + d; return d.length === 12 && d.indexOf('998') === 0 ? '+998 ' + d.slice(3, 5) + ' ' + d.slice(5, 8) + ' ' + d.slice(8, 10) + ' ' + d.slice(10) : String(t || '').trim().slice(0, 24); };
-  const koz = (c, t) => ({ id: c.id, name: c.name || 'Nomsiz mijoz', typ: c.typ || 'Xaridor', tel: c.tel || '', phone: c.tel || '', st: Y().cuHol(c, t), debt: Math.max(0, +c.qarz || 0), av: Math.max(0, -(+c.qarz || 0)), limit: +c.limit || 0, nx: +c.nx || 0, tl: +c.tl || 0, ol: +c.ol || 0, eng: c.ns && c.ns[0] ? c.ns[0][0] : 0, nd: c.nd || '' });
+  /* Mijoz statusi (toʻlov intizomi): nomi, belgisi, darajasi (yuz ifodasi) va rangi HAMMA joyda shu jadvaldan yoki shu bilan bir xil.
+     Sahifalardagi STS, FLST va MJS jadvallari ham aynan shu qiymatlarda (test/toplam/holat.js tekshiradi). Statusning oʻzini yadro.js cuHol() hisoblaydi.
+     Koʻrinishi — kanvasdagi «Mijoz statuslari» panelidagidek: rangli yorliqda belgi va nom, yonida yuz (dastur egasi, 28-dekabr 2026: «status iconi» hamma joyda shunday boʻlsin).
+     [nomi, daraja 0–5, yozuv rangi, fon, halqa, tungi: yozuv, fon, halqa, belgi (24 px li chizma yoʻli)] */
+  const HOLAT = {
+    naqd: ['Doimo naqd', 5, '#0B6644', '#E8F7EF', '#1F9D69', '#22E0A1', 'rgba(34, 224, 161, 0.16)', '#22E0A1', 'M19 14V6c0-1.1-.9-2-2-2H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zm-9-1c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-6v11c0 1.1-.9 2-2 2H4v-2h17V7h2z'],
+    vaqtida: ['Oʻz vaqtida toʻlaydi', 4, '#8A1F62', '#FDEEF6', '#CC4C97', '#FF5DB1', 'rgba(255, 93, 177, 0.16)', '#FF5DB1', 'M19 3h-1V1h-2v2H8V1H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-8.5 15.5L6.5 14.5l1.4-1.4 2.6 2.6 5.6-5.6 1.4 1.4z'],
+    kech: ['Kechiktirib toʻlaydi', 2, '#8A4B00', '#FFF3E0', '#E08A00', '#FFC11F', 'rgba(255, 193, 31, 0.16)', '#FFC11F', 'M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm4.2 14.2L11 13V7h1.5v5.2l4.5 2.7-.8 1.3z'],
+    qarz: ['Muddati oʻtgan qarz', 1, '#A8261F', '#FDECEA', '#D93A33', '#FF6464', 'rgba(255, 100, 100, 0.16)', '#FF6464', 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z'],
+    yangi: ['Yangi mijoz', 0, '#4A5463', '#F4F5F7', '#9AA5B9', '#C5CCD5', '#2E343C', '#7D8793', 'M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z']
+  };
+  // yuzning ogʻzi: 5 — kulib turgan, 2 — toʻgʻri chiziq, 1 — xafa, 0 — hali baholanmagan (halqasi punktir)
+  const OGIZ = { 5: 'M7 13.6 Q12 19.6 17 13.6', 4: 'M8 14.6 Q12 17.8 16 14.6', 3: 'M8.2 15.2 Q12 16.8 15.8 15.2', 2: 'M8.4 15.6 H15.6', 1: 'M8 17.2 Q12 13.4 16 17.2', 0: 'M10 15.6 H14' };
+  const holat = (st) => { const k = HOLAT[st] ? st : 'yangi', h = HOLAT[k]; return { k, nom: h[0], lvl: h[1], fg: h[2], bg: h[3], dot: h[4], tfg: h[5], tbg: h[6], tdot: h[7], ic: h[8], ogiz: OGIZ[h[1]], uzuq: h[1] ? 'none' : '2.2 2', izoh: h[1] ? 'Toʻlov intizomi: ' + h[1] + ' / 5' : 'Toʻlov intizomi: hali baholanmagan' }; };
+  const koz = (c, t) => ({ id: c.id, name: c.name || 'Nomsiz mijoz', typ: c.typ || 'Xaridor', tel: c.tel || '', phone: c.tel || '', st: Y().cuHol(c, t), debt: Math.max(0, +c.qarz || 0), av: Math.max(0, -(+c.qarz || 0)), limit: +c.limit || 0, nx: +c.nx || 0, tl: +c.tl || 0, ol: +c.ol || 0, eng: c.ns && c.ns[0] ? c.ns[0][0] : 0, nd: c.nd || '', chg: QN() && QN().shaxsiy ? QN().shaxsiy({ cu: { x: c } }, 'x') : 0 });
   function mijozlar(q) {
     if (!ulangan()) return B().CU.slice();
-    const db = B().load(), t = vaqt(), N = B().norm, S = N(q || '').split(' ').filter(Boolean), D = String(q || '').replace(/\D/g, '');
-    return Object.keys(db.cu || {}).map((k) => db.cu[k]).filter((c) => c && !c.del && (!S.length || S.every((w) => N([c.name, c.typ].join(' ')).indexOf(w) >= 0) || (D.length > 2 && String(c.tel || '').replace(/\D/g, '').indexOf(D) >= 0)))
+    const db = B().load(), t = vaqt(), N = B().norm, S = N(q || '').split(' ').filter(Boolean), D = String(q || '').replace(/\D/g, ''), T = W.QOTil, bor = (c, w) => N([c.name, c.typ].join(' ')).indexOf(w) >= 0 || !!(T && T.odam && (T.odam(N(c.name), w) || T.mos(w, c.typ || '')));          // «Бекзод» → Bekzod
+    return Object.keys(db.cu || {}).map((k) => db.cu[k]).filter((c) => c && !c.del && (!S.length || S.every((w) => bor(c, w)) || (D.length > 2 && String(c.tel || '').replace(/\D/g, '').indexOf(D) >= 0)))
       .sort((a, b) => (+b.ol || +b.at || 0) - (+a.ol || +a.at || 0)).map((c) => koz(c, t));
   }
   const cuBor = (id) => { const c = (B().load().cu || {})[id]; return c ? koz(c, vaqt()) : B().CU.find((x) => x.id === id) || null; };
-  /* o: {id?, name, tel, typ, limit?}; id yoʻq — yangi mijoz. Shu telefon bilan mijoz bor boʻlsa, oʻsha qaytadi (bor: 1) */
+  /* o: {id?, name, tel, typ, limit?, nd?, chg?}; id yoʻq — yangi mijoz. Shu telefon bilan mijoz bor boʻlsa, oʻsha qaytadi (bor: 1).
+     chg — mijozning shaxsiy chegirma foizi (qoʻlda yoziladi: «7», «2,5»; boʻsh yoki 0 — yoʻq) */
   function mijoz(X, o) {
     const db = B().load(), R = mumkin(X, 'mijoz', ''), nom = String(o.name || '').trim().slice(0, 80), tel = telF(o.tel), c0 = o.id ? (db.cu || {})[o.id] : null;
     if (!R.ok) return R;
@@ -4009,6 +4053,13 @@ const { QX } = __qoU("6b10cf038b"); const { QDB } = __qoU("e479b8d4d4"); /*qo-am
     if (o.limit !== undefined && (Math.round(+o.limit) || 0) !== ((c0 && +c0.limit) || 0)) { const L = mumkin(X, 'limit', ''); if (!L.ok) return L; F.limit = Math.max(0, Math.round(+o.limit) || 0); }
     // mijoz turi narxni oʻzgartiradi: huquqsiz odamda eskisi qoladi, qolgani saqlanadi
     if (o.nd !== undefined) { const nd = QN().turi(db, '', o.nd || ''); if (nd !== ((c0 && c0.nd) || '') && (mumkin(X, 'narx', '').ok || mumkin(X, 'limit', '').ok)) F.nd = nd; }
+    // shaxsiy chegirma ham narxni oʻzgartiradi: tur bilan bir xil huquq
+    if (o.chg !== undefined && (mumkin(X, 'narx', '').ok || mumkin(X, 'limit', '').ok)) {
+      const n = raqamT(o.chg);
+      if (!(n >= 0 && n <= 99)) return rad('Chegirma 0 dan 99 foizgacha boʻladi', { maydon: 'chg' });
+      const v = Math.round(n * 100) / 100;
+      if (v !== (c0 ? QN().shaxsiy({ cu: { x: c0 } }, 'x') : 0)) F.chg = v;
+    }
     if (c0) Object.assign(c0, F); else db.cu[id] = Object.assign({ id, at: vaqt() }, F);
     B().save(db, 'mijoz');
     royxatlar();
@@ -4175,7 +4226,7 @@ const { QX } = __qoU("6b10cf038b"); const { QDB } = __qoU("e479b8d4d4"); /*qo-am
   try { royxatlar(); } catch (x) { /* baza hali yoʻq */ }
   try { if (ulangan() && Y()) Y().xarTayyor(B().load()); } catch (x) { /* baza hali yoʻq */ }          // eski bazada tarix hodisalar qisqarmasidan oldin yigʻiladi
 
-  W.QOAmal = { v: 1, ozimniki: (id) => !!OZ[id], nasiyasi: (pay, s, nas) => (Y() ? Y().nasiyasi(pay, s, nas) : 0), qarzTosiq: (id, q) => { const c = (B().load().cu || {})[id]; return c ? qarzTosiq(c, q) : ''; }, erkin: (k, br) => { const p = B().load().p[k]; return p ? erkin(p, br) : 0; }, royxatlar, mijozlar, mijoz, mijozi: cuBor, tolov, tarix, tarixJami, telF, taminotchilar, taminotchi, buyQaytar, raqam, kochir, jonat, qabulk, kochirrad, kochirlar, joy, bor: (k, br) => { const p = B().load().p[k]; return p ? bor(p, br) : 0; }, brNom: (br) => brNom(B().load(), br), kam, sotuv, hisob, jami, narxQoida, narxMah, kassaga, kutgan, roy, chek, qaytar, bekorMi, bekor, eskiServer: () => eskiServer(), kirim, buyQator, keldi, chiqim, sanoq, buyurtma, tasdiq, mumkin, pinli, pul, son, r3 };
+  W.QOAmal = { v: 1, ozimniki: (id) => !!OZ[id], nasiyasi: (pay, s, nas) => (Y() ? Y().nasiyasi(pay, s, nas) : 0), qarzTosiq: (id, q) => { const c = (B().load().cu || {})[id]; return c ? qarzTosiq(c, q) : ''; }, erkin: (k, br) => { const p = B().load().p[k]; return p ? erkin(p, br) : 0; }, royxatlar, mijozlar, mijoz, mijozi: cuBor, HOLAT, holat, tolov, tarix, tarixJami, telF, taminotchilar, taminotchi, buyQaytar, raqam, kochir, jonat, qabulk, kochirrad, kochirlar, joy, bor: (k, br) => { const p = B().load().p[k]; return p ? bor(p, br) : 0; }, brNom: (br) => brNom(B().load(), br), kam, sotuv, hisob, jami, narxQoida, narxMah, kassaga, kutgan, roy, chek, qaytar, bekorMi, bekor, eskiServer: () => eskiServer(), kirim, buyQator, keldi, chiqim, sanoq, buyurtma, tasdiq, mumkin, pinli, pul, son, r3 };
 })(typeof window !== 'undefined' ? window : globalThis);
 /*qo-amal:end*/
 return {  };
