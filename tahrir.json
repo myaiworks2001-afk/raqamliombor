@@ -1,7 +1,7 @@
 {
   "tur": "qo-tahrir",
   "izoh": "Bu faylni saytning sozlash sahifasi (sozlash.html) tayyorlaydi. Qoʻlda oʻzgartirmang: sahifadagi «Matnni nusxalash» matnini toʻliq qoʻying.",
-  "vaqt": "",
+  "vaqt": "2026-12-30T04:50:30.121Z",
   "aloqa": {
     "telegram": "",
     "telefon": "",
@@ -12,5 +12,12 @@
     "sinovKun": 60,
     "taxminiy": true
   },
-  "almashtirish": []
+  "almashtirish": [
+    {
+      "til": "uz",
+      "sahifa": "index",
+      "eski": "Sinov yozuvi (saytda bunday matn yoʻq)",
+      "yangi": "Sinov yozuvi, ikkinchi koʻrinish"
+    }
+  ]
 }
