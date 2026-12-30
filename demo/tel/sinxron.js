@@ -1432,7 +1432,7 @@ const QSyncYasa = function (W, O) {
       const yoq = (e) => { xato1 = xato1 || e; if (!--n) rad(xato1 || new Xato('tarmoq', HUB_YOQ())); };
       lanProb(sv).then((u) => { if (u) ha('lan'); else yoq(null); });
       driveBitta(sv, 'salom', {}, { signal: ab.signal, muddatDrive: 30000 }).then((r) => { if (r.pub === sv.pub) ha('drive'); else yoq(null); },
-        (e) => yoq(e.kod === 'muddat' ? new Xato('muddat', 'Telefonni doʻkon Wi-Fi tarmogʻiga ulang yoki asosiy qurilmada yangi QR kod chiqaring.') : e));
+        (e) => yoq(e.kod === 'muddat' ? new Xato('muddat', 'Doʻkonning asosiy qurilmasi bilan bogʻlanib boʻlmadi. U yoniq va internetga ulangan boʻlsin. Doʻkonda boʻlsangiz, telefonni shu yerdagi Wi-Fi tarmogʻiga ulang. Boʻlmasa, egasidan yangi taklif soʻrang.') : e));
     });
     if (y !== 'drive') ab.abort();
     yolQoy(sv, y);
@@ -1469,7 +1469,7 @@ const QSyncYasa = function (W, O) {
   }
   // doʻkonning asosiy qurilmasi telefon yoki planshet boʻlsa, server javobida ht keladi: matnlarda «kompyuter» deyilmaydi
   const hubTel = () => !!(S.server && (S.server.ht || (!W.qoHost && uyda(S.server))));
-  const HUB_YOQ = () => (hubTel() ? 'Asosiy qurilma hozir oʻchiq yoki internetsiz. U yoniq va internetga ulangan boʻlishi kerak.' : 'Asosiy kompyuter hozir oʻchiq yoki internetsiz. U yoniq va internetga ulangan boʻlishi kerak.');
+  const HUB_YOQ = () => (hubTel() || !S.dokon ? 'Asosiy qurilma hozir oʻchiq yoki internetsiz. U yoniq va internetga ulangan boʻlishi kerak.' : 'Asosiy kompyuter hozir oʻchiq yoki internetsiz. U yoniq va internetga ulangan boʻlishi kerak.');
   async function driveBitta(sv, yol, b, o) {
     const P = pochta(sv);
     if (!P) throw new Xato('tarmoq', TARMOQ);
@@ -1715,7 +1715,7 @@ const QSyncYasa = function (W, O) {
     if ((r.bl || '') !== (S.bl || '')) { S.bl = r.bl || ''; yozS(); xabar('bulut'); }
     S.now = r.now; S.at = hozir(); S.kor = r.kor; S.ishlaydi = r.ishlaydi;
     if (r.men) { S.staff = r.men.staff; S.no = r.men.no; S.umumiy = r.men.umumiy; }
-    if (r.taklif !== undefined && r.taklif !== tak) { tak = r.taklif; tkesh.at = 0; if (tkesh.d) takliflarim(); xabar('taklif', { soni: tak }); }
+    if (r.taklif !== undefined && r.taklif !== tak) { tak = r.taklif; tkesh.at = 0; if (tkesh.d) takliflarim(); xabar('taklif', { soni: tak }); try { if (W.dispatchEvent && typeof W.CustomEvent === 'function') W.dispatchEvent(new W.CustomEvent('qo-db', { detail: { what: 'taklif' } })); } catch (e) { /* yoʻq */ } }
     qoshQoy(r.qosh);
     if (r.tozala || (!S.cur && !S.boshi && !qabulBaza)) { qabulBaza = { db: bosh(), base: new Map(), eski: db() }; orqada = { cur: 0, boshi: 0, yangi: S.yangi }; }       // boshidan toʻliq olish: chetda yigʻiladi
     if (qabulBaza) {
@@ -1975,7 +1975,7 @@ const QSyncYasa = function (W, O) {
   /* skanerlangan yoki qoʻyilgan matnni tushunish → {tur:'t'|'q'|'u', id, tok, server} yoki {tur:'eski'|'kod'|''} */
   function oqiMatn(m) {
     m = String(m || '').trim();
-    const o = /^raqamliombor:\/\/ochish\?u=(.+)$/.exec(m);
+    const o = /^raqamliombor:\/\/ochish\/?\?u=(.+)$/.exec(m);          // Telegram ichidagi brauzer manzilga ortiqcha / qoʻshib beradi
     if (o) { try { m = decodeURIComponent(o[1]); } catch (e) { return { tur: '' }; } }
     if (/^RO1:/.test(m)) return { tur: 'eski' };
     const p = /^RO3:P\|([0-9A-Za-z]{8})\|([\w-]*)$/.exec(m);          // pilot kodi: boshqaruv sahifasidagi QR (kod va Drive skriptining manzili)
@@ -1983,10 +1983,20 @@ const QSyncYasa = function (W, O) {
     if (/^\d{6}$/.test(m.replace(/\s/g, ''))) return { tur: 'kod', kod: m.replace(/\s/g, '') };
     const l = /^RO2:([tuq])\|([\w-]+)\.([\w-]+)\|([\w-]{80,100})\|([\d.:,]+)$/.exec(m);
     if (l) return { tur: l[1], id: l[2], tok: l[3], server: { urls: l[5].split(',').filter(Boolean).map((x) => 'http://' + x), pub: l[4], rejim: 'mahalliy' } };
+    // Telegram yoki SMS da kelgan havola (havolaYasa): xabar matni bilan birga qoʻyilsa ham topiladi
+    const h = /\/taklif\.html(?:\?[^\s#]*)?#t\/([\w.-]+)\/([\w.-]+)\/([\w.-]{80,100})((?:\/[\d.]+-\d+)*)/.exec(m), us = (s) => s.replace(/\./g, '_');
+    if (h) return { tur: 't', id: us(h[1]), tok: us(h[2]), server: { urls: h[4].split('/').filter(Boolean).map((x) => 'http://' + x.replace('-', ':')), pub: us(h[3]), rejim: 'mahalliy' } };
     const u = /(https?:\/\/[^\s/]+)\/([tuq])\/([\w-]+)\.([\w-]+)/.exec(m);
     if (u) return { tur: u[2], id: u[3], tok: u[4], server: { urls: [u[1]], pub: '', rejim: 'bulut' } };
     return { tur: '' };
   }
+  /* uzoqdagi xodimga yuboriladigan havola: sayt sahifasi ilovani ochadi. Sir # dan keyin turadi, brauzer uni saytga yubormaydi.
+     Faqat harf, raqam, nuqta, chiziqcha va / ishlatiladi (_ oʻrnida nuqta): xabar ilovalari __ belgisini yozuv uslubi deb tushunib, havolani buzmasin */
+  const havolaYasa = (qr) => {
+    const x = oqiMatn(qr), y = (s) => s.replace(/_/g, '.');
+    if (x.tur !== 't' || !x.server.pub) return '';
+    return (W.QO_TAKLIF || 'https://myaiworks2001-afk.github.io/raqamliombor/taklif.html') + '#t/' + [x.id, x.tok, x.server.pub].map(y).concat(x.server.urls.filter((u) => !/\/\/0\.0\.0\.0/.test(u)).map((u) => u.slice(7).replace(':', '-'))).join('/');
+  };
 
   const UYDA = /^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+)(:\d+)?$/;          // doʻkon tarmogʻidagi manzil: http, lekin hamma soʻrov server kaliti bilan shifrlanadi. Qolgani faqat https
   const kir = {
@@ -2076,9 +2086,13 @@ const QSyncYasa = function (W, O) {
   async function invite(o) {
     if (!S.dokon) throw new Xato('ulanmagan', 'Avval doʻkonni serverga ulang.');
     if (N.length && !(await hammasi())) throw new Xato('tarmoq', TARMOQ);
-    const r = await post('taklif', { dokon: S.dokon.id, tur: TT[o.kind] || 'qr', asg: o.asg, tel: o.phone || '' });
+    const mah = !!S.server && S.server.rejim === 'mahalliy';
+    const r = await post('taklif', { dokon: S.dokon.id, tur: TT[o.kind] || 'qr', asg: o.asg, tel: o.phone || '' }).catch((e) => {
+      if (mah && e.kod === 'kanal') throw new Xato('eskidastur', 'Asosiy qurilmadagi dastur eski, havola yubora olmaydi. Avval oʻsha yerda dasturni yangilang.');          // 1.3.8 va undan oldingi server
+      throw e;
+    });
     tkesh.at = 0;
-    return { id: r.id, qr: r.qr, url: r.url, code: r.code, until: r.until - (S.farq || 0), phone: r.tel };
+    return { id: r.id, qr: r.qr, url: r.url || (mah && o.kind === 'havola' ? havolaYasa(r.qr) : ''), code: r.code, until: r.until - (S.farq || 0), phone: r.tel };
   }
   // id berilsa, oʻsha taklif tugagan boʻlsa ham qaytadi (st: 'ok' — xodim ulandi, kelgan.qur — qaysi qurilma bilan)
   const takliflar = (id) => post('taklif/royxat', { dokon: S.dokon.id, id: id || undefined }).then((r) => r.takliflar);
@@ -2108,10 +2122,30 @@ const QSyncYasa = function (W, O) {
     else if (x.server && x.server.mehmon && !S.token) { S.server.mehmon = x.server.mehmon; yozS(); }
     const r = await post('taklif/ol', Object.assign({ ism, qur: qurilma() }, x.tur === 'kod' ? { kod: x.kod } : { id: x.id, tok: x.tok }));
     if (r.st === 'ok') await taklifTugadi(r);
-    return r;
+    if (r.st !== 'kutish') return r;
+    const p = { id: r.id, sir: r.sir, nom: (r.taklif || {}).dokon || '', server: Object.assign({}, S.server), exp: hozir() + 8 * 864e5 };
+    io.set(KTK, JSON.stringify(p));
+    return Object.assign(p, { st: r.st });
   }
-  async function taklifKut(r, o) { const z = await post('taklif/holat', { id: r.id, sir: r.sir, kut: 25 }, { kut: 25, signal: o && o.signal }); if (z.st === 'ok') await taklifTugadi(z); return z; }
-  async function taklifTugadi(r) { kirdi(r); await bogla(r.dokon); await dokonKir(r.dokon, r.nom, r.staff, false); }
+  /* egasi tasdiqlashini kutayotgan soʻrov qurilmada saqlanadi: xodim ilovani yopsa ham, qayta ochganida shu yerdan davom etadi (server javobni 7 kun saqlaydi).
+     Ulanib boʻlgan yoki muddati oʻtgan soʻrov unutiladi */
+  const KTK = 'qo-sync-taklif-v1';
+  const taklifUnut = () => io.del(KTK);
+  function taklifKutyapti() {
+    const p = oqi(KTK, null);
+    if (!p || !p.id || !p.sir || !p.server) return null;
+    if (hozir() > p.exp || (S.dokon && mavjud(p.server))) { taklifUnut(); return null; }
+    return p;
+  }
+  async function taklifKut(r, o) {
+    if (r.server && !mavjud(r.server)) { if (N.length) await hammasi(); serverQoy(r.server); }          // hozirgi doʻkon chetga olinadi (taklifOl dagidek)
+    let z;
+    try { z = await post('taklif/holat', { id: r.id, sir: r.sir, kut: 25 }, { kut: 25, signal: o && o.signal }); } catch (e) { if (e.kod === 'yoq') taklifUnut(); throw e; }
+    if (z.st !== 'kutish') taklifUnut();
+    if (z.st === 'ok') await taklifTugadi(z);
+    return z;
+  }
+  async function taklifTugadi(r) { taklifUnut(); kirdi(r); await bogla(r.dokon); await dokonKir(r.dokon, r.nom, r.staff, false); }
 
   // ------------------------------------------------------------ holat va ishga tushish
   function holat() {
@@ -2140,7 +2174,7 @@ const QSyncYasa = function (W, O) {
 
   return {
     v: 1, holat, on, saqlash, rasm, vaqt, soat, id, no: () => (S.dokon ? S.no || 0 : 0), ulangan: () => !!S.dokon, uy: () => uyda(S.server), sess,
-    drive, ozSaqla, lavozimlar: () => QH.LAVOZIM, hammasi, uygot, oqiMatn, shuServer: (sv) => { if (!mavjud(sv)) return false; serverQoy(sv); yozS(); return true; }, kir, dokonOch, dokonKir, qaytar, chiq, invite, takliflar, takliflarim, approve, bekor, taklifKor, taklifOl, taklifKut, post, sora,
+    drive, ozSaqla, lavozimlar: () => QH.LAVOZIM, hammasi, uygot, oqiMatn, shuServer: (sv) => { if (!mavjud(sv)) return false; serverQoy(sv); yozS(); return true; }, kir, dokonOch, dokonKir, qaytar, chiq, invite, takliflar, takliflarim, approve, bekor, taklifKor, taklifOl, taklifKut, taklifKutyapti, taklifUnut, havolaYasa, post, sora,
     qurilma, qurilmalar: () => post('dokon/qurilmalar', { dokon: S.dokon.id }).then((r) => r.qurilmalar), qurilmaSoz: (sid, o) => post('dokon/qurilma', Object.assign({ dokon: S.dokon.id, id: sid }, o)),
     dokonNomi: (nom) => post('dokon/nom', { dokon: S.dokon.id, nom }).then((r) => { S.dokon.nom = r.nom; yozS(); xabar('holat'); }),
     radTozala: () => { S.rad = []; yozS(); xabar('holat'); }, boshla, toxtat: () => { toxta = true; if (yolAb) yolAb.abort(); kutishToxta(); if (rejaT) taymerOl(rejaT); }, Xato,
@@ -2150,7 +2184,7 @@ const QSyncYasa = function (W, O) {
 };
 /*qo-sync:end*/
 
-window.QSync = QSyncYasa(window, { ver: "1.3.8", nom: function () { try { return window.QOSinx && window.QOSinx.nom ? String(window.QOSinx.nom() || '') : ''; } catch (e) { return ''; } } });
+window.QSync = QSyncYasa(window, { ver: "1.3.9", nom: function () { try { return window.QOSinx && window.QOSinx.nom ? String(window.QOSinx.nom() || '') : ''; } catch (e) { return ''; } } });
 /*qo-db:begin v2 — umumiy maʼlumot: mahsulotlar, filiallar, rasmlar, hodisalar. Kanvasda localStorage, kompyuter ilovasida diskda.*/
 const QDB = (function () {
   const W = typeof window !== 'undefined' ? window : {};
@@ -2935,6 +2969,9 @@ const QDB = (function () {
     if (R.length && bor('sotuv')) add({ id: 'roy', title: R.length + ' ta roʻyxat kassada kutmoqda', sub: kop(R.sort((a, b) => a.at - b.at).map((r) => (r.nom || (((db.cu || {})[r.cust] || {}).name) || 'Xaridor') + ', ' + (r.lines || []).length + ' ta tovar')), prio: 'y', c: 'p', icon: 'cart', page: 'Sotuv', btn: 'Kassani ochish', roles: ['dir', 'bosh', 'sot'] });
     const Y = Object.keys(db.buy || {}).map((k) => db.buy[k]).filter((b) => b.st === 'kut' && ichida(b.br));
     if (Y.length && bor('buyurtmaok')) add({ id: 'tas', title: Y.length + ' ta buyurtma tasdiq kutmoqda', sub: kop(Y.map((b) => nomi(b.br) + ', ' + (b.lines || []).length + ' ta tovar')), prio: 'y', c: 'v', icon: 'clipboard', page: 'Xarid', btn: 'Koʻrib chiqish', roles: ['dir', 'bosh'] });
+    // xodim taklif havolasini ochgan va tasdiq kutyapti (soni serverdan keladi): qisqa xabar oʻtib ketsa ham shu yerda turadi
+    const ul = W.QSync && W.QSync.holat ? +W.QSync.holat().taklif || 0 : 0;
+    if (ul && bor('xodim')) add({ id: 'ulan', oyna: 'taklif', title: ul > 1 ? ul + ' ta xodim ulanishni kutyapti' : 'Yangi xodim ulanishni kutyapti', sub: 'Kimligini koʻrib, «Tasdiqlash» ni bosing', prio: 'y', c: 'b', icon: 'clipboard', page: 'Xodimlar', btn: 'Koʻrish', roles: ['dir', 'bosh'] });
     const kom = W.QOKommunal && W.QOKommunal.vazifa(X); if (kom) add(kom);          // kommunal toʻlovlar: faqat egasiga (qo-kommunal.js)
     const S = Object.keys(db.kochir || {}).map((k) => db.kochir[k]), sj = S.filter((x) => x.st === 'kut' && ichida(x.dan)), yl = S.filter((x) => x.st === 'yolda' && ichida(x.br));
     if (sj.length && bor('berish')) add({ id: 'jon', title: sj.length + ' ta koʻchirish soʻrovi joʻnatilmagan', sub: kop(sj.map((x) => qisqa(x.dan) + 'dan ' + qisqa(x.br) + 'ga, ' + x.lines.length + ' ta tovar')), prio: 'o', c: 'b', icon: 'swap', oyna: 'kochir', page: 'Ombor', btn: 'Joʻnatish', roles: ['dir', 'bosh', 'omb'] });
@@ -3209,7 +3246,7 @@ const QJ = (function () {
     function olish() {
       const j = [], g = [], Q = []; let hajm = 0;
       for (const [s, e] of J) { if (e.band) continue; const h = (e.r.b || '').length; if (j.length && hajm + h > 4e6) break; hajm += h; e.band = 1; j.push(e.r); Q.push([J, s, e]); }
-      for (const [k, e] of G) { if (e.band) continue; e.band = 1; g.push({ g: k, t: e.oxir ? Math.max(1, Math.ceil((e.oxir - soat()) / 1000)) : 0 }); Q.push([G, k, e]); }
+      for (const [k, e] of G) { if (e.band) continue; if (g.length >= 20) break; e.band = 1; g.push({ g: k, t: e.oxir ? Math.max(1, Math.ceil((e.oxir - soat()) / 1000)) : 0 }); Q.push([G, k, e]); }
       return { j, g, Q };
     }
     const kutyapti = () => [...J.values(), ...G.values()].some((e) => !e.band);
@@ -4397,7 +4434,7 @@ const QOBulutYasa = function (W, O) {
 };
 /*qo-bulut:end*/
 
-window.QOBulut = QOBulutYasa(window, { ver: "1.3.8" });
+window.QOBulut = QOBulutYasa(window, { ver: "1.3.9" });
 })();
 if (!window.QOScan) {
 /* Ichida jsQR 1.4.0 — https://github.com/cozmo/jsQR, Apache License 2.0 (Copyright Cosmo Wolfe) */
@@ -4566,7 +4603,7 @@ if (!window.QOScan) {
     + 'button,label.b{min-height:48px;padding:0 18px;border:0;border-radius:14px;background:rgba(255,255,255,.16);color:rgb(255,255,255);font-size:15px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer}'
     + 'button:focus-visible,label.b:focus-within,input:focus-visible{outline:3px solid rgb(122,149,255);outline-offset:2px}button.x{width:48px;padding:0;flex:none}button.w{background:rgb(255,255,255);color:rgb(20,26,46)}'
     + '.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}label.b input{position:absolute;width:1px;height:1px;opacity:0}'
-    + '.kod{display:flex;gap:8px;width:100%;max-width:380px}.kod input{flex:1;min-width:0;height:50px;border:0;border-radius:14px;padding:0 16px;font-size:18px;font-weight:700;letter-spacing:1px;background:rgb(255,255,255);color:rgb(20,26,46)}'
+    + '.kod{display:flex;gap:8px;width:100%;max-width:380px}.kod input{flex:1;min-width:0;height:50px;border:0;border-radius:14px;padding:0 16px;font-size:18px;font-weight:700;letter-spacing:1px;background:rgb(255,255,255);color:rgb(20,26,46)}.kod input::placeholder{font-size:15px;font-weight:500;letter-spacing:0;color:rgb(94,103,120)}@media(min-width:700px){.kod{max-width:560px}}'
     + '.f.s{width:min(84vw,440px);aspect-ratio:auto;height:min(30vh,190px)}.f.s::after{content:"";position:absolute;left:14px;right:14px;top:50%;height:2px;background:rgba(255,92,92,.85)}'
     + '.nat{width:100%;max-width:440px;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:18px;background:rgb(255,255,255);color:rgb(20,26,46)}.nat.no{background:rgb(255,236,214)}.nat div{flex:1;min-width:0}.nat b{display:block;font-size:16px;line-height:21px;font-weight:800;overflow-wrap:anywhere}.nat strong{display:block;font-size:24px;line-height:30px;font-weight:800}.nat small{display:block;font-size:13px;line-height:18px;color:rgb(74,84,99)}'
     + '.nat button{background:rgb(235,242,253);color:rgb(28,68,137);padding:0 14px;min-height:52px;flex:none;max-width:42%}.nat button:focus-visible{outline-color:rgb(42,93,191)}button.tay{width:100%;max-width:440px;min-height:54px;font-size:16px;background:rgb(52,211,153);color:rgb(8,38,28)}'
@@ -6162,7 +6199,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   let TQ = null;          // toʻsiq: (nom, x) → true boʻlsa oyna ochilmaydi, sababini toʻsiqning oʻzi aytadi (qo-bulut-oyna.js: roʻyxatdan oʻtmagan doʻkon)
   function och(nom, x, o) { if (TQ && TQ(nom, x) === true) return; mount(); if (!V) { clearTimeout(tT); el('z').innerHTML = ''; } if (!V) { prevF = D.activeElement; prevB = W.qoBack; W.qoBack = orqa; D.addEventListener('keydown', tugma, true); } if (V && !(o && o.almash)) tarix.push(V); if (nom === 'tayyor') tarix = []; V = { n: nom, x: x || {}, u: !!(W.QOScan && W.QOScan.ochiq && W.QOScan.ochiq()) }; xato = ''; band = ''; toxtat(); chiz(true); if (EF[nom]) EF[nom](V.x); }
   function toxtat() { if (ab) { ab.abort(); ab = null; } clearInterval(sanaT); }
-  function yop() { if (!V) return; const n0 = V.n, x0 = V.x; toxtat(); V = null; tarix = []; el('o').innerHTML = ''; D.removeEventListener('keydown', tugma, true); if (W.qoBack === orqa) W.qoBack = prevB; try { if (prevF && prevF.focus) prevF.focus(); } catch (x) { /* yoʻq */ } chip(); if (UZ[n0]) UZ[n0](x0); if (Q.qaytar && Q.qaytar()) toast('Ulanish oxiriga yetmadi, oldingi doʻkoningiz joyida'); try { W.dispatchEvent(new W.CustomEvent('qo-sinx', { detail: { t: 'yopildi', oyna: n0 } })); } catch (x) { /* yoʻq */ } }
+  function yop() { if (!V) return; const n0 = V.n, x0 = V.x; toxtat(); V = null; tarix = []; el('o').innerHTML = ''; D.removeEventListener('keydown', tugma, true); if (W.qoBack === orqa) W.qoBack = prevB; try { if (prevF && prevF.focus) prevF.focus(); } catch (x) { /* yoʻq */ } chip(); if (UZ[n0]) UZ[n0](x0); if (Q.qaytar && Q.qaytar()) toast(n0 === 'kutish' && Q.taklifKutyapti() ? 'Soʻrovingiz saqlandi. Egasi tasdiqlagach, ilova ochilganda ulanasiz' : 'Ulanish oxiriga yetmadi, oldingi doʻkoningiz joyida'); try { W.dispatchEvent(new W.CustomEvent('qo-sinx', { detail: { t: 'yopildi', oyna: n0 } })); } catch (x) { /* yoʻq */ } }
   function orqa() { if (!V) return false; if (V.n === 'chiqdi') { yop(); return true; } if (V.q && !tarix.length) return false; const t = tarix.pop(); if (!t) { yop(); return true; } toxtat(); V = t; xato = ''; band = ''; chiz(true); if (EF[V.n]) EF[V.n](V.x); return true; }
   function tugma(x) { if (x.key === 'Escape') { x.preventDefault(); x.stopPropagation(); if (!OR[V.n] || OR[V.n](V.x) !== true) orqa(); return; } if (x.key === 'Tab' && root.querySelector('.s')) { const L = [...root.querySelectorAll('.s button:not(:disabled),.s input:not([type=file]),.s select,.s textarea')], a = root.activeElement; if (!L.length) return; if (x.shiftKey && (a === L[0] || !a)) { x.preventDefault(); L[L.length - 1].focus(); } else if (!x.shiftKey && a === L[L.length - 1]) { x.preventDefault(); L[0].focus(); } } }
   function chiz(yangi) {
@@ -6310,11 +6347,16 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
       return { t: 'Taklif kodi', h: '<form class="m" style="padding:0"><p>Egasi aytgan 6 ta raqamni yozing. Keyin u sizni tasdiqlaydi.</p><input class="kod" type="text" name="kod" aria-label="6 xonali kod" inputmode="numeric" maxlength="7" value="' + e(x.kod || '') + '">' + btn('kodkor', 'Davom etish', { ok: 1 }) + '</form>' };
     },
     taklif(x) {
-      if (!x.k) return { t: 'Taklif', h: xato ? '' : kutH('Taklif ochilmoqda') };
+      if (!x.k) return { t: 'Taklif', h: xato ? (x.qayta ? btn('taklifyana', 'Qayta urinish') : '') : kutH('Taklif ochilmoqda') };
       const k = x.k;
       return { t: k.dokon, h: '<p>' + e((k.kim || 'Egasi') + ' sizni ishga chaqirmoqda:') + '</p><div class="c">' + k.lavozim.map((l) => '<div class="d">' + ic('uy', 26) + '<div><b>' + e(l.nom) + '</b><small>' + e(l.joy + ', ' + l.muddat) + '</small></div></div>').join('') + '</div><form class="m" style="padding:0">' + (k.ism ? '' : '<label class="f">Ismingiz<input type="text" name="ism" value="' + e(x.ism || '') + '" maxlength="60" autocomplete="name"></label>') + (k.tel ? '<p>Havola faqat ' + e(k.tel) + ' raqami uchun.</p>' : '') + (Q.ulangan() ? '<p>Bu qurilma hozir «' + e(Q.holat().dokon.nom) + '» doʻkoniga ulangan. Uning maʼlumoti saqlab qoʻyiladi, istalgan payt qaytasiz.</p>' : '<p class="x">' + (W.QO_HAQ ? '' : 'Ilovadagi namuna maʼlumot oʻrniga doʻkon maʼlumoti keladi. ') + 'Ekran sizning lavozimingizga moslashadi.</p>') + btn('taklifol', k.tasdiq ? 'Soʻrov yuborish' : 'Ulanish', { ok: 1 }) + '</form>' };
     },
-    kutish(x) { return { t: x.t || 'Ruxsat kutilmoqda', h: kutH(x.m || 'Egasi tasdiqlashini kutyapmiz') + '<p style="text-align:center">' + e(x.s || 'Egasining ekranida soʻrov chiqdi. Bu oynani yopmang.') + '</p>' }; },
+    // x.tk — xodimning tasdiq kutayotgan soʻrovi: qurilmada saqlangan, ilova yopilsa ham yoʻqolmaydi. Doʻkoni yoʻq qurilmada oyna qulflangan, boshqa yoʻl «Kutishni toʻxtatish» dan keyin ochiladi
+    kutish(x) {
+      if (!x.tk) return { t: x.t || 'Ruxsat kutilmoqda', h: kutH(x.m || 'Egasi tasdiqlashini kutyapmiz') + '<p style="text-align:center">' + e(x.s || 'Egasining ekranida soʻrov chiqdi. Bu oynani yopmang.') + '</p>' };
+      const q = yangiQur();
+      return { t: 'Soʻrov yuborildi', qulf: q, toliq: q, h: kutH('Egasi tasdiqlashini kutyapmiz') + '<div class="st in">' + ic('uy', 26) + '<div><b>' + e(x.tk.nom || 'Doʻkon') + '</b><span>Egasining ekranida soʻrovingiz chiqdi. U «Tasdiqlash» ni bosishi bilan ilova oʻzi ochiladi.</span></div></div>' + (x.uz ? '<div class="st wr" role="status">' + ic('uz', 26) + '<div><b>Hozir aloqa yoʻq</b><span>' + e(x.uz) + ' Oʻzi qayta urinib turadi.</span></div></div>' : '') + '<p class="x">Ilovani yopsangiz ham boʻladi: soʻrov saqlanadi, qayta ochganingizda shu yerdan davom etadi.</p>' + btn('takliftoxta', 'Kutishni toʻxtatish', { c: 'q' }) };
+    },
     tayyor(x) { const h = Q.holat(), d = W.qoDB && !h.olinmoqda ? W.qoDB.load() : null; if (h.olinmoqda || (h.dokon && !h.at)) return { t: h.dokon ? h.dokon.nom || 'Doʻkon' : 'Doʻkon', h: kutH('Doʻkon maʼlumoti olinmoqda') }; return { t: 'Ulandi', h: '<div class="st ok">' + ic('ok', 28) + '<div><b>' + e(x.t || 'Hammasi tayyor') + '</b><span>' + e(d ? d.ids.length + ' ta mahsulot, ' + d.br.length + ' ta filial.' : '') + (h.navbat ? ' ' + h.navbat + ' ta boʻlak yuborilmoqda.' : '') + '</span></div></div><p>' + e(x.m || 'Endi bir qurilmada yozilgan sotuv va kirim boshqasida bir necha soniyada koʻrinadi.') + '</p>' + (x.ulash ? btn('ulash', 'Telefonni ulash', { i: 'qr' }) + (driveOn() ? '<p class="x">Telefon QR kodni skanerlaydi yoki pilot kodi bilan qoʻshiladi: dasturni bergan odamdan «Yana bir qurilma uchun kod» soʻrab, telefonda «Pilot kodim bor» ni bosing.</p>' : '') : '') + btn('yop', 'Yopish', { c: x.ulash ? 'q' : '' }) }; },
     radlar() { const L = Q.holat().rad.slice().reverse(); return { t: 'Qabul qilinmagan ishlar', h: '<p>Server bu ishlarni qabul qilmadi, shuning uchun ular bekor boʻldi va qurilmadagi maʼlumot asl holiga qaytdi.</p><div class="c">' + L.map((r) => '<div class="d">' + ic('ogoh', 24) + '<div><b>' + e(({ sale: 'Sotuv', kirim: 'Kirim', transfer: 'Koʻchirish', sanoq: 'Sanoq', prod: 'Kartochka', add: 'Yangi mahsulot', xodim: 'Xodim', smena: 'Smena' })[r.w] || 'Oʻzgarish') + ', ' + e(vaqt(r.at)) + '</b><small>' + e(r.sabab) + '</small></div></div>').join('') + '</div>' + btn('radtoza', 'Tushunarli') }; },
     uzish() {
@@ -6352,7 +6394,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     },
     async qr(x) { const men = V, a = ab = new AbortController(); try { while (V === men) { x.q = await Q.kir.qr(); if (V !== men) return; chiz(true); for (;;) { const r = await Q.kir.qrKut(x.q, { signal: a.signal }); if (V !== men) return; if (r.st === 'ok') { och('dokonlar', {}, { almash: 1 }); return; } if (r.st === 'rad') throw new Q.Xato('rad', 'Telefonda ruxsat berilmadi.'); if (r.st !== 'ochiq') break; } } } catch (z) { if (V === men && !a.signal.aborted) { xato = matnX(z); chiz(); } } },
     async qrok(x) { const men = V; try { x.kor = await Q.kir.qrKor(x.m); if (V === men) chiz(true); } catch (z) { if (V === men) { xato = matnX(z); chiz(); } } },
-    async taklif(x) { const men = V; try { x.k = await Q.taklifKor(x.m); if (V === men) chiz(true); } catch (z) { if (V === men) { xato = matnX(z); chiz(); } } },
+    async taklif(x) { const men = V; try { x.k = await Q.taklifKor(x.m); if (V === men) chiz(true); } catch (z) { if (V === men) { x.qayta = !TUGAGAN.has(z.kod); xato = matnX(z); chiz(); } } },
     async dokonlar(x) { const men = V; try { const r = await Q.kir.men(); if (V !== men) return; if (!r.hisob.ism) { och('ism', { key: 'dokonlar' }, { almash: 1 }); return; } if (r.dokonlar.length === 1 && x.avto && !Q.holat().tiklandi) { await ochDokon(r.dokonlar[0]); return; } x.L = r.dokonlar; x.nom = x.nom || (r.dokonlar.length ? '' : ((W.qoDB && W.qoDB.load().dk) || {}).nom || r.hisob.ism + ' doʻkoni');
       // doʻkon nomi birinchi ochilishda yozilgan: yana soʻralmaydi
       if (x.mah && W.QO_HAQ && !x.L.length && !Q.holat().tiklandi && ((W.qoDB && W.qoDB.load().dk) || {}).nom) { await AM.dokonoch('', x); return; }
@@ -6367,6 +6409,39 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     och('qr', { mah: 1, nom: k.uy[0] || '' }, { almash: 1 });
   }
   async function ochDokon(k) { await Q.dokonKir(k.id, k.nom, k.staff, k.egasi); och('tayyor', {}, { almash: 1 }); }
+
+  // ------------------------------------------------------------ egasi tasdiqlashini kutayotgan xodim
+  const TUGAGAN = new Set(['yoq', 'bekor', 'ishlatilgan', 'kod', 'ozi', 'server', 'eski', 'boshqa', 'xotira']);          // bu javoblardan keyin qayta urinishning foydasi yoʻq
+  const yangiQur = () => !!(W.QOBoshla && W.QOBoshla.kerak && W.QOBoshla.kerak());
+  const kutX = (r) => ({ tk: r, f: async (signal, ochiq) => {
+    const x = V.x; let n = 0;
+    for (;;) {
+      let z;
+      try { z = await Q.taklifKut(r, { signal }); } catch (y) {
+        if (!ochiq()) return;
+        if (!y || !y.kod) throw y;
+        if (TUGAGAN.has(y.kod)) throw y;
+        // aloqa uzildi, asosiy qurilma oʻchiq yoki Drive band: soʻrov joyida, oʻzi qayta urinadi (3 soniyadan 30 soniyagacha)
+        x.uz = y.kod === 'muddat' ? 'Doʻkonning asosiy qurilmasi javob bermayapti yoki soʻrov muddati tugagan. Egasiga qoʻngʻiroq qiling.' : matnX(y); chiz(); await new Promise((ha) => { const t = setTimeout(ha, Math.min(30, 3 * ++n) * 1000); signal.addEventListener('abort', () => { clearTimeout(t); ha(); }, { once: true }); });
+        if (!ochiq()) return;
+        continue;
+      }
+      if (!ochiq()) return;
+      n = 0; if (x.uz) { x.uz = ''; if (z.st === 'kutish') chiz(); }
+      if (z.st === 'ok') { tarix = []; och('tayyor', { t: '«' + z.nom + '» ga ulandingiz', m: 'Ekran sizning lavozimingizga moslashdi.' }, { almash: 1 }); return; }
+      if (z.st === 'rad') throw new Q.Xato('rad', 'Egasi soʻrovni rad etdi.');
+      if (z.st === 'bekor') throw new Q.Xato('bekor', 'Bu taklif bekor qilingan. Egasidan yangisini soʻrang.');
+      if (z.st !== 'kutish') throw new Q.Xato('muddat', 'Vaqt tugadi. Egasidan yangi taklif soʻrang.');
+    }
+  } });
+  // ilova qayta ochildi: doʻkoni yoʻq qurilmada kutish oynasi, oʻz doʻkoni bor qurilmada qisqa xabar (bosilsa oyna)
+  function taklifDavom() {
+    const p = Q.taklifKutyapti && Q.taklifKutyapti();
+    if (!p || V) return false;
+    if (yangiQur()) { och('kutish', kutX(p)); return true; }
+    toast('«' + (p.nom || 'Doʻkon') + '» ga soʻrovingiz kutilmoqda', 'Koʻrish', () => { const q = Q.taklifKutyapti(); if (q && !V) och('kutish', kutX(q)); }, 15000);
+    return true;
+  }
 
   // skanerlangan yoki qoʻyilgan matn
   async function matnni(m, tashqi) {
@@ -6432,8 +6507,9 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
       let r;
       try { r = await Q.taklifOl(x.m, x.ism || ''); } catch (z) { if (z.kod === 'tel') { och('kirish', { tur: 'tel' }); xato = z.message; return; } throw z; }
       if (r.st === 'ok') { tarix = []; och('tayyor', { t: '«' + r.nom + '» ga ulandingiz', m: 'Ekran sizning lavozimingizga moslashdi.' }, { almash: 1 }); return; }
-      och('kutish', { f: async (signal, ochiq) => { for (;;) { const z = await Q.taklifKut(r, { signal }); if (!ochiq()) return; if (z.st === 'ok') { tarix = []; och('tayyor', { t: '«' + z.nom + '» ga ulandingiz', m: 'Ekran sizning lavozimingizga moslashdi.' }, { almash: 1 }); return; } if (z.st === 'rad' || z.st === 'bekor') throw new Q.Xato('rad', 'Egasi soʻrovni rad etdi.'); if (z.st === 'muddat') throw new Q.Xato('muddat', 'Vaqt tugadi. Egasidan yangi taklif soʻrang.'); } } }, { almash: 1 });
+      tarix = []; och('kutish', kutX(r), { almash: 1 });
     },
+    taklifyana: (v, x) => { och('taklif', { m: x.m }, { almash: 1 }); }, takliftoxta: () => { Q.taklifUnut(); yop(); },
     radlar: () => och('radlar'), radtoza: () => { Q.radTozala(); orqa(); }, uzish: () => och('uzish'), uzishha: async () => { const uyda = HT && Q.holat().uy; await Q.chiq({ majbur: true }); if (uyda) await HT.toxtat(); tarix = []; och('bosh', {}, { almash: 1 }); }
   };
 
@@ -6509,14 +6585,22 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   Q.toast = toast;
   // boshqa modullar (qo-mobil.js) shu oynada oʻz koʻrinishini chizadi: KOR[nom](x) → {t, h}, AM[tugma](v, x), KI[nom](x) — yozilganda, UZ[nom]() — yopilganda, OR[nom](x) → true — «orqaga» ni oʻzi bajardi
   // koʻrinish {t, h, qulf, keng, toliq, ust, past, keyin(el)}: qulf — yopilmaydi, keng — katta oyna, ust va past — suriladigan qismning ustida va ostida turadi. yigin() — ochiq turgan oynalar [nom, x], pastdagisi birinchi
-  Q.oyna = { KOR, AM, KI, UZ, OR, FK, EF, I, ic, e, btn, kart, och, yop, orqa, chiz, toast, tosiq: (f) => { TQ = f; }, css: (t) => { mount(); const s = D.createElement('style'); s.textContent = t; root.appendChild(s); }, holat: () => V, yigin: () => (V ? tarix.concat([V]) : []).map((v) => [v.n, v.x]), ildiz: () => { mount(); return root; }, vaqt, telK, matnX, xatoKor: (t) => { xato = t; chiz(); }, xato: (kod, t) => { throw new Q.Xato(kod, t); } };
-  let chizT = 0;
+  Q.oyna = { taklifDavom, KOR, AM, KI, UZ, OR, FK, EF, I, ic, e, btn, kart, och, yop, orqa, chiz, toast, tosiq: (f) => { TQ = f; }, css: (t) => { mount(); const s = D.createElement('style'); s.textContent = t; root.appendChild(s); }, holat: () => V, yigin: () => (V ? tarix.concat([V]) : []).map((v) => [v.n, v.x]), ildiz: () => { mount(); return root; }, vaqt, telK, matnX, xatoKor: (t) => { xato = t; chiz(); }, xato: (kod, t) => { throw new Q.Xato(kod, t); } };
+  let chizT = 0, takT = 0;
+  // xodim tasdiq kutyapti. Taklif oynasi ochiq boʻlsa, soʻrov oʻsha yerda koʻrinadi (__qoTaklif); oyna qaror qilinmay yopilsa, xabar baribir chiqadi
+  function takXabar() {
+    clearTimeout(takT);
+    if (!(Q.holat().taklif > 0)) return;
+    if (V && V.n === 'bosh') { EF.bosh(V.x); return; }
+    if (Date.now() - (W.__qoTaklif || 0) < 5000) { takT = setTimeout(takXabar, 5500); return; }
+    toast('Yangi xodim ulanmoqchi', 'Koʻrish', () => { if (V) yop(); och('bosh'); }, 15000);
+  }
   Q.on((x) => {
     if (x.t === 'chiqdi') { tarix = []; if (V) yop(); och('chiqdi', x); tarix = []; return; }
     if (x.t === 'rad') toast('Qabul qilinmadi: ' + x.rad[0].sabab, 'Batafsil', () => { if (V) yop(); och('radlar'); }, 9000);
     if (x.t === 'qosh') qoshOzgardi();
     if (x.t === 'xotira') toast('Qurilma xotirasi toʻldi, oxirgi oʻzgarish yozilmadi. Joy boʻshating.', '', null, 12000);
-    if (x.t === 'taklif' && x.soni > 0) { if (V && V.n === 'bosh') EF.bosh(V.x); else if (!(Date.now() - (W.__qoTaklif || 0) < 5000)) toast('Yangi xodim ulanmoqchi', 'Koʻrish', () => { if (V) yop(); och('bosh'); }, 15000); }
+    if (x.t === 'taklif') takXabar();
     if (x.t === 'holat' || x.t === 'navbat' || x.t === 'olindi' || x.t === 'qayta') { chip(); if (V && (V.n === 'bosh' || V.n === 'tayyor') && !band) { clearTimeout(chizT); chizT = setTimeout(() => { if (V && !band && !(root.activeElement && root.activeElement.tagName === 'INPUT')) chiz(); }, 120); } }
   });
   if (D.body) mount(); else D.addEventListener('DOMContentLoaded', mount);
@@ -8084,7 +8168,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
       const o = R[J[l.id]], L = l.items.filter((x) => x.pid).map((x) => {
         const yangi = ch.some((c) => c.n === x.n && c.op === 'add'), z = (o && o.L.find((y) => y.k === x.pid)) || (x.asl && x.asl.k === x.pid ? x.asl : null), q = Object.assign({}, z || {}, { k: x.pid, q: x.qty });
         if (yangi || !z) { delete q.nq; delete q.gk; if (x.conf === 'amb' && x.alts.length) { q.nq = x.alts.slice(0, 4); q.gk = x.key; } }
-        if (!ovoz && narx[x.pid] && ch.some((c) => c.n === x.n)) q.pr = narx[x.pid];
+        // yozilgan yangi narxga oldingi narx uchun olingan ruxsat (PIN) oʻtmaydi: chegaradan past boʻlsa, sotuvda qayta soʻraladi
+        if (!ovoz && narx[x.pid] && ch.some((c) => c.n === x.n)) { if (q.pr !== narx[x.pid]) { delete q.why; delete q.okD; delete q.okBy; } q.pr = narx[x.pid]; }
         return q;
       });
       // nomsiz roʻyxat: sahifadagi nomi qoladi. Gap davomi bilan qayta oʻqilib, oldin qoʻyilgan ism bekor boʻlgan boʻlsa, undan oldingi nomi qaytadi
@@ -8610,9 +8695,10 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     chel: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z', pul: 'M11.8 10.9c-2.27-.59-3-1.2-3-2.15 0-1.09 1.01-1.85 2.7-1.85 1.78 0 2.44.85 2.5 2.1h2.21c-.07-1.72-1.12-3.3-3.21-3.81V3h-3v2.16c-1.94.42-3.5 1.68-3.5 3.61 0 2.31 1.91 3.46 4.7 4.13 2.5.6 3 1.48 3 2.41 0 .69-.49 1.79-2.7 1.79-2.06 0-2.87-.92-2.98-2.1h-2.2c.12 2.19 1.76 3.42 3.68 3.83V21h3v-2.15c1.95-.37 3.5-1.5 3.5-3.55 0-2.84-2.43-3.81-4.7-4.4z'
   });
   O.css(`.mk-oy{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}.mk-oy h3{margin:0}.mk-oy small{font-size:13px;color:var(--mut)}.mk-q>div:first-child{width:100%}.mk-t{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.mk-t b+b{white-space:nowrap;flex:none}.tv small.mk-m{color:var(--soft)}.mk-t b.mk-x{text-decoration:line-through;color:var(--mut)}.mk-t b.mk-ok{color:var(--ok)}.tv small.mk-bek{color:var(--bad);font-weight:700}.mk-top{padding:12px 14px;gap:6px}.mk-top h3{margin:0}.mk-top div{display:flex;justify-content:space-between;gap:10px;font-size:14px}.mk-top span{min-width:0;overflow-wrap:anywhere}.mk-top b{white-space:nowrap}
-.rt{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;margin:0 -2px;scrollbar-width:thin}.rt button{flex:none;min-height:48px;max-width:210px;padding:0 14px;border-radius:14px;background:var(--card);border:1.5px solid var(--line);font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px}.rt button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rt button i{font-style:normal;font-size:13px;min-width:24px;padding:2px 7px;border-radius:9px;background:var(--bg);text-align:center}.rt button[aria-selected=true]{border-color:var(--pri);background:var(--pri);color:var(--priF)}.rt button[aria-selected=true] i{background:rgba(255,255,255,.22)}.rt button.yn{color:var(--priI);border-style:dashed}
+.rt{display:flex;flex:none;gap:8px;overflow-x:auto;padding:2px 2px 6px;margin:0 -2px;scrollbar-width:thin}.rt button{flex:none;min-height:48px;max-width:210px;padding:0 14px;border-radius:14px;background:var(--card);border:1.5px solid var(--line);font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px}.rt button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rt button i{font-style:normal;font-size:13px;min-width:24px;padding:2px 7px;border-radius:9px;background:var(--bg);text-align:center}.rt button[aria-selected=true]{border-color:var(--pri);background:var(--pri);color:var(--priF)}.rt button[aria-selected=true] i{background:rgba(255,255,255,.22)}.rt button.yn{color:var(--priI);border-style:dashed}
 .tv .sm{text-align:right;flex:none}.tv .sm b{font-size:15px;white-space:nowrap}.sq{display:flex;gap:8px;flex-wrap:wrap}.sq .p{flex:1 1 118px}.sq .p.kt{flex:2 1 214px}.xk{width:44px;height:44px;flex:none;border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--mut)}
 .bdg{display:inline-block;padding:3px 9px;border-radius:9px;font-size:12.5px;line-height:17px;font-weight:700;background:var(--priT);color:var(--priI)}.bdg.ok{background:var(--okT);color:var(--ok)}.bdg.wr{background:var(--wrT);color:var(--wr)}.bdg.bad{background:var(--badT);color:var(--bad)}
+.nr{display:flex;align-items:center;flex-wrap:wrap;gap:4px 9px;margin-top:5px}.tv .nr small{margin:0}.nrb{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 10px;border-radius:11px;border:1.5px solid var(--line);background:var(--card);color:var(--priI);font-weight:700;font-size:14px;line-height:18px;white-space:nowrap}.nrb svg{flex:none}.nrb.on{border-color:transparent;background:var(--okT);color:var(--ok)}.nrb.yoq{border-color:transparent;background:var(--wrT);color:var(--wr)}.tv small.nri{display:flex;flex-wrap:wrap;gap:0 7px;margin-top:4px}.nri span{font-weight:600;color:var(--soft)}@media (any-pointer:coarse){.nrb{min-height:44px;padding:0 13px}}
 .nq{padding:0 0 12px}.nb{display:flex;align-items:center;gap:8px}.nb span{flex:1;font-size:13px;color:var(--wr);font-weight:700}.hv{font-weight:700;font-size:13.5px;color:var(--priI);text-decoration:underline;text-underline-offset:3px;min-height:40px;padding:0 6px}.nq .chs button{flex:0 1 auto;font-size:14px;min-height:40px;padding:4px 12px}.ks{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.ks div{padding:12px 14px;border-radius:15px;background:var(--card);border:1px solid var(--line)}.ks small{display:block;font-size:13px;line-height:18px;color:var(--mut)}.ks b{display:block;margin-top:2px;font-size:18px;line-height:24px;font-weight:800;overflow-wrap:anywhere}`);
 
   // ---------------------------------------------------------------- yuborish, nusxa, fayl
@@ -8854,7 +8940,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   const boshR = (L) => { let n = 1; while (L.some((r) => r.nom === 'Xaridor ' + n)) n++; return { id: Q.id('t'), nom: 'Xaridor ' + n, cu: '', L: [] }; };
   function royOqi() { let v = null; try { v = JSON.parse(W.localStorage.getItem(RK()) || 'null'); } catch (x) { v = null; } const p = B().load().p; const L = v && Array.isArray(v.L) && v.at > Date.now() - 2 * 864e5 ? v.L.map((r) => Object.assign({}, r, { L: (r.L || []).filter((l) => p[l.k]) })) : []; return L.length ? { L, i: Math.min(v.i || 0, L.length - 1) } : { L: [boshR([])], i: 0 }; }
   function royYoz(R) { try { if (R.L.some((r) => r.L.length || r.cu || !/^Xaridor \d+$/.test(r.nom))) W.localStorage.setItem(RK(), JSON.stringify({ at: Date.now(), L: R.L, i: R.i })); else W.localStorage.removeItem(RK()); } catch (x) { /* joy yoʻq */ } }
-  function royxat(o) { const db = B().load(); O.och('iroy', { X: o.X, br: o.br || A.joy(o.X, db), kim: o.kim, sotish: o.sotish, R: royOqi(), rq: '', rnom: null }); if (o.k) royQosh(qara(), o.k, o.q || 1); }
+  function royxat(o) { const db = B().load(); O.och('iroy', { X: o.X, br: o.br || A.joy(o.X, db), kim: o.kim, sotish: o.sotish, R: royOqi(), rq: '', rnom: null }); if (o.k) { royQosh(qara(), o.k, o.q || 1); O.chiz(); } }
   const jor = (x) => x.R.L[x.R.i];
   function royQosh(x, k, q) { const r = jor(x), l = r.L.find((z) => z.k === k); if (l) l.q = Math.max(0, A.r3(l.q + q)); else r.L.unshift({ k, q }); royYoz(x.R); }
   // gap bilan yozilgan: «Bekzodga 10 lampa, 3 qop sement» — bir nechta tovar yoki xaridor ismi bor (qo-gap.js)
@@ -8870,14 +8956,24 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     x.R.L.forEach((y) => { if (!y.nom) { const m = y.cu ? A.mijozi(y.cu) : null; y.nom = m ? m.name : boshR(x.R.L).nom; } });
     x.R.i = r.i; royYoz(x.R); return true;
   }
-  // «10 led lampa» yoki «led lampa 10»: son — miqdor (faqat son bilan birga hech narsa topilmasa)
+  /* «10 led lampa» yoki «led lampa 10»: son — miqdor. Mahsulot nomida shu sondan boshlanadigan soʻz boʻlsa («30 gips» → «Gips Knauf 30 kg»), u nomning qismi, telefondagi qidiruvda ham shunday.
+     Faqat artikul, shtrix-kod yoki soʻz ichidan topilgani hisob emas: 1.3.8 gacha «2 gips» QR-0002 artikuli, «7 lampa» E27 tufayli 1 dona boʻlib qoʻshilar edi */
   function izla(q) {
-    const L = S.qidir(q, 7); if (L.length) return { L, q: 1 };
-    const a = /^\s*(\d+(?:[.,]\d+)?)\s*(?:ta|dona|kg|m|metr|litr|x|×)?\s+(\S.*)$/i.exec(q) || (() => { const z = /^(.*\S)\s+(\d+(?:[.,]\d+)?)\s*(?:ta|dona|kg|m|metr|litr)?\s*$/i.exec(q); return z ? [z[0], z[2], z[1]] : null; })();
-    return a ? { L: S.qidir(a[2], 7), q: parseFloat(a[1].replace(',', '.')) || 1 } : { L: [], q: 1 };
+    const L = S.qidir(q, 7), a = /^\s*(\d+(?:[.,]\d+)?)\s*(?:ta|dona|kg|m|metr|litr|x|×)?\s+(\S.*)$/i.exec(q) || (() => { const z = /^(.*\S)\s+(\d+(?:[.,]\d+)?)\s*(?:ta|dona|kg|m|metr|litr)?\s*$/i.exec(q); return z ? [z[0], z[2], z[1]] : null; })();
+    if (L.length && (!a || !/[a-zа-яёўқғҳ]/i.test(a[2]) || L.some((p) => B().norm(p.name).split(' ').some((w) => w.indexOf(a[1]) === 0)))) return { L, q: 1 };
+    const M = a ? S.qidir(a[2], 7) : [];
+    return M.length ? { L: M, q: parseFloat(a[1].replace(',', '.')) || 1 } : { L, q: 1 };
   }
   // shu roʻyxat mijozi naqdga bir dona uchun toʻlaydigan narx
   const birNarx = (p, cust) => W.QONarx.ol(B().load(), p, { q: 1, cust, pay: 'naqd' }).pr;
+  /* qatordagi narx tugmasi (1.3.9): shu chekning oʻzi uchun kelishilgan narx, kassadagi «× narx» tugmasi bilan bir xil ish. Qatorda {pr, why, okD, okBy}, kartochkadagi narxga tegmaydi.
+     h — QOAmal.hisob qatori; kelishilgan narx yashil turadi, yonida kartochkadagi narx ustidan chizilgan */
+  const narxi = (l, p, h) => {
+    const z = h || { pr: 0, c0: 0, asl: 0, sum: 0, izoh: '' }, kel = !!z.qol && z.pr !== z.c0, iz = kel ? 'Kelishilgan narx' : z.izoh;
+    return '<div class="nr"><button type="button" class="nrb' + (!z.pr ? ' yoq' : kel ? ' on' : '') + '" data-a="iynarx" data-v="' + e(l.k) + '" aria-label="' + e('Narxni oʻzgartirish: ' + p.name) + '"><span>' + (z.pr ? '× ' + e(pul(z.pr)) : 'Narxini yozish') + '</span>' + ic('qalam', 16) + '</button>' + (z.pr ? '<small>' + e(pul(z.sum) + ' soʻm') + '</small>' : '') + '</div>'
+      + (z.pr && (iz || z.asl > z.pr) ? '<small class="nri">' + (iz ? '<span>' + e(iz) + '</span>' : '') + (z.asl > z.pr ? '<s>' + e(pul(z.asl)) + '</s>' : '') + '</small>' : '');
+  };
+  const narxsiz = (l) => { delete l.pr; delete l.why; delete l.okD; delete l.okBy; };
   KOR.iroy = (x) => {
     const db = B().load(), r = jor(x), gap = x.rq.trim() ? gapmi(x.rq) : null, Z = x.rq.trim() && !gap ? izla(x.rq) : { L: [], q: 1 }, H1 = A.hisob(r.L, { cust: r.cu, pay: 'naqd' }), jami = H1.sum, cu = r.cu ? A.mijozi(r.cu) : null;
     let h = '<div class="rt" role="tablist" aria-label="Xaridorlar">' + x.R.L.map((y, i) => '<button type="button" role="tab" data-a="iyt" data-v="' + i + '" aria-selected="' + (i === x.R.i) + '"><span>' + e(y.nom || 'Xaridor') + '</span><i>' + y.L.length + '</i></button>').join('') + '<button type="button" class="yn" data-a="iyy" aria-label="Yangi xaridor">' + ic('plus', 20) + 'Yangi</button></div>';
@@ -8887,7 +8983,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     else if (gap) h += '<div class="c" style="padding:12px 14px;gap:8px">' + gap.map((g, i) => (g.xar && (!i || gap[i - 1].xar !== g.xar) ? '<h3 style="margin:0">' + e(g.xar) + '</h3>' : '') + '<div style="display:flex;gap:10px"><b style="flex:1;min-width:0">' + e(g.nom) + '</b><span style="white-space:nowrap">' + e(son_(g.q) + ' ' + g.u) + '</span></div>').join('') + btn('iygap', gap.length > 1 ? 'Hammasini qoʻshish' : 'Qoʻshish', { c: 'k', i: 'plus' }) + '</div>';
     else if (x.rq.trim()) h += '<div class="bosh">«' + e(x.rq) + '» topilmadi. Nomining bir qismini yozib koʻring.</div>';
     else if (x.xab) h += '<p class="x" role="status">' + e(x.xab) + (x.bek ? ' <button type="button" class="hv" data-a="iybek">Bekor qilish</button>' : '') + '</p>';
-    if (r.L.length) h += '<div class="c" style="padding:4px 14px;gap:0">' + r.L.map((l, i) => { const p = db.p[l.k] || {}, bor = A.bor(l.k, x.br); return '<div class="tv"><div><b>' + e(p.name) + '</b><small' + (l.q > bor ? ' class="w"' : '') + '>' + e(l.q > bor ? 'Bu yerda faqat ' + son_(bor) + ' ' + p.unit + ' bor' : pul((H1.L[i] || {}).sum || 0) + ' soʻm') + '</small></div><div class="mq"><button type="button" data-a="iykam" data-v="' + e(l.k) + '" aria-label="Kamaytirish">' + ic('minus', 18) + '</button><button type="button" class="n" data-a="iyson" data-v="' + e(l.k) + '" aria-label="Sonini yozish: ' + e(p.name) + '">' + e(son_(l.q)) + '</button><button type="button" data-a="iykop" data-v="' + e(l.k) + '" aria-label="Koʻpaytirish">' + ic('plus', 18) + '</button></div></div>' + (l.nq ? '<div class="nq"><div class="nb"><span>Boshqasi kerakmidi?</span><button type="button" class="hv" data-a="iyalt" data-v="' + e(l.k + '|') + '">Yoʻq, shu toʻgʻri</button></div><div class="chs">' + l.nq.filter((k) => db.p[k]).slice(0, 3).map((k) => '<button type="button" data-a="iyalt" data-v="' + e(l.k + '|' + k) + '">' + e(db.p[k].name) + '</button>').join('') + '</div></div>' : ''); }).join('') + '</div>';
+    if (r.L.length) h += '<div class="c" style="padding:4px 14px;gap:0">' + r.L.map((l, i) => { const p = db.p[l.k] || {}, bor = A.bor(l.k, x.br); return '<div class="tv"><div><b>' + e(p.name) + '</b>' + narxi(l, p, H1.L[i]) + (l.q > bor ? '<small class="w">' + e('Bu yerda faqat ' + son_(bor) + ' ' + p.unit + ' bor') + '</small>' : '') + '</div><div class="mq"><button type="button" data-a="iykam" data-v="' + e(l.k) + '" aria-label="Kamaytirish">' + ic('minus', 18) + '</button><button type="button" class="n" data-a="iyson" data-v="' + e(l.k) + '" aria-label="Sonini yozish: ' + e(p.name) + '">' + e(son_(l.q)) + '</button><button type="button" data-a="iykop" data-v="' + e(l.k) + '" aria-label="Koʻpaytirish">' + ic('plus', 18) + '</button></div></div>' + (l.nq ? '<div class="nq"><div class="nb"><span>Boshqasi kerakmidi?</span><button type="button" class="hv" data-a="iyalt" data-v="' + e(l.k + '|') + '">Yoʻq, shu toʻgʻri</button></div><div class="chs">' + l.nq.filter((k) => db.p[k]).slice(0, 3).map((k) => '<button type="button" data-a="iyalt" data-v="' + e(l.k + '|' + k) + '">' + e(db.p[k].name) + '</button>').join('') + '</div></div>' : ''); }).join('') + '</div>';
     else if (!x.rq.trim()) {
       const T = H() && H().on() ? H().top('oy', x.br, 6).L : [];
       h += T.length ? '<h3>Koʻp sotiladiganlari</h3><div class="chs">' + T.map((t) => '<button type="button" data-a="iyq" data-v="' + e(t.k + '|1') + '" style="flex:1 1 150px">' + e(t.nom) + '</button>').join('') + '</div>' : '<div class="bosh">Tovar nomini yozing yoki skanerlang. Navbatda bir necha xaridor boʻlsa, «Yangi» ni bosing: har birining roʻyxati alohida turadi.</div>';
@@ -8912,15 +9008,24 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   AM.iybek = (v, x) => { if (!x.bek) return; x.R = JSON.parse(x.bek); x.bek = null; x.xab = 'Oxirgi yozilgani bekor qilindi'; royYoz(x.R); setTimeout(qidirgaQayt, 0); };
   AM.iygap = (v, x) => { if (gapYoz(x, x.rq)) x.rq = ''; setTimeout(qidirgaQayt, 0); };
   // aniq boʻlmagan tovar: oʻxshashiga almashtirish yoki «toʻgʻri» deyish, keyingi safar shu eslab qolinadi
-  AM.iyalt = (v, x) => { const [k, y] = v.split('|'), r = jor(x), l = r.L.find((z) => z.k === k); if (!l) return; if (G()) G().togri(l.gk, y || k); delete l.nq; delete l.gk; if (y) { const b = r.L.find((z) => z.k === y); if (b) { b.q = A.r3(b.q + l.q); r.L = r.L.filter((z) => z !== l); } else l.k = y; } royYoz(x.R); };
+  AM.iyalt = (v, x) => { const [k, y] = v.split('|'), r = jor(x), l = r.L.find((z) => z.k === k); if (!l) return; if (G()) G().togri(l.gk, y || k); delete l.nq; delete l.gk; if (y) { const b = r.L.find((z) => z.k === y); if (b) { b.q = A.r3(b.q + l.q); r.L = r.L.filter((z) => z !== l); } else { l.k = y; narxsiz(l); } } royYoz(x.R); };
   AM.iykop = (k, x) => royQosh(x, k, 1);
   AM.iykam = (k, x) => { const r = jor(x), l = r.L.find((z) => z.k === k); if (!l) return; if (l.q <= 1) r.L = r.L.filter((z) => z !== l); else l.q = A.r3(l.q - 1); royYoz(x.R); };
   AM.iyson = (k, x) => { const r = jor(x), l = r.L.find((z) => z.k === k), p = B().load().p[k]; S.son({ t: p.name, s: 'Nechta kerak', v: l.q, u: p.unit, ok: (n) => { if (n) l.q = n; else r.L = r.L.filter((z) => z !== l); royYoz(x.R); if (qara() === x) O.chiz(); } }); };
+  AM.iynarx = (k, x) => {
+    const r = jor(x), l = r.L.find((z) => z.k === k), N = W.QONarx; if (!l || !N || !N.oyna) return 'joyida';
+    N.oyna.kelish({ X: x.X, br: x.br, k, q: l.q, cust: r.cu || '', pay: 'naqd', pr: l.pr || 0, why: l.why }).then((z) => {
+      const y = x.R.L.find((q) => q.id === r.id), o = z && y && y.L.find((q) => q.k === k);          // oyna ochiq turganda ovoz bilan roʻyxat yangilangan boʻlishi mumkin
+      if (o) { narxsiz(o); if (z.pr) Object.assign(o, { pr: z.pr, why: z.why, okD: z.okD, okBy: z.okBy }); royYoz(x.R); }
+      if (qara() === x) O.chiz();
+    });
+    return 'joyida';
+  };
   AM.iymij = (v, x) => mijozlar({ X: x.X, br: x.br, kim: x.kim, tanla: (c) => { const r = jor(x); r.cu = c ? c.id : ''; if (c) r.nom = c.name; royYoz(x.R); if (qara() === x) O.chiz(); } });
   AM.iyoch = (v, x) => { const r = jor(x), i = x.R.i; x.R.L.splice(i, 1); if (!x.R.L.length) x.R.L.push(boshR([])); x.R.i = Math.min(i, x.R.L.length - 1); royYoz(x.R); if (r.L.length) O.toast((r.nom || 'Roʻyxat') + ' oʻchirildi', 'Qaytarish', () => { if (qara() !== x) return; x.R.L.splice(Math.min(i, x.R.L.length), 0, r); x.R.i = x.R.L.indexOf(r); royYoz(x.R); O.chiz(); }); };
-  AM.iyskan = (v, x) => { let oxir = ''; const nat = (l) => { const p = B().load().p[l.k]; return { ok: true, t: p.name, k: son_(l.q) + ' ' + p.unit, s: pul(birNarx(p, jor(x).cu)) + ' soʻm, qoldiq ' + son_(A.bor(l.k, x.br)) + ' ' + p.unit }; }, top = (k) => jor(x).L.find((l) => l.k === k); S.skan({ t: jor(x).nom || 'Tez roʻyxat', davom: (p) => { oxir = p.id; royQosh(x, p.id, 1); return nat(top(p.id)); }, amal: { t: 'Sonini yozish', f: (y) => { const l = oxir && top(oxir); if (!l) return; const p = B().load().p[oxir]; S.son({ t: p.name, s: 'Nechta kerak', v: l.q, u: p.unit, ok: (n) => { if (n) l.q = n; royYoz(x.R); if (qara() === x) O.chiz(); y(nat(l)); } }); } } }).then(() => { if (qara() === x) O.chiz(); }); };
+  AM.iyskan = (v, x) => { let oxir = ''; const nat = (l) => { const p = B().load().p[l.k]; return { ok: true, t: p.name, k: son_(l.q) + ' ' + p.unit, s: pul(l.pr || birNarx(p, jor(x).cu)) + ' soʻm, qoldiq ' + son_(A.bor(l.k, x.br)) + ' ' + p.unit }; }, top = (k) => jor(x).L.find((l) => l.k === k); S.skan({ t: jor(x).nom || 'Tez roʻyxat', davom: (p) => { oxir = p.id; royQosh(x, p.id, 1); return nat(top(p.id)); }, amal: { t: 'Sonini yozish', f: (y) => { const l = oxir && top(oxir); if (!l) return; const p = B().load().p[oxir]; S.son({ t: p.name, s: 'Nechta kerak', v: l.q, u: p.unit, ok: (n) => { if (n) l.q = n; royYoz(x.R); if (qara() === x) O.chiz(); y(nat(l)); } }); } } }).then(() => { if (qara() === x) O.chiz(); }); };
   function berish(x) {
-    const r = jor(x), z = A.kassaga(x.X, { br: x.br, cust: r.cu, nom: r.nom, kim: x.kim, lines: r.L.slice().reverse().map((l) => [l.k, l.q]) });
+    const r = jor(x), z = A.kassaga(x.X, { br: x.br, cust: r.cu, nom: r.nom, kim: x.kim, lines: r.L.slice().reverse().map((l) => (l.pr ? [l.k, l.q, l.pr, { why: l.why || '', okD: l.okD || 0, okBy: l.okBy || '' }] : [l.k, l.q])) });
     if (!z.ok) O.xato('amal', z.txt);
     x.R.L.splice(x.R.i, 1); const qoldi = x.R.L.some((y) => y.L.length); if (!x.R.L.length) x.R.L.push(boshR([])); x.R.i = Math.min(x.R.i, x.R.L.length - 1); royYoz(x.R);
     return { z, r, qoldi };
@@ -9231,7 +9336,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   }
   KOR.nxk = (x) => {
     const h = holatM(x), lim = x.lim >= 100 ? '' : x.lim ? 'Oʻzingiz ' + son_(x.lim) + '% gacha tushira olasiz.' : 'Chegirma berish huquqingiz yoʻq.';
-    return { t: 'Narxni oʻzgartirish', h: '<form class="m" style="padding:0"><p><b>' + e(x.nom) + '</b><br><span class="nx-h">' + e(son_(x.q) + ' ' + x.u + '. Qoida boʻyicha: ' + som(x.c0) + (x.izoh ? ' (' + x.izoh.charAt(0).toLowerCase() + x.izoh.slice(1) + ')' : '')) + '</span></p>'
+    return { t: 'Narxni oʻzgartirish', h: '<form class="m" style="padding:0"><p><b>' + e(x.nom) + '</b><br><span class="nx-h">' + e(son_(x.q) + ' ' + x.u + '. Qoida boʻyicha: ' + som(x.c0) + (x.izoh ? ' (' + x.izoh.charAt(0).toLowerCase() + x.izoh.slice(1) + ')' : '')) + '</span><br><span class="nx-h">Yangi narx faqat shu chek uchun.</span></p>'
       + '<div class="sn keng"><input type="text" name="narx" inputmode="numeric" autocomplete="off" aria-label="Yangi narx" value="' + e(x.narx) + '"><span>soʻm</span></div>'
       + chips('Tez chegirma', [1, 3, 5].map((n) => chip('nxkf', n, '−' + n + '%', false)).join('') + chip('nxky', '', 'Yaxlitlash', false))
       + (x.c0 > 0 ? maydon(x, 'foiz', 'Chegirma, %', { kasr: 1, ph: '0', max: 5 }) : '')
@@ -11662,7 +11767,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   function ishlar(X, tun) {
     return H().vazifa(X).map((v) => Object.assign({}, v, {
       href: sahifa(v.mahsulot ? 'Mahsulot' : v.page, tun),
-      och: v.oyna === 'qosh' ? (e) => { if (e && e.preventDefault) e.preventDefault(); W.QOQosh.och('katalog'); } : v.oyna === 'qoldiq' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().qoldiq({ X, br: v.br, K: v.K }); } : v.oyna === 'narx' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().narx({ X, K: v.K }); } : v.oyna === 'kochir' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().kochir({ X }); } : v.oyna === 'mijozlar' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().mijozlar({ X, f: 'kech' }); } : v.oyna === 'kommunal' ? (e) => { if (e && e.preventDefault) e.preventDefault(); W.QOKommunal.oyna.och({ X, id: v.kom }); } : v.mahsulot ? () => { B().pick(v.mahsulot, 'QO-Bosh'); } : undefined
+      och: v.oyna === 'qosh' ? (e) => { if (e && e.preventDefault) e.preventDefault(); W.QOQosh.och('katalog'); } : v.oyna === 'qoldiq' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().qoldiq({ X, br: v.br, K: v.K }); } : v.oyna === 'narx' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().narx({ X, K: v.K }); } : v.oyna === 'kochir' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().kochir({ X }); } : v.oyna === 'mijozlar' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().mijozlar({ X, f: 'kech' }); } : v.oyna === 'taklif' ? (e) => { if (e && e.preventDefault) e.preventDefault(); W.QSync.open('qurilmalar'); } : v.oyna === 'kommunal' ? (e) => { if (e && e.preventDefault) e.preventDefault(); W.QOKommunal.oyna.och({ X, id: v.kom }); } : v.mahsulot ? () => { B().pick(v.mahsulot, 'QO-Bosh'); } : undefined
     }));
   }
 
@@ -11716,7 +11821,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     const V = ishlar(X, tun);
     qoy('vazifa', { title: 'Bugungi ishlar', kicker: h.sana(), value: V.length ? V.length + ' ta ish' : 'Hammasi joyida', sub: V.length ? V[0].title : 'Hozir kutayotgan ish yoʻq', v: V.some((x) => x.prio === 'y') ? 'warn' : 'good', why: V.length ? V[0].sub || V[0].title : 'Roʻyxat, buyurtma va qoldiqda eʼtibor talab qiladigan narsa yoʻq.',
       what: 'Dastur roʻyxatni doʻkondagi haqiqiy holatdan oʻzi tuzadi: kassada kutayotgan roʻyxatlar, tasdiq kutayotgan buyurtmalar, yoʻldagi yuk, kam qolgan tovar. Ish bajarilsa, qator oʻzi yoʻqoladi.',
-      tips: V.slice(0, 3).map((x) => m1(x.title + (x.sub ? '. ' + x.sub : ''), x.btn, (e) => { if (x.och) x.och(e); if (!/^(kochir|qosh|qoldiq|kommunal)$/.test(x.oyna || '')) och(x.mahsulot ? 'Mahsulot' : x.page, tun); })) });
+      tips: V.slice(0, 3).map((x) => m1(x.title + (x.sub ? '. ' + x.sub : ''), x.btn, (e) => { if (x.och) x.och(e); if (!/^(kochir|qosh|qoldiq|kommunal|taklif)$/.test(x.oyna || '')) och(x.mahsulot ? 'Mahsulot' : x.page, tun); })) });
 
     // filiallar
     const J = h.joylar('kun'), jamiS = J.reduce((s, x) => s + Math.max(0, x.raw), 0);
@@ -12515,6 +12620,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     if (v.oyna === 'qosh') { W.QOQosh.och('katalog'); return; }
     if (v.oyna === 'qoldiq') { I().qoldiq({ X: Y, br: v.br, K: v.K }); return; }
     if (v.oyna === 'narx') { I().narx({ X: Y, K: v.K }); return; }
+    if (v.oyna === 'taklif') { W.QSync.open('qurilmalar'); return; }
     if (v.oyna === 'kommunal') { W.QOKommunal.oyna.och({ X: Y, id: v.kom }); return; }
     if (v.oyna === 'kochir') { const jon = v.id === 'jon', r = top('kochir', (z) => z.st === (jon ? 'kut' : 'yolda') && J.indexOf(jon ? z.dan : z.br) >= 0); I().kochir({ X: Y, br: r ? (jon ? r.dan : r.br) : undefined }); return; }
     if (v.id === 'roy') { if (!och('Royxat', { f: 'navbat' })) roy((s) => s.panel()); return; }
@@ -13027,7 +13133,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   /* bitta qator: olinadigan narx, ustidan chizilgan asl narx va nega boshqachaligi */
   function satr(l, x, pay, tol) {
     const h = his(l, pay, tol).L[l.lines.indexOf(x)];
-    return h && { pr: h.pr, sum: h.sum, eski: h.asl > h.pr ? h.asl : 0, izoh: h.qol ? (h.pr !== h.c0 ? 'Kelishilgan narx' : '') : h.izoh };
+    return h && { pr: h.pr, sum: h.sum, kel: !!h.qol && h.pr !== h.c0, eski: h.asl > h.pr ? h.asl : 0, izoh: h.qol ? (h.pr !== h.c0 ? 'Kelishilgan narx' : '') : h.izoh };
   }
 
   /* toʻlov bosqichi: {kam: [yetmagan qatorlar], ruxsat: bu toʻlovni oʻzi ola oladimi, txt} */
@@ -13544,7 +13650,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   Object.assign(O.I, { nusxa: 'M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z' });
 
   KOR.boshla = () => ({ t: 'Xush kelibsiz', qulf: 1, toliq: 1, tepa: logo() + (O.tillar ? O.tillar() : ''), h: (W.QOHisoblar && W.QOHisoblar.kartalar ? W.QOHisoblar.kartalar() : '') + kart('bsyangi', 'uy', 'Yangi doʻkon ochish', 'Nomini yozasiz va mahsulotlaringizni qoʻshasiz. Bir-ikki daqiqa ketadi.', { c: 'a' })
-    + (PC ? kart('bsulan', 'qr', 'Mavjud doʻkonga ulanish', 'Doʻkon boshqa kompyuter yoki telefonda ochilgan boʻlsa. Ikkalasi bitta tarmoqda turadi.') : kart('bsulan', 'qr', 'Doʻkonga ulanish', 'Asosiy qurilmadagi QR kodni yoki egasi bergan taklifni skanerlaysiz.'))
+    + (PC ? kart('bsulan', 'qr', 'Mavjud doʻkonga ulanish', 'Doʻkon boshqa kompyuter yoki telefonda ochilgan boʻlsa. Ikkalasi bitta tarmoqda turadi.') : kart('bsulan', 'qr', 'Doʻkonga ulanish', 'Asosiy qurilmadagi QR kodni skanerlaysiz yoki egasi yuborgan havolani qoʻyasiz.'))
     + kart('bstikla', 'nusxa', 'Nusxadan tiklash', 'Oldingi ' + QUR() + 'dan saqlangan zaxira nusxa boʻlsa.') });
   AM.bsyangi = () => O.och('bdokon', {});
   AM.bsulan = () => (PC ? AM.bosh1() : AM.skaner()); AM.bosh1 = () => O.och('bosh', {}); AM.bstikla = () => O.och('btikla', {});
@@ -13739,7 +13845,7 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
 
   // ------------------------------------------------------------ birinchi ochilish
   KOR.dxush = () => ({ t: 'Xush kelibsiz', qulf: 1, toliq: 1, tepa: logo() + (O.tillar ? O.tillar() : ''), h: (W.QOHisoblar && W.QOHisoblar.kartalar ? W.QOHisoblar.kartalar() : '') + kart('dxkod', 'kalit', 'Pilot kodim bor', 'Yangi doʻkon ochasiz yoki bor doʻkoningizga shu qurilmani qoʻshasiz.', { c: 'a' })
-    + kart('dxulan', 'qr', PC ? 'Mavjud doʻkonga ulanish' : 'Doʻkonga ulanish', PC ? 'Doʻkon boshqa kompyuter yoki telefonda ochilgan boʻlsa. ' + (W.QO_DRIVE ? 'Bitta tarmoqda u oʻzi topiladi, boshqa joydan havola bilan ulanasiz.' : 'Ikkalasi bitta tarmoqda turadi.') : 'Xodim boʻlsangiz yoki doʻkon boshqa qurilmada ochilgan boʻlsa: QR kodni skanerlaysiz.')
+    + kart('dxulan', 'qr', PC ? 'Mavjud doʻkonga ulanish' : 'Doʻkonga ulanish', PC ? 'Doʻkon boshqa kompyuter yoki telefonda ochilgan boʻlsa. ' + (W.QO_DRIVE ? 'Bitta tarmoqda u oʻzi topiladi, boshqa joydan havola bilan ulanasiz.' : 'Ikkalasi bitta tarmoqda turadi.') : 'Xodim boʻlsangiz yoki doʻkon boshqa qurilmada ochilgan boʻlsa: QR kodni skanerlaysiz yoki havolani qoʻyasiz.')
     + kart('dxtik', 'nusxa', 'Nusxadan tiklash', 'Oldingi kompyuter yoki telefondagi doʻkoningizni qaytarasiz.')
     + btn('dxsiz', 'Kodsiz boshlash', { c: 'q' }) });
   AM.dxkod = () => O.och('dkod', {}); AM.dxtik = () => O.och('dtik', {}); AM.dxulan = () => (AM.bsulan ? AM.bsulan() : PC ? O.och('bosh', {}) : AM.skaner());
@@ -14295,12 +14401,14 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
   // ------------------------------------------------------------ oʻzi chiqadigan oynalar va eslatmalar
   let ochildi = 0;
   const uyda = () => W.__qoPage === '' || /^QO-(M-)?Bosh(Tun)?$/.test(W.__qoPage || '');          // '' — telefonning boshlangʻich ekrani
-  let kutKordi = false;
+  let kutKordi = false, taklifKordi = false;
   function qara() {
     if (band()) return;
     // tugallanmagan qoʻshilish soʻrovi: dastur qayta ochilganda kutish oynasi qaytadi, ruxsat kelsa doʻkon ochiladi
     const q = B.qoshilHolat();
     if (q) { if (qoshNatija()) return; if (!kutKordi) { kutKordi = true; O.och('dkut', {}); return; } }
+    // xodimning egasi tasdigʻini kutayotgan soʻrovi (Telegram havolasi): ilova qayta ochilganda shu yerdan davom etadi
+    if (O.taklifDavom && (bir() || !taklifKordi)) { taklifKordi = true; if (O.taklifDavom()) return; }
     if (bir()) { O.och('dxush', {}); return; }
     if (!egaman()) { if (B.holat().yangi.st === 'tayyor') yangiXabar(); return; }
     const h = B.holat();

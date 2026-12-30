@@ -10,7 +10,7 @@
 
 - Boshqa yozilishi / Also written: Рақамли омбор, Raqamli Ombor
 - Holat / Status: pilot, birinchi 20 doʻkon Qarshi va Toshkentda yigʻilmoqda; haqiqiy doʻkonda hali sinalmagan / pilot stage, recruiting the first 20 shops in Qarshi and Tashkent; not yet proven in a real shop
-- Versiya / Version: 1.3.8 (2026-12-28)
+- Versiya / Version: 1.3.9 (2026-12-29)
 - Narx / Price: pilotda bepul; keyin taxminan oyiga 99 000 soʻm bitta doʻkonga, avval 60 kun bepul / free during the pilot; later about 99 000 UZS per month per shop (indicative) after 60 free days
 - Tizim / Platforms: Windows 10/11 64-bit, Android 7+; iPhone hali yoʻq / no iPhone app yet
 - Interfeys tili / Interface language: oʻzbekcha (lotin), ruscha, inglizcha / Uzbek (Latin), Russian, English
@@ -28,7 +28,7 @@
 - Narx: Pilotda bepul, keyin oyiga ~99 000 soʻm
 - Holat: Pilot: birinchi 20 doʻkon yigʻilmoqda
 - Shaharlar: Qarshi va Toshkent
-- Versiya: 1.3.8, 28.12.2026
+- Versiya: 1.3.9, 29.12.2026
 
 ### Dastur haqida
 
@@ -98,6 +98,9 @@ Ha. Telefoningiz mobil internet orqali doʻkon kompyuteri bilan bogʻlanadi: sav
 **Kompyutersiz, faqat telefon bilan ishlasa boʻladimi?**
 Ha. Dastur Android telefonning oʻzida toʻliq ishlaydi: kompyuterdagi ishlarning hammasi telefonda ham bor. Yana telefon ulash uchun birinchisini asosiy qilasiz: Sozlamalar › «Qurilmalar va sinxron» › «Shu telefon asosiy boʻlsin». Bu yoʻl emulyatorda sinalgan, haqiqiy telefonda hali sinalmagan.
 
+**Uzoqdagi xodimni qanday qoʻshaman?**
+Unga Telegramda havola yuborasiz: «Xodimlar» da xodimni oching, «Taklif yuborish», keyin «Havola» ni bosing. U havolani ochib soʻrov yuboradi, siz «Tasdiqlash» ni bosasiz. Bitta Wi-Fi da boʻlish shart emas, lekin doʻkonda internetdagi zaxira nusxa yoqilgan, asosiy qurilma esa yoniq va internetda boʻlishi kerak. Havola bir sutka ishlaydi va bitta odam uchun. Xodim yoningizda boʻlsa, QR kod tezroq. Bu yoʻl haqiqiy telefonda hali sinalmagan.
+
 **iPhone uchun ilova bormi?**
 Hali yoʻq. Rejada bor, sanasi belgilanmagan. Telefon ilovasi hozir Android 7 va undan yangisida ishlaydi.
 
@@ -155,7 +158,7 @@ Investorlar sahifasidan: bozor, nima tayyor, nima hali isbotlanmagan va daromad 
 7. Kelgan tovarni kirim qiling. «Yana» ichidagi «Kirim» ni bosing, tovarni tanlab, nechta kelganini yozing. U bor qoldiqqa qoʻshiladi. Buyurtma qilingan yuk kelganda «Ombor» dagi «Qabul qilish» da sanab olasiz.
 8. Yetishmaganini buyurtma qiling. Bu oyna tugayotgan tovarlarni oʻzi yigʻadi: kuniga qancha ketishi va taʼminotchi necha kunda olib kelishini hisobga olib, sonini taklif qiladi. Siz tuzatasiz, tasdiqlaysiz va Telegramda yuborasiz.
 9. Adashsangiz, chekni bekor qiling. Chek oʻchib ketmaydi: kim, qachon va nima sababdan bekor qilgani yozilib qoladi. Smena yopilgach, chekni bekor qilib boʻlmaydi, faqat tovarni qaytarib olinadi. Bu huquq egasida va filial boshqaruvchisida bor.
-10. Xodimni qoʻshing. Lavozimini tanlaysiz: sotuvchi, kassir, omborchi, taʼminotchi, hisobchi yoki boshqasi. Har biriga tayyor huquqlar bor, keraklisini yoqib-oʻchirasiz. Xodim QR kodni skanerlaydi va faqat oʻz ishiga kerakli oynalarni koʻradi.
+10. Xodimni qoʻshing. Lavozimini tanlaysiz: sotuvchi, kassir, omborchi, taʼminotchi, hisobchi yoki boshqasi. Har biriga tayyor huquqlar bor, keraklisini yoqib-oʻchirasiz. Xodim yoningizda boʻlsa QR kodni skanerlaydi, uzoqda boʻlsa Telegramda havola yuborasiz. U faqat oʻz ishiga kerakli oynalarni koʻradi.
 11. Kunni yakunlang. Hisobotda savdo, cheklar soni, foyda, qaysi tovar koʻp ketgani va kim qancha sotgani bor. Foyda chiqishi uchun mahsulot kartochkasida tannarx yozilgan boʻlsin.
 12. Maʼlumotni asrang. Dastur kompyuterda har soatda oʻzi nusxa oladi. Drive ulansa, har kuni shifrlangan nusxa internetga ham ketadi, uni tiklash kodi ochadi. Shu kodni qogʻozga yozib, doʻkondan tashqarida saqlang.
 
@@ -180,7 +183,7 @@ Investorlar sahifasidan: bozor, nima tayyor, nima hali isbotlanmagan va daromad 
 - Цена: В пилоте бесплатно, потом ~99 000 сум в месяц
 - Статус: Пилот: набираем первые 20 магазинов
 - Города: Карши и Ташкент
-- Версия: 1.3.8, 28.12.2026
+- Версия: 1.3.9, 29.12.2026
 
 ### О программе
 
@@ -250,6 +253,9 @@ Raqamli ombor — программа для магазинов строймат�
 **Можно ли работать без компьютера, только с телефоном?**
 Да. Программа полностью работает на телефоне с Android: всё, что делается на компьютере, есть и в телефоне. Чтобы подключить ещё телефоны, первый делают главным: «Настройки» › «Устройства и синхронизация» › «Сделать этот телефон главным». Это проверено на эмуляторе, на настоящем телефоне пока нет.
 
+**Как добавить сотрудника, который далеко?**
+Отправьте ему ссылку в Telegram: в разделе «Сотрудники» откройте сотрудника, нажмите «Отправить приглашение», затем «Ссылка». Он откроет её и отправит запрос, а вы нажмёте «Подтвердить». Общая сеть Wi-Fi не нужна, но в магазине должна быть включена копия в интернете, а главное устройство должно быть включено и в сети. Ссылка действует сутки и только для одного человека. Если сотрудник рядом, быстрее QR-код. На настоящих телефонах этот способ ещё не проверяли.
+
 **Есть ли приложение для iPhone?**
 Пока нет. Оно в планах, даты нет. Сейчас мобильное приложение работает на Android 7 и новее.
 
@@ -307,7 +313,7 @@ Raqamli ombor — программа для магазинов строймат�
 7. Оприходуйте товар. Нажмите «Приход» внутри «Еще», выберите товар и напишите, сколько привезли. Количество прибавится к остатку. Заказанный груз принимайте в разделе «Склад» кнопкой «Принять».
 8. Закажите недостающее. Это окно само собирает то, что заканчивается: считает, сколько уходит в день и за сколько дней привезёт поставщик, и предлагает количество. Вы правите, подтверждаете и отправляете в Telegram.
 9. Ошиблись — отмените чек. Чек не исчезает: остаётся запись, кто, когда и почему его отменил. После закрытия смены отменить чек нельзя, можно только принять возврат. Это право есть у владельца и у управляющего филиалом.
-10. Добавьте сотрудника. Выберите должность: продавец, кассир, кладовщик, снабженец, бухгалтер или другая. У каждой готовый набор прав, лишнее можно выключить. Сотрудник сканирует QR-код и видит только окна для своей работы.
+10. Добавьте сотрудника. Выберите должность: продавец, кассир, кладовщик, снабженец, бухгалтер или другая. У каждой готовый набор прав, лишнее можно выключить. Если сотрудник рядом, он сканирует QR-код, а если далеко, вы отправляете ему ссылку в Telegram. Он видит только окна для своей работы.
 11. Подведите итог дня. В отчётах есть продажи, число чеков, прибыль, ходовой товар и то, кто сколько продал. Чтобы считалась прибыль, в карточке товара должна быть записана себестоимость.
 12. Сохраните данные. Программа каждый час сама делает копию на компьютере. Если подключён Drive, раз в день зашифрованная копия уходит и в интернет, её открывает код восстановления. Запишите этот код на бумаге и храните не в магазине.
 
