@@ -701,6 +701,16 @@ code{font:500 .92em/1.4 ui-monospace,Consolas,"DejaVu Sans Mono",monospace;backg
 #z-xato{min-height:26px;font-weight:600;color:var(--yashil-t,#0B6B47)}#z-xato.xato{color:#A32A14}
 .sozlash .qadamlar{margin-top:16px}.sozlash .qadamlar p{padding-top:6px}
 #z-nusxa:disabled{opacity:.5}
+.soz-chap{display:grid;gap:34px}.soz-yozuv p+p{margin-top:12px}.soz-yozuv h2,.soz-n h2{margin-bottom:10px}
+#z-holat{font-weight:700;margin-top:12px}#z-holat.yaxshi{color:var(--yashil)}
+#saqlash{scroll-margin-top:100px}
+#z-royxat{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}
+@media(min-width:901px){#z-royxat{max-height:520px;overflow:auto}}
+#z-royxat li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:10px 12px;border:1.5px solid #8884;border-radius:12px;font-size:15.5px;line-height:1.35;overflow-wrap:anywhere}
+#z-royxat small{display:block;font-size:13px;font-weight:700;opacity:.8;margin-bottom:2px}
+#z-royxat del{opacity:.65}#z-royxat ins{text-decoration:none;font-weight:700}
+#z-royxat button{font-size:14px;font-weight:700;text-decoration:underline;text-underline-offset:3px;min-height:44px;padding:0 4px}
+.soz-matn{margin-top:18px}.soz-matn summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 @media(max-width:900px){.sozlash{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:380px){.yorliq{padding-inline:5px;gap:0 3px}.yorliq i{font-size:20px}.yorliq small{font-size:12px}}
 

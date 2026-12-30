@@ -1,17 +1,17 @@
 <!DOCTYPE html>
-<html lang="uz" data-ildiz="">
+<html lang="uz" data-ildiz="" data-sahifa="sozlash">
 <head>
 <meta charset="utf-8">
 <title>Sayt sozlamalari | Raqamli ombor</title>
-<meta name="claude:search" content="Sayt egasi uchun: aloqa, narx va yuklash havolalari.">
+<meta name="claude:search" content="Sayt egasi uchun: yozuvlar, aloqa va narx.">
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Sayt egasi uchun: aloqa, narx va yuklash havolalari.">
+<meta name="description" content="Sayt egasi uchun: yozuvlar, aloqa va narx.">
 <meta name="theme-color" content="#02283f">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Raqamli ombor">
 <meta property="og:title" content="Sayt sozlamalari | Raqamli ombor">
-<meta property="og:description" content="Sayt egasi uchun: aloqa, narx va yuklash havolalari.">
+<meta property="og:description" content="Sayt egasi uchun: yozuvlar, aloqa va narx.">
 <meta property="og:url" content="https://myaiworks2001-afk.github.io/raqamliombor/">
 <meta property="og:image" content="https://myaiworks2001-afk.github.io/raqamliombor/surat/ulashish.png">
 <meta property="og:image:width" content="1200">
@@ -40,8 +40,13 @@
 <main id="asosiy">
 
 <section class="sarlavha"><div class="ich">
-<h1>Sayt sozlamalari</h1><div class="lid"><p>Telegram, telefon, narx va yuklash havolalarini shu yerda yozing. Sahifa hech narsani oʻzi saqlamaydi, u saytga qoʻyiladigan tayyor matnni yigʻib beradi.</p></div></div></section>
+<h1>Sayt sozlamalari</h1><div class="lid"><p>Saytdagi yozuv, raqam, aloqa va narxni shu yerdan oʻzingiz oʻzgartirasiz. Avval oʻzgartirasiz, keyin «Saqlash» boʻlimidagi uch qadam bilan saytga chiqarasiz.</p></div></div></section>
 <section class="bolim oqish"><div class="ich sozlash">
+<div class="soz-chap">
+<div class="soz-yozuv"><h2>Yozuv va <b>raqamlar</b></h2>
+<p>Sayt tahrir rejimida ochiladi. Kerakli yozuvni bosing, oʻzgartiring va «Tayyor» ni bosing. Tugatgach pastdagi «Saqlash» tugmasi sizni shu sahifaga qaytaradi.</p>
+<p class="tugmalar"><a class="t sariq" href="index.html#tahrir">Yozuvlarni tahrirlash</a></p>
+<p class="mayda">Oʻzbekcha va ruscha sahifalar alohida oʻzgartiriladi. Dastur namunasi va kassa namunasi ichidagi yozuvlar bu yoʻl bilan oʻzgarmaydi.</p></div>
 <form class="ariza" id="soz" autocomplete="off">
 <h2 class="toliq">Aloqa</h2>
 <label class="m" for="z-tg">Telegram<input id="z-tg" ><small>Foydalanuvchi nomi, masalan raqamli_ombor</small></label>
@@ -51,13 +56,15 @@
 <label class="m" for="z-oylik">Bitta doʻkonga oyiga, soʻm<input id="z-oylik" type="number" min="0" step="1000" inputmode="numeric"></label>
 <label class="m" for="z-kun">Bepul sinov, kun<input id="z-kun" type="number" min="0" inputmode="numeric"></label>
 <label class="belgi toliq" for="z-tax"><input id="z-tax" type="checkbox"> Narx hali taxminiy (yorliqda «taxminiy» deb yoziladi)</label>
-<h2 class="toliq">Yuklash havolalari</h2>
-<div class="toliq"><label class="m" for="z-exe">Kompyuter uchun (exe)<input id="z-exe" type="url"><small>https:// bilan boshlansin. Boʻsh tursa, tugma ishlamaydi va buni oʻzi aytadi</small></label></div>
-<div class="toliq"><label class="m" for="z-apk">Telefon uchun (apk)<input id="z-apk" type="url"></label></div>
 </form>
-<div class="soz-n"><h2>Tayyor <b>matn</b></h2><p id="z-xato" role="status"></p><pre id="z-matn" tabindex="0"></pre>
-<p class="tugmalar"><button type="button" class="t toq" id="z-nusxa">Matnni nusxalash</button><a class="t sariq" href="https://github.com/myaiworks2001-afk/raqamliombor/edit/gh-pages/sozlama.json" rel="noopener">GitHub da ochish</a></p>
-<ol class="qadamlar"><li><b class="raqam" aria-hidden="true">1</b><div><p>«Matnni nusxalash» ni bosing.</p></div></li><li><b class="raqam" aria-hidden="true">2</b><div><p>GitHub da <code>sozlama.json</code> ochiladi. Ichidagi hamma yozuvni oʻchirib, nusxani qoʻying.</p></div></li><li><b class="raqam" aria-hidden="true">3</b><div><p>«Commit changes» ni bosing. Sayt bir-ikki daqiqada yangilanadi.</p></div></li></ol>
+</div>
+<div class="soz-n" id="saqlash"><h2>Saqlash</h2>
+<p id="z-holat" role="status">Yuklanmoqda…</p>
+<ul id="z-royxat"></ul>
+<p id="z-xato" role="status"></p>
+<p class="tugmalar"><button type="button" class="t toq" id="z-nusxa" disabled>Matnni nusxalash</button><a class="t sariq" id="z-git" href="https://github.com/myaiworks2001-afk/raqamliombor/edit/gh-pages/tahrir.json" target="_blank" rel="noopener">GitHub da ochish</a></p>
+<ol class="qadamlar"><li><b class="raqam" aria-hidden="true">1</b><div><p>«Matnni nusxalash» ni bosing.</p></div></li><li><b class="raqam" aria-hidden="true">2</b><div><p>«GitHub da ochish» ni bosing. <code>tahrir.json</code> fayli ochiladi. Ichidagi hamma yozuvni belgilab oʻchiring va nusxani qoʻying.</p></div></li><li><b class="raqam" aria-hidden="true">3</b><div><p>Yashil «Commit changes…» tugmasini bosing, chiqqan oynachada yana «Commit changes» ni bosing. Bir-ikki daqiqadan keyin shu sahifa «Saqlandi» deb yozadi.</p></div></li></ol>
+<details class="soz-matn"><summary>Tayyor matnni koʻrish</summary><pre id="z-matn" tabindex="0"></pre></details>
 <p class="mayda">Yoki Claude ga yozing: «saytdagi telefon raqamini almashtir». U shu faylni oʻzi oʻzgartiradi.</p></div>
 </div></section>
 </main>
