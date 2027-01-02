@@ -10,11 +10,12 @@
 
 - Boshqa yozilishi / Also written: Рақамли омбор, Raqamli Ombor
 - Holat / Status: pilot, birinchi 20 doʻkon Qarshi va Toshkentda yigʻilmoqda; haqiqiy doʻkonda hali sinalmagan / pilot stage, recruiting the first 20 shops in Qarshi and Tashkent; not yet proven in a real shop
-- Versiya / Version: 1.3.9 (2026-12-29)
+- Versiya / Version: 1.3.10 (2027-01-02)
 - Narx / Price: pilotda bepul; keyin taxminan oyiga 99 000 soʻm bitta doʻkonga, avval 60 kun bepul / free during the pilot; later about 99 000 UZS per month per shop (indicative) after 60 free days
 - Tizim / Platforms: Windows 10/11 64-bit, Android 7+; iPhone hali yoʻq / no iPhone app yet
 - Interfeys tili / Interface language: oʻzbekcha (lotin), ruscha, inglizcha / Uzbek (Latin), Russian, English
 - Farqi / What is different: bitta gapdan bir nechta xaridorga birdan roʻyxat tuzadi; nasiya, limit va usta narxini biladi; tugayotgan mollar buyurtmasini oʻzi yigʻadi / builds baskets for several customers from one typed or spoken sentence; tracks customer credit, limits and trade prices; drafts the reorder list from sales speed
+- 1.3.10 da qoʻshildi / Added in 1.3.10: chek va roʻyxat messenjerga rasm (JPEG) yoki PDF boʻlib yuboriladi; doʻkonda yoʻq tovarni soʻragan mijoz yoziladi va buyurtma tuzilayotganda eslatiladi; asbob va lesa ijarasi; smena ochmasdan ishlash / receipts and lists can be sent to a messenger as a JPEG image or a PDF; requests for items the shop does not have are recorded and shown when the reorder list is built; tool and scaffolding rental; selling without opening a shift
 - Fiskal chek chiqarmaydi / Does not print fiscal receipts
 - Pilot kodisiz / Without a pilot code: dastur shu qurilmada ishlaydi; uch kundan keyin doʻkon nomi va telefon raqamini soʻraydi, yozilmaguncha sotuv ishlayveradi, mahsulot qoʻshish, kirim va hisobotlar kutadi / the app runs on the device; after three days it asks for the shop name and phone number, and until they are entered selling keeps working while adding products, stock receipts and reports wait
 - Maʼlumot / Data: savdo maʼlumoti doʻkonning oʻz qurilmasida turadi (kompyuter, kompyuter boʻlmasa asosiy telefon), zaxira nusxa shifrlangan / sales data stays on the shop's own device (its computer, or the main phone in a shop without one), backups are encrypted
@@ -28,7 +29,7 @@
 - Narx: Pilotda bepul, keyin oyiga ~99 000 soʻm
 - Holat: Pilot: birinchi 20 doʻkon yigʻilmoqda
 - Shaharlar: Qarshi va Toshkent
-- Versiya: 1.3.9, 29.12.2026
+- Versiya: 1.3.10, 02.01.2027
 
 ### Dastur haqida
 
@@ -65,7 +66,13 @@ Ha. Har bir xaridorga alohida savat ochiladi va ular bir-biriga aralashmaydi. Bi
 Ha. Usta, ulgurji, karta va nasiya uchun foiz bir marta sozlanadi, bitta mijozga doimiy narx yoki shaxsiy chegirma foizi ham qoʻysa boʻladi. Mijoz tanlanganda kerakli narx oʻzi chiqadi. Eng past narxni belgilasangiz, undan arzonga ruxsatsiz sotilmaydi.
 
 **Xato urilgan chekni oʻchirsa boʻladimi?**
-Oʻchirib boʻlmaydi, bekor qilinadi: kim, qachon va nima sababdan bekor qilgani yozilib qoladi. Buni smena yopilguncha doʻkon egasi yoki filial boshqaruvchisi qiladi. Smenadan keyin faqat tovar qaytarib olinadi.
+Oʻchirib boʻlmaydi, bekor qilinadi: kim, qachon va nima sababdan bekor qilgani yozilib qoladi. Buni smena yopilguncha doʻkon egasi yoki filial boshqaruvchisi qiladi. Smenadan keyin faqat tovar qaytarib olinadi. Smenasiz ishlaydigan doʻkonda chek shu kun tugaguncha bekor qilinadi.
+
+**Chekni mijozga Telegramda yuborsa boʻladimi?**
+Ha, 1.3.10 versiyadan. Chekda «Yuborish» ni bosasiz va u rasm (JPEG) boʻlib tayyor boʻladi: telefonda Telegram, WhatsApp yoki boshqa ilovani tanlaysiz, kompyuterda rasm nusxalanadi yoki faylga saqlanadi. PDF yoki oddiy matn qilib yuborsa ham boʻladi. Rasmni oʻzgartirish matnga qaraganda qiyinroq, lekin imkonsiz emas: asl chek dasturda oʻz raqami bilan turadi, shubha boʻlsa shu bilan solishtiriladi. Telefonda buning uchun 1.3.10 ilovasi (APK) oʻrnatilgan boʻlsin. Haqiqiy telefon va Telegramda hali sinalmagan.
+
+**Smena ochmasdan ishlasa boʻladimi?**
+Ha, 1.3.10 versiyadan. Doʻkon egasi «Smenasiz ishlash» ni butun filialga yoki bitta xodimga yoqadi. Shunda xodim smena ochmasdan sotadi, har chekda kim sotgani yoziladi, kun yarim tunda oʻzi yopiladi va «Bugungi hisob» savdo bilan naqd pulni koʻrsatadi. Kassani sanash ixtiyoriy. Yoqilmasa, hammasi oldingidek smena bilan ishlaydi. Haqiqiy doʻkonda hali sinalmagan.
 
 **Qaysi skaner va chek printeri mos keladi?**
 Kompyuterga klaviaturadek ulanadigan har qanday USB yoki Bluetooth skaner, telefonda esa kameraning oʻzi yetadi. Chek 58 va 80 mm qogʻozga chiqadi. Printerning hamma modelida hali sinab koʻrmaganmiz, pilotda sizniki bilan birga tekshiramiz.
@@ -77,6 +84,12 @@ Toʻrt yoʻl bor: tayyor katalogdan belgilash, qutidagi kodni skanerlash, Excel 
 
 **Nima buyurtma qilish kerakligini dastur qayerdan biladi?**
 U har bir mol kuniga qancha sotilishini va taʼminotchi necha kunda olib kelishini hisoblaydi, qoldiq shu muddatga yetmasa, buyurtma roʻyxatiga qoʻshadi. Boshqa filialda ortiqchasi boʻlsa, avval shuni koʻrsatadi. Sonini siz tasdiqlaysiz, roʻyxat Telegram orqali ketadi.
+
+**Mijoz doʻkonda yoʻq tovarni soʻrasa-chi?**
+1.3.10 versiyadan sotuvchi buni «Mijoz soʻradi» tugmasi bilan yozib qoʻyadi: tovar nomi, xohlasa soni va mijozning telefoni. Buyurtma roʻyxatini tuzayotganingizda dastur shularni tepada eslatadi: nima, necha marta va qachon soʻralgan. Tovar kelganda telefonini qoldirgan mijozga xabar berishni eslatadi, hisobotda esa shu sababli sotilmay qolgan savdo puli taxminan koʻrinadi. Haqiqiy doʻkonda hali sinalmagan.
+
+**Asbob yoki lesani ijaraga bersa boʻladimi?**
+Ha, 1.3.10 versiyada «Ijara» boʻlimi bor. Narxni oʻzingiz yozasiz: 2 soat, 5 soat, sutka yoki lesaning bir donasi bir kunga. Dastur kimda nima turganini, garovni va kim kechikkanini koʻrsatadi, qaytganda pulini hisoblaydi; yakuniy summani qabul qilayotgan odam oʻzgartira oladi. Buzilgan yoki yoʻqolgan buyum, jarima va taʼmir ham yoziladi. Ijara puli savdo tushumiga qoʻshilmaydi, kassada alohida qatorda turadi. Kechikish eslatmasi dastur ochiq turganda chiqadi. Haqiqiy doʻkonda hali sinalmagan.
 
 **Nasiya qanday yuritiladi?**
 Har mijozning qarzi, limiti va toʻlash muddati yozilib boradi. Ismi yonida avval qanday toʻlagani koʻrinadi: vaqtida, kechikib yoki muddati oʻtgan. Limitdan oshsa, egasining ruxsati soʻraladi. Mijozga qarz haqida tayyor eslatma yuborasiz.
@@ -150,29 +163,34 @@ Investorlar sahifasidan: bozor, nima tayyor, nima hali isbotlanmagan va daromad 
 ### Darslar: kompyuterda ishlash
 
 1. Mahsulotlarni kiriting. Toʻrt yoʻl bor: tayyor katalogdan belgilaysiz, qutidagi kodni skanerlaysiz, Excel jadvalini yuklaysiz yoki qoʻlda yozasiz. Hammasini birinchi kuni kiritish shart emas, bugun sotiladiganidan boshlang.
-2. Smenani oching. Yuqori burchakdagi ismingizni bosing va kassada turgan naqd pulni yozing. Kechqurun dastur shu sonni savdoga qoʻshib, kassada qancha boʻlishi kerakligini aytadi. Doʻkon egasiga smena shart emas.
+2. Smenani oching. Yuqori burchakdagi ismingizni bosing va kassada turgan naqd pulni yozing. Kechqurun dastur shu sonni savdoga qoʻshib, kassada qancha boʻlishi kerakligini aytadi. Doʻkon egasiga smena shart emas. Xodimlar ham smena ochmasdan sotsin desangiz, sozlamalarda «Smenasiz ishlash» ni yoqing: kun yarim tunda oʻzi yopiladi, kassani sanash ixtiyoriy.
 3. Xaridor aytganini bir gapda yozing. Yashil qatorga xaridor aytganini yozing va Enter ni bosing. Dastur tovarlarni oʻzi topib, savatga soladi. Oʻxshashi boʻlsa, «Boshqasi kerakmidi?» deb soʻraydi. Navbatdagi xaridorga F8 bilan yangi savat ochiladi, birinchisi joyida turadi.
 4. Pulini oling va soting. Toʻlov turini tanlang: naqd, karta, nasiya yoki aralash. «Sotish» yoki F9 bosilishi bilan qoldiq oʻzi kamayadi va chek saqlanadi. Printer ulangan boʻlsa, 58 yoki 80 mm qogʻozga chek chiqadi.
-5. Nasiyaga bering. Avval savatga mijozni tanlang (F4). Ismi yonida qarzi, limiti va qanday toʻlab yurgani yozilgan. Qarzini olib kelganda «Mijozlar» oynasida «Toʻlov» ni bosib, summani yozasiz.
-6. Ustaga va ulgurjiga oʻz narxi. Foizlar «Narx turlari» sozlamasida bir marta yoziladi, keyin mijoz tanlansa, narxi oʻzi chiqadi. Karta va nasiyaga alohida narx, bitta mijozga doimiy narx yoki shaxsiy chegirma foizi qoʻyish ham mumkin.
-7. Kelgan tovarni kirim qiling. «Yana» ichidagi «Kirim» ni bosing, tovarni tanlab, nechta kelganini yozing. U bor qoldiqqa qoʻshiladi. Buyurtma qilingan yuk kelganda «Ombor» dagi «Qabul qilish» da sanab olasiz.
-8. Yetishmaganini buyurtma qiling. Bu oyna tugayotgan tovarlarni oʻzi yigʻadi: kuniga qancha ketishi va taʼminotchi necha kunda olib kelishini hisobga olib, sonini taklif qiladi. Siz tuzatasiz, tasdiqlaysiz va Telegramda yuborasiz.
-9. Adashsangiz, chekni bekor qiling. Chek oʻchib ketmaydi: kim, qachon va nima sababdan bekor qilgani yozilib qoladi. Smena yopilgach, chekni bekor qilib boʻlmaydi, faqat tovarni qaytarib olinadi. Bu huquq egasida va filial boshqaruvchisida bor.
-10. Xodimni qoʻshing. Lavozimini tanlaysiz: sotuvchi, kassir, omborchi, taʼminotchi, hisobchi yoki boshqasi. Har biriga tayyor huquqlar bor, keraklisini yoqib-oʻchirasiz. Xodim yoningizda boʻlsa QR kodni skanerlaydi, uzoqda boʻlsa Telegramda havola yuborasiz. U faqat oʻz ishiga kerakli oynalarni koʻradi.
-11. Kunni yakunlang. Hisobotda savdo, cheklar soni, foyda, qaysi tovar koʻp ketgani va kim qancha sotgani bor. Foyda chiqishi uchun mahsulot kartochkasida tannarx yozilgan boʻlsin.
-12. Maʼlumotni asrang. Dastur kompyuterda har soatda oʻzi nusxa oladi. Drive ulansa, har kuni shifrlangan nusxa internetga ham ketadi, uni tiklash kodi ochadi. Shu kodni qogʻozga yozib, doʻkondan tashqarida saqlang.
+5. Chekni rasm qilib yuboring. Chekni oching va «Yuborish» ni bosing: chekning rasmi tayyor boʻladi. Uni nusxalab, Telegram yoki WhatsApp dagi suhbatga qoʻyasiz yoki faylga saqlaysiz. Rasm oʻrniga PDF yoki oddiy matn tanlasa ham boʻladi. Narxlar, qoldiq, qarzdorlar roʻyxati va hisobot ham shunday yuboriladi.
+6. Nasiyaga bering. Avval savatga mijozni tanlang (F4). Ismi yonida qarzi, limiti va qanday toʻlab yurgani yozilgan. Qarzini olib kelganda «Mijozlar» oynasida «Toʻlov» ni bosib, summani yozasiz.
+7. Ustaga va ulgurjiga oʻz narxi. Foizlar «Narx turlari» sozlamasida bir marta yoziladi, keyin mijoz tanlansa, narxi oʻzi chiqadi. Karta va nasiyaga alohida narx, bitta mijozga doimiy narx yoki shaxsiy chegirma foizi qoʻyish ham mumkin.
+8. Asbob va lesani ijaraga bering. «Ijara» boʻlimida narxni bir marta yozasiz: 2 soat, 5 soat, sutka yoki lesaning bir donasi bir kunga. Berayotganda mijozni, buyumni va garovni belgilaysiz. Dastur kimda nima turganini va kim kechikkanini koʻrsatadi, qaytganda pulini oʻzi hisoblaydi. Yakuniy summani qabul qilayotgan odam oʻzgartira oladi.
+9. Kelgan tovarni kirim qiling. «Yana» ichidagi «Kirim» ni bosing, tovarni tanlab, nechta kelganini yozing. U bor qoldiqqa qoʻshiladi. Buyurtma qilingan yuk kelganda «Ombor» dagi «Qabul qilish» da sanab olasiz.
+10. Yoʻq tovar soʻralsa, yozib qoʻying. Kassada tovar topilmasa yoki yetmasa, yonida «Mijoz soʻradi» tugmasi chiqadi. Bosing: soʻrov yozib qoʻyiladi, xohlasangiz sonini va mijozning telefonini qoʻshasiz. Buni har bir sotuvchi yoza oladi. Tovar kelganda dastur telefonini qoldirgan mijozga xabar berishni eslatadi.
+11. Yetishmaganini buyurtma qiling. Bu oyna tugayotgan tovarlarni oʻzi yigʻadi: kuniga qancha ketishi va taʼminotchi necha kunda olib kelishini hisobga olib, sonini taklif qiladi. Tepada mijozlar soʻragan, lekin doʻkonda boʻlmagan tovarlar turadi: nima, necha marta va qachon soʻralgan. Siz tuzatasiz, tasdiqlaysiz va Telegramda yuborasiz.
+12. Adashsangiz, chekni bekor qiling. Chek oʻchib ketmaydi: kim, qachon va nima sababdan bekor qilgani yozilib qoladi. Smena yopilgach (smenasiz ishlaganda kun tugagach), chekni bekor qilib boʻlmaydi, faqat tovarni qaytarib olinadi. Bu huquq egasida va filial boshqaruvchisida bor.
+13. Xodimni qoʻshing. Lavozimini tanlaysiz: sotuvchi, kassir, omborchi, taʼminotchi, hisobchi yoki boshqasi. Har biriga tayyor huquqlar bor, keraklisini yoqib-oʻchirasiz. Xodim yoningizda boʻlsa QR kodni skanerlaydi, uzoqda boʻlsa Telegramda havola yuborasiz. U faqat oʻz ishiga kerakli oynalarni koʻradi.
+14. Kunni yakunlang. Hisobotda savdo, cheklar soni, foyda, qaysi tovar koʻp ketgani va kim qancha sotgani bor. Foyda chiqishi uchun mahsulot kartochkasida tannarx yozilgan boʻlsin.
+15. Maʼlumotni asrang. Dastur kompyuterda har soatda oʻzi nusxa oladi. Drive ulansa, har kuni shifrlangan nusxa internetga ham ketadi, uni tiklash kodi ochadi. Shu kodni qogʻozga yozib, doʻkondan tashqarida saqlang.
 
 ### Darslar: telefonda ishlash
 
 1. Telefonni doʻkonga ulang. Kompyuterda «Telefonni ulash» ni bosing, QR kod chiqadi. Telefonda «Doʻkonga ulanish» ni bosib, uni skanerlang, keyin kompyuterda «Ruxsat berish» ni bosing. Kompyuteringiz boʻlmasa, telefonning oʻzi ham ishlayveradi.
 2. Narxni kod bilan biling. Pastdagi katta tugma kamerani ochadi. Qutidagi kodni koʻrsating: narxi va ikkala doʻkondagi qoldigʻi chiqadi. Shu yerning oʻzidan xaridor roʻyxatiga qoʻshasiz.
 3. Tokcha yonida turib soting. Pushti tugma ochiq roʻyxatlarni koʻrsatadi. Tovarlarni qidirib yoki skanerlab yigʻing, keyin shu yerda soting yoki roʻyxatni kassaga yuboring. Kassir uni oʻz ekranida darrov koʻradi.
-4. Yangi mahsulotni telefondan kiriting. «Yangi mahsulot» ni bosing: kodini skanerlaysiz yoki katalogdan tanlaysiz, keyin narxini yozasiz. Kartochkaga surat ham olib qoʻyish mumkin.
-5. Sanab, qoldiqni tuzating. Mahsulotni oching, «Sanab tuzatish» ni bosing va tokchadagi haqiqiy sonini yozing. Eski va yangi son, kim sanagani tarixda qoladi.
-6. Nima tugayotganini koʻring. «Kam qolgan» filtri faqat tugayotganlarini qoldiradi. Buyurtma sonini dastur sotuv tezligiga qarab taklif qiladi.
-7. Qarzni eslating. Mijozlar oynasida muddati oʻtganlar tepada turadi. «Eslatma» tayyor matn tuzib beradi, siz uni yuborasiz yoki mijozga qoʻngʻiroq qilasiz.
-8. Uydan turib savdoni kuzating. Telefon doʻkon Wi-Fi sida boʻlmasa, internet orqali ishlaydi: maʼlumot yoʻlda shifrlangan. Asosiy kompyuter yoniq va internetda boʻlishi kerak. Xarid soʻrovlarini ham shu yerdan tasdiqlaysiz.
-9. Harflarni kattalashtiring. Sozlamalar ichida «Mening sozlamalarim» bor: harf oʻlchami, tungi rejim, skaner ovozi va bildirishnomalar har kimning oʻziga moslanadi.
+4. Chekni Telegramda yuboring. Chekni oching va «Yuborish» ni bosing: chekning rasmi tayyor boʻladi, telefon esa qaysi ilovaga yuborishni soʻraydi: Telegram, WhatsApp yoki boshqasi. Rasm oʻrniga PDF yoki oddiy matn tanlasa ham boʻladi. Buning uchun telefonda 1.3.10 ilovasi (APK) oʻrnatilgan boʻlsin, eskisida faqat matn ketadi. Bu namunada rasm nusxalanadi yoki faylga saqlanadi.
+5. Yoʻq tovar soʻralsa, yozib qoʻying. Qidiruv hech narsa topmasa yoki tovar yetmasa, «Mijoz soʻradi» tugmasi chiqadi. Bosing: soʻrov yozib qoʻyiladi va buyurtma tuzilayotganda eslatiladi. Mijoz telefonini qoldirsa, tovar kelganda dastur unga xabar berishni eslatadi.
+6. Yangi mahsulotni telefondan kiriting. «Yangi mahsulot» ni bosing: kodini skanerlaysiz yoki katalogdan tanlaysiz, keyin narxini yozasiz. Kartochkaga surat ham olib qoʻyish mumkin.
+7. Sanab, qoldiqni tuzating. Mahsulotni oching, «Sanab tuzatish» ni bosing va tokchadagi haqiqiy sonini yozing. Eski va yangi son, kim sanagani tarixda qoladi.
+8. Nima tugayotganini koʻring. «Kam qolgan» filtri faqat tugayotganlarini qoldiradi. Buyurtma sonini dastur sotuv tezligiga qarab taklif qiladi.
+9. Qarzni eslating. Mijozlar oynasida muddati oʻtganlar tepada turadi. «Eslatma» tayyor matn tuzib beradi, siz uni yuborasiz yoki mijozga qoʻngʻiroq qilasiz.
+10. Uydan turib savdoni kuzating. Telefon doʻkon Wi-Fi sida boʻlmasa, internet orqali ishlaydi: maʼlumot yoʻlda shifrlangan. Asosiy kompyuter yoniq va internetda boʻlishi kerak. Xarid soʻrovlarini ham shu yerdan tasdiqlaysiz.
+11. Harflarni kattalashtiring. Sozlamalar ichida «Mening sozlamalarim» bor: harf oʻlchami, tungi rejim, skaner ovozi va bildirishnomalar har kimning oʻziga moslanadi.
 
 ## На русском
 
@@ -183,7 +201,7 @@ Investorlar sahifasidan: bozor, nima tayyor, nima hali isbotlanmagan va daromad 
 - Цена: В пилоте бесплатно, потом ~99 000 сум в месяц
 - Статус: Пилот: набираем первые 20 магазинов
 - Города: Карши и Ташкент
-- Версия: 1.3.9, 29.12.2026
+- Версия: 1.3.10, 02.01.2027
 
 ### О программе
 
@@ -220,7 +238,13 @@ Raqamli ombor — программа для магазинов строймат�
 Да. Проценты для мастера, опта, карты и долга задаются один раз, одному клиенту можно назначить постоянную цену или личную скидку в процентах. Когда клиент выбран, нужная цена появляется сама. Если задать минимальную цену, дешевле без разрешения продать не получится.
 
 **Можно ли удалить ошибочный чек?**
-Удалить нельзя, можно отменить: останется запись, кто, когда и почему это сделал. До закрытия смены отменяет владелец или управляющий филиалом, после смены оформляется только возврат.
+Удалить нельзя, можно отменить: останется запись, кто, когда и почему это сделал. До закрытия смены отменяет владелец или управляющий филиалом, после смены оформляется только возврат. В магазине, который работает без смен, чек отменяют до конца того же дня.
+
+**Можно ли отправить чек клиенту в Telegram?**
+Да, с версии 1.3.10. В чеке нажимаете «Отправить», и он готов в виде картинки (JPEG): на телефоне выбираете Telegram, WhatsApp или другое приложение, на компьютере картинка копируется или сохраняется в файл. Можно отправить и PDF или обычный текст. Изменить картинку труднее, чем текст, но возможно: настоящий чек хранится в программе под своим номером, при сомнении сверяют с ним. На телефоне для этого должно стоять приложение 1.3.10 (APK). На настоящих телефонах и в Telegram ещё не проверяли.
+
+**Можно ли работать, не открывая смену?**
+Да, с версии 1.3.10. Владелец включает «Работа без смены» для всего филиала или для одного сотрудника. Тогда сотрудник продаёт, не открывая смену, в каждом чеке записано, кто продал, день закрывается сам в полночь, а «Итог за сегодня» показывает продажи и наличные. Пересчёт кассы по желанию. Если не включать, всё работает со сменами, как раньше. В настоящем магазине ещё не проверяли.
 
 **Какой сканер и принтер чеков подойдут?**
 Любой USB- или Bluetooth-сканер, который подключается как клавиатура, а на телефоне достаточно камеры. Чек печатается на ленте 58 и 80 мм. Все модели принтеров мы ещё не проверяли, в пилоте проверим вашу вместе.
@@ -232,6 +256,12 @@ Raqamli ombor — программа для магазинов строймат�
 
 **Откуда программа знает, что заказывать?**
 Она считает, сколько товара уходит в день и за сколько дней привозит поставщик. Если остатка на этот срок не хватит, товар попадает в список заказа. Если в другом филиале есть лишнее, сначала покажет это. Количество подтверждаете вы, список уходит в Telegram.
+
+**А если клиент спрашивает товар, которого нет?**
+С версии 1.3.10 продавец записывает это кнопкой «Клиент спросил»: название товара, при желании количество и телефон клиента. Когда вы составляете список заказа, программа напоминает об этом сверху: что, сколько раз и когда спрашивали. Когда товар приходит, она напоминает сообщить клиенту, который оставил телефон, а в отчёте видно, сколько примерно продаж из-за этого упущено. В настоящем магазине ещё не проверяли.
+
+**Можно ли сдавать инструмент или леса в аренду?**
+Да, в версии 1.3.10 есть раздел «Аренда». Цены вписываете сами: 2 часа, 5 часов, сутки или день за одну штуку лесов. Программа показывает, у кого что находится, какой взят залог и кто опаздывает, а при возврате считает сумму; итоговую сумму тот, кто принимает, может изменить. Записываются поломка или пропажа, штраф и ремонт. Деньги за аренду не прибавляются к выручке от продаж, в кассе они стоят отдельной строкой. Напоминание о просрочке появляется, пока программа открыта. В настоящем магазине ещё не проверяли.
 
 **Как ведутся долги?**
 Для каждого клиента записаны долг, лимит и срок оплаты. Рядом с именем видно, как он платил раньше: вовремя, с опозданием или просрочил. При превышении лимита нужно разрешение владельца. Клиенту можно отправить готовое напоминание.
@@ -305,26 +335,31 @@ Raqamli ombor — программа для магазинов строймат�
 ### Уроки: работа на компьютере
 
 1. Внесите товары. Есть четыре пути: отметить в готовом каталоге, отсканировать код на коробке, загрузить таблицу Excel или написать вручную. В первый день не нужно вносить всё, начните с того, что продаётся сегодня.
-2. Откройте смену. Нажмите на своё имя в верхнем углу и запишите, сколько наличных в кассе. Вечером программа прибавит продажи и скажет, сколько должно быть. Владельцу смена не обязательна.
+2. Откройте смену. Нажмите на своё имя в верхнем углу и запишите, сколько наличных в кассе. Вечером программа прибавит продажи и скажет, сколько должно быть. Владельцу смена не обязательна. Если хотите, чтобы и сотрудники продавали, не открывая смену, включите в настройках «Работа без смены»: день закрывается сам в полночь, пересчёт кассы по желанию.
 3. Запишите заказ одной фразой. Напишите в зелёной строке то, что сказал покупатель, и нажмите Enter. Программа сама найдёт товары и положит в корзину. Если есть похожий, спросит «Нужен был другой?». Для следующего покупателя F8 откроет новую корзину, первая останется.
 4. Примите оплату и продайте. Выберите оплату: наличные, карта, в долг или смешанная. После «Продать» или F9 остаток уменьшится сам, а чек сохранится. Если подключён принтер, чек напечатается на ленте 58 или 80 мм.
-5. Продайте в долг. Сначала выберите клиента (F4). Рядом с именем записаны долг, лимит и то, как он платил раньше. Когда он принесёт деньги, нажмите «Оплата» в разделе «Клиенты» и впишите сумму.
-6. Своя цена мастеру и оптовику. Проценты записываются один раз в настройке «Типы цен», потом цена выходит сама, как только выбран клиент. Можно задать отдельную цену для карты и долга, а одному клиенту постоянную цену или личную скидку в процентах.
-7. Оприходуйте товар. Нажмите «Приход» внутри «Еще», выберите товар и напишите, сколько привезли. Количество прибавится к остатку. Заказанный груз принимайте в разделе «Склад» кнопкой «Принять».
-8. Закажите недостающее. Это окно само собирает то, что заканчивается: считает, сколько уходит в день и за сколько дней привезёт поставщик, и предлагает количество. Вы правите, подтверждаете и отправляете в Telegram.
-9. Ошиблись — отмените чек. Чек не исчезает: остаётся запись, кто, когда и почему его отменил. После закрытия смены отменить чек нельзя, можно только принять возврат. Это право есть у владельца и у управляющего филиалом.
-10. Добавьте сотрудника. Выберите должность: продавец, кассир, кладовщик, снабженец, бухгалтер или другая. У каждой готовый набор прав, лишнее можно выключить. Если сотрудник рядом, он сканирует QR-код, а если далеко, вы отправляете ему ссылку в Telegram. Он видит только окна для своей работы.
-11. Подведите итог дня. В отчётах есть продажи, число чеков, прибыль, ходовой товар и то, кто сколько продал. Чтобы считалась прибыль, в карточке товара должна быть записана себестоимость.
-12. Сохраните данные. Программа каждый час сама делает копию на компьютере. Если подключён Drive, раз в день зашифрованная копия уходит и в интернет, её открывает код восстановления. Запишите этот код на бумаге и храните не в магазине.
+5. Отправьте чек картинкой. Откройте чек и нажмите «Отправить»: картинка чека готова. Её можно скопировать и вставить в чат Telegram или WhatsApp либо сохранить в файл. Вместо картинки можно выбрать PDF или обычный текст. Так же отправляются список цен, остатки, список должников и отчёт.
+6. Продайте в долг. Сначала выберите клиента (F4). Рядом с именем записаны долг, лимит и то, как он платил раньше. Когда он принесёт деньги, нажмите «Оплата» в разделе «Клиенты» и впишите сумму.
+7. Своя цена мастеру и оптовику. Проценты записываются один раз в настройке «Типы цен», потом цена выходит сама, как только выбран клиент. Можно задать отдельную цену для карты и долга, а одному клиенту постоянную цену или личную скидку в процентах.
+8. Выдавайте инструмент и леса в аренду. В разделе «Аренда» цены записываются один раз: 2 часа, 5 часов, сутки или день за одну штуку лесов. При выдаче отмечаете клиента, вещь и залог. Программа показывает, у кого что находится и кто опаздывает, а при возврате сама считает сумму. Итоговую сумму тот, кто принимает, может изменить.
+9. Оприходуйте товар. Нажмите «Приход» внутри «Еще», выберите товар и напишите, сколько привезли. Количество прибавится к остатку. Заказанный груз принимайте в разделе «Склад» кнопкой «Принять».
+10. Спросили товар, которого нет? Запишите. Если на кассе товар не найден или его не хватает, рядом появляется кнопка «Клиент спросил». Нажмите: запрос будет записан, при желании добавьте количество и телефон клиента. Записать может любой продавец. Когда товар придёт, программа напомнит сообщить клиенту, который оставил телефон.
+11. Закажите недостающее. Это окно само собирает то, что заканчивается: считает, сколько уходит в день и за сколько дней привезёт поставщик, и предлагает количество. Сверху стоят товары, которые клиенты спрашивали, а в магазине их не было: что, сколько раз и когда спрашивали. Вы правите, подтверждаете и отправляете в Telegram.
+12. Ошиблись — отмените чек. Чек не исчезает: остаётся запись, кто, когда и почему его отменил. После закрытия смены (при работе без смены после окончания дня) отменить чек нельзя, можно только принять возврат. Это право есть у владельца и у управляющего филиалом.
+13. Добавьте сотрудника. Выберите должность: продавец, кассир, кладовщик, снабженец, бухгалтер или другая. У каждой готовый набор прав, лишнее можно выключить. Если сотрудник рядом, он сканирует QR-код, а если далеко, вы отправляете ему ссылку в Telegram. Он видит только окна для своей работы.
+14. Подведите итог дня. В отчётах есть продажи, число чеков, прибыль, ходовой товар и то, кто сколько продал. Чтобы считалась прибыль, в карточке товара должна быть записана себестоимость.
+15. Сохраните данные. Программа каждый час сама делает копию на компьютере. Если подключён Drive, раз в день зашифрованная копия уходит и в интернет, её открывает код восстановления. Запишите этот код на бумаге и храните не в магазине.
 
 ### Уроки: работа на телефоне
 
 1. Подключите телефон к магазину. На компьютере нажмите «Подключить телефон», появится QR-код. На телефоне нажмите «Подключение к магазину», отсканируйте его, затем на компьютере нажмите «Разрешить». Если компьютера нет, телефон работает и один.
 2. Узнайте цену по коду. Большая кнопка внизу открывает камеру. Покажите ей код на коробке: выйдет цена и остаток в обоих магазинах. Прямо отсюда товар добавляется в список покупателя.
 3. Продавайте прямо у полки. Розовая кнопка показывает открытые списки. Соберите товары поиском или сканером, потом продайте здесь же или отправьте список на кассу. Кассир сразу увидит его на своём экране.
-4. Добавляйте товар с телефона. Нажмите «Новый товар»: отсканируйте код или выберите из каталога, потом впишите цену. В карточку можно сразу поставить фото.
-5. Пересчитайте и исправьте остаток. Откройте товар, нажмите «Пересчет и исправление» и напишите, сколько на самом деле стоит на полке. Старое и новое число и имя того, кто считал, останутся в истории.
-6. Посмотрите, что заканчивается. Фильтр «Заканчивается» оставит только те товары, которых осталось мало. Количество для заказа программа предлагает по скорости продаж.
-7. Напомните о долге. В разделе «Клиенты» сверху те, у кого срок прошёл. Кнопка «Напомнить» готовит текст, а вы его отправляете или звоните клиенту.
-8. Следите за продажами из дома. Вне Wi-Fi магазина телефон работает через интернет, данные в пути зашифрованы. Главный компьютер должен быть включён и подключён к интернету. Здесь же подтверждаете заявки на закупку.
-9. Увеличьте буквы. В настройках есть «Мои настройки»: размер букв, тёмная тема, звук сканера и уведомления каждый подбирает под себя.
+4. Отправьте чек в Telegram. Откройте чек и нажмите «Отправить»: картинка чека готова, а телефон спросит, в какое приложение её отправить: Telegram, WhatsApp или другое. Вместо картинки можно выбрать PDF или обычный текст. Для этого на телефоне должно стоять приложение 1.3.10 (APK), в старом уходит только текст. В этом примере картинка копируется или сохраняется в файл.
+5. Спросили товар, которого нет? Запишите. Если поиск ничего не нашёл или товара не хватает, появляется кнопка «Клиент спросил». Нажмите: запрос будет записан, и программа напомнит о нём, когда составляется заказ. Если клиент оставил телефон, программа напомнит сообщить ему, когда товар придёт.
+6. Добавляйте товар с телефона. Нажмите «Новый товар»: отсканируйте код или выберите из каталога, потом впишите цену. В карточку можно сразу поставить фото.
+7. Пересчитайте и исправьте остаток. Откройте товар, нажмите «Пересчет и исправление» и напишите, сколько на самом деле стоит на полке. Старое и новое число и имя того, кто считал, останутся в истории.
+8. Посмотрите, что заканчивается. Фильтр «Заканчивается» оставит только те товары, которых осталось мало. Количество для заказа программа предлагает по скорости продаж.
+9. Напомните о долге. В разделе «Клиенты» сверху те, у кого срок прошёл. Кнопка «Напомнить» готовит текст, а вы его отправляете или звоните клиенту.
+10. Следите за продажами из дома. Вне Wi-Fi магазина телефон работает через интернет, данные в пути зашифрованы. Главный компьютер должен быть включён и подключён к интернету. Здесь же подтверждаете заявки на закупку.
+11. Увеличьте буквы. В настройках есть «Мои настройки»: размер букв, тёмная тема, звук сканера и уведомления каждый подбирает под себя.

@@ -131,7 +131,9 @@ window.QO_HAQ = 1;
   Tayinlov: db.asg[id]   = {id, staff, br:<filial id>|'*', role, perms, term, on:1|0, at, up, by}
             perms — faqat tavsiyadan farqi: {kalit: true|false|son}; vaqtinchalik boʻlsa {kalit: {v: qiymat, to: vaqt}}
             term  — {k:'always'} | {k:'until', from, to} | {k:'days', days:[1..7], from, to} (1 = dushanba) | {k:'shift'}
-  Smena:    db.shift[id] = {id, staff, asg, br, from, to:0, dev}*/
+  Smena:    db.shift[id] = {id, staff, asg, br, from, to:0, dev}
+  Smenasiz ishlash (1.3.10): filialga umumiy — db.br[i].smz = 1; xodimga alohida istisno — db.asg[id].smz = 1 (smenasiz) | 2 (smena bilan), yoʻq — filialdagidek.
+            0 yozilmaydi: sinxronda «0» va «yoʻq» bir xil (yadro.js, teng)*/
 const QH = (function () {
   // doʻkonga ulangan qurilmada vaqt server soati boʻyicha: telefon soati notoʻgʻri boʻlsa ham muddat va smena adashmaydi
   const hozir = () => { try { const q = typeof window !== 'undefined' && window.QSync; if (q && q.ulangan && q.ulangan()) return q.soat(); } catch (e) { /* yoʻq */ } return Date.now(); };
@@ -157,13 +159,14 @@ const QH = (function () {
   // tur: 'ha' — ha/yoʻq, 'son' — chegara (0 = yoʻq). joyida:1 — faqat smena ochilgan joyda (naqd pul, tovar qabul qilish va berish, sanoq).
   // qadam: huquq oynasida taklif qilinadigan chegaralar. qol: N — chegara qoʻlda ham yoziladi, koʻpi bilan N xonali butun son (dastur egasi, 28-dekabr 2026: chegirma chegarasi).
   // t: tavsiya, lavozimlar tartibida: egasi, filial, sotuvchi, kassir, omborchi, taminotchi, hisobchi, yordamchi.
-  // xavf: shu huquq tavsiyada yoʻq lavozimga berilsa chiqadigan izoh.
+  // xavf: shu huquq tavsiyada yoʻq lavozimga berilsa chiqadigan izoh. yum: shu lavozimga berish odatiy hol, izoh faqat eslatadi (jiddiy ogohlantirish emas).
   const HUQUQ = [
     { k: 'royxat', g: 'savdo', nom: 'Xaridor roʻyxatini tuzish', izoh: 'Bir yoki bir necha xaridor roʻyxatini yozadi va kassaga yuboradi', tur: 'ha', t: [1, 1, 1, 1, 1, 0, 0, 1], xavf: 'Bu lavozim odatda xaridor bilan ishlamaydi.' },
     { k: 'sotuv', g: 'savdo', nom: 'Sotish va chek', izoh: 'Toʻlovni oladi, chek beradi, qoldiq kamayadi', tur: 'ha', joyida: 1, t: [1, 1, 1, 1, 0, 0, 0, 0], xavf: 'Pul bilan ishlaydigan odam koʻpaysa, kamomadda kim javobgarligi noaniq qoladi.' },
     { k: 'kassa', g: 'savdo', nom: 'Kassani ochish va yopish', izoh: 'Smenadagi naqd pulni sanaydi va topshiradi', tur: 'ha', joyida: 1, t: [1, 1, 1, 1, 0, 0, 0, 0], xavf: 'Kassa bitta odamga biriktirilgani maʼqul.' },
     { k: 'qaytarish', g: 'savdo', nom: 'Tovarni qaytarib olish', izoh: 'Shu summagacha oʻzi qaytaradi, kattasi tasdiq bilan', tur: 'son', birlik: 'soʻm', qadam: [0, 100000, 200000, 500000, 1000000], joyida: 1, t: [MAX, 200000, 0, 0, 0, 0, 0, 0], xavf: 'Soxta qaytarish orqali kassadan pul chiqib ketishi mumkin.' },
     { k: 'bekor', g: 'savdo', nom: 'Chekni bekor qilish', izoh: 'Sotilgan chekni butunlay bekor qiladi', tur: 'ha', joyida: 1, t: [1, 1, 0, 0, 0, 0, 0, 0], xavf: 'Pul olinib, chek keyin bekor qilinsa, sotuv hisobotda koʻrinmaydi.' },
+    { k: 'ijara', g: 'savdo', nom: 'Ijaraga berish va qaytarib olish', izoh: 'Asbob va lesani beradi, qaytarib oladi, ijara puli va garovni oladi', tur: 'ha', joyida: 1, t: [1, 1, 1, 1, 0, 0, 0, 0], xavf: 'Ijara puli va garov ham kassaga tushadi: kim olgani aniq boʻlsin.' },
 
     { k: 'chegirma', g: 'narx', nom: 'Chegirma berish', izoh: 'Shu foizgacha oʻzi tushiradi, kattasi tasdiq bilan', tur: 'son', birlik: '%', qadam: [0, 3, 5, 10, 15, 20], qol: 2, t: [100, 5, 3, 0, 0, 0, 0, 0], xavf: 'Bu lavozim odatda narx kelishmaydi.' },
     { k: 'minnarx', g: 'narx', nom: 'Minimal narxdan past sotish', izoh: 'Kartochkadagi minimal narx toʻsmaydi', tur: 'ha', t: [1, 0, 0, 0, 0, 0, 0, 0], xavf: 'Tovar tannarxidan past, zarariga sotilishi mumkin.' },
@@ -200,6 +203,7 @@ const QH = (function () {
 
     { k: 'tasdiq', g: 'boshqaruv', nom: 'Soʻrovlarni tasdiqlash', izoh: 'Chegirma, nasiya, qaytarish soʻroviga oʻz chegarasida javob beradi', tur: 'ha', t: [1, 1, 0, 0, 0, 0, 0, 0], xavf: 'Oʻzining soʻrovini oʻzi tasdiqlashi mumkin.' },
     { k: 'xodim', g: 'boshqaruv', nom: 'Xodim qoʻshish va huquq berish', izoh: 'Faqat oʻzida bor huquqni bera oladi', tur: 'ha', t: [1, 0, 0, 0, 0, 0, 0, 0], xavf: 'Bu odam boshqalarga doʻkoningizga kirish ochib bera oladi.' },
+    { k: 'smenasizok', g: 'boshqaruv', nom: 'Smenasiz ishlashga ruxsat berish', izoh: 'Filialda yoki bitta xodimga smena ochmasdan ishlashni yoqadi va oʻchiradi', tur: 'ha', t: [1, 0, 0, 0, 0, 0, 0, 0], yum: 'filial', xavf: 'Smena ochilmasa, kun oxirida kassadagi pulni sanash va topshirish shart boʻlmaydi.' },
     { k: 'sozlama', g: 'boshqaruv', nom: 'Doʻkon sozlamalari', izoh: 'Filiallar, toʻlov turlari, chek, bildirishnoma', tur: 'ha', t: [1, 0, 0, 0, 0, 0, 0, 0], xavf: 'Sozlama hamma qurilmada oʻzgaradi.' },
     { k: 'masofadan', g: 'boshqaruv', nom: 'Istisno: joyidagi ishni masofadan qilish', izoh: 'Naqd pul, qabul, berish va sanoqni smenasiz, boshqa joydan ham bajaradi', tur: 'ha', t: [1, 0, 0, 0, 0, 0, 0, 0], xavf: 'Pul yoki tovarni koʻrmasdan tasdiqlash xato va suiisteʼmolga yoʻl ochadi.' }
   ];
@@ -290,7 +294,7 @@ const QH = (function () {
     if (m.from && t < m.from) return { ok: false, why: 'erta' };
     if (m.to && t > m.to) return { ok: false, why: 'tugagan' };
     if (m.k === 'days' && (m.days || []).indexOf(kun(t)) < 0) return { ok: false, why: 'kun' };
-    if (m.k === 'shift' && !(smena && !smena.to && (a.br === '*' || smena.br === a.br))) return { ok: false, why: 'smena' };
+    if (m.k === 'shift' && +a.smz !== 1 && !(smena && !smena.to && (a.br === '*' || smena.br === a.br))) return { ok: false, why: 'smena' };          // smz: 1 — shu xodimga smenasiz ishlash alohida yoqilgan
     return { ok: true, why: '' };
   }
   const KUNLAR = ['', 'dushanba', 'seshanba', 'chorshanba', 'payshanba', 'juma', 'shanba', 'yakshanba'];
@@ -308,7 +312,27 @@ const QH = (function () {
   const tayinlov = (db, staffId) => list(db && db.asg).filter((a) => a.staff === staffId);
   // xodimning ochiq smenasi (bitta boʻladi)
   function smena(db, staffId) { return list(db && db.shift).filter((s) => s.staff === staffId && !s.to).sort((a, b) => b.from - a.from)[0] || null; }
-  const joy = (db, br) => { const b = br && db && db.br && db.br.find ? db.br.find((x) => x.id === br) : null; return b ? b.name : 'bu filial'; };
+  const filial = (db, br) => (br && db && db.br && db.br.find ? db.br.find((x) => x.id === br) : null) || null;
+  const joy = (db, br) => { const b = filial(db, br); return b ? b.name : 'bu filial'; };
+
+  // ---------------------------------------------------------------- smenasiz ishlash
+  const SMZ = 139;            // shu raqamli serverdan boshlab asosiy qurilma smenasiz ishni qabul qiladi (sinxron.js, SRV)
+  // asosiy qurilmadagi dastur eski boʻlsa, smenasiz sotuvni u rad etardi: ilova ham eskicha, smena bilan ishlaydi. Serverning oʻz koʻrinishida (view) mahsulotlar yoʻq: u har doim biladi
+  const smzBiladi = (db) => { try { const q = typeof window !== 'undefined' && window.QSync; return !(db && db.p && q && q.ulangan && q.ulangan()) || +(db.cfg || {}).srv >= SMZ; } catch (e) { return true; } };
+  const smzFilial = (db, br) => { const b = filial(db, br); return !!b && +b.smz === 1 && smzBiladi(db); };          // filialga umumiy
+  /* Xodim shu joyda smena ochmasdan ishlaydimi. Tartib: 1) shu filialdagi tayinlovining istisnosi, 2) hamma filialdagi tayinlovining istisnosi, 3) filialning umumiy rejimi.
+     Muddati «Smena vaqtida» boʻlgan tayinlov — shaxsiy shart: unga filialning umumiy rejimi taʼsir qilmaydi. br boʻsh — tayinlovi bor joylarning birortasida */
+  function smenasiz(db, staffId, br, now) {
+    const t = now || hozir(), A = tayinlov(db, staffId).filter((a) => a.on && (!br || a.br === '*' || a.br === br));
+    if (!A.length) return false;
+    if (!br) return ((db && db.br) || []).some((b) => smenasiz(db, staffId, b.id, t));
+    const ish = A.filter((a) => { const w = amalda(a, t, null); return w.ok || w.why === 'smena'; });
+    for (const L of [ish.filter((a) => a.br !== '*'), ish.filter((a) => a.br === '*')]) {
+      if (L.some((a) => +a.smz === 1)) return smzBiladi(db);
+      if (L.some((a) => +a.smz === 2 || (a.term && a.term.k === 'shift'))) return false;
+    }
+    return ish.length > 0 && smzFilial(db, br);
+  }
   const WHY = {
     xodim: () => 'Xodim topilmadi yoki ishdan boʻshatilgan.',
     joy: (d, h, br) => joy(d, br) + ' uchun tayinlov yoʻq.',
@@ -343,7 +367,7 @@ const QH = (function () {
       if (!bor(v)) return;
       if (h.joyida && !egami(a) && !P.masofadan) {
         const at = br || (a.br === '*' ? '' : a.br);
-        if (!sm || sm.to || (at && sm.br !== at)) { far = true; return; }
+        if ((!sm || sm.to || (at && sm.br !== at)) && !smenasiz(db, staffId, at, now)) { far = true; return; }
       }
       const n = h.tur === 'son' ? v : 1;
       if (!best || n > best.n) best = { n, a };
@@ -367,7 +391,8 @@ const QH = (function () {
     HUQUQ.forEach((h) => {
       const v = F[h.k], t = T[h.k];
       if (!bor(v)) return;
-      if (!bor(t)) { if (h.xavf) out.push({ tur: 'mos', k: h.k, sev: ['sanoqok', 'hisobdan', 'xodim', 'eksport', 'masofadan', 'minnarx', 'tannarx', 'narx', 'limit', 'bekor'].indexOf(h.k) >= 0 ? 2 : 1, txt: '«' + h.nom + '» odatda ' + L.nom.toLowerCase() + 'ga berilmaydi. ' + h.xavf, fix: 'Oʻchirish' }); }
+      if (h.yum === L.k) { out.push({ tur: 'mos', k: h.k, sev: 1, txt: h.xavf, fix: 'Oʻchirish' }); return; }
+      if (!bor(t)) { if (h.xavf) out.push({ tur: 'mos', k: h.k, sev: ['sanoqok', 'hisobdan', 'xodim', 'smenasizok', 'eksport', 'masofadan', 'minnarx', 'tannarx', 'narx', 'limit', 'bekor'].indexOf(h.k) >= 0 ? 2 : 1, txt: '«' + h.nom + '» odatda ' + L.nom.toLowerCase() + 'ga berilmaydi. ' + h.xavf, fix: 'Oʻchirish' }); }
       else if (h.tur === 'son' && v > t * 2) out.push({ tur: 'katta', k: h.k, sev: v > t * 4 ? 2 : 1, txt: '«' + h.nom + '»: ' + daraja(h, v) + '. Tavsiya ' + daraja(h, t) + '.', fix: daraja(h, t) + ' qilish' });
     });
     const oz = OZAK[L.k];
@@ -406,13 +431,14 @@ const QH = (function () {
     return HUQUQ.filter((h) => bor(F[h.k]) && (!bor(G[h.k]) || (h.tur === 'son' && F[h.k] > G[h.k]))).map((h) => h.k);
   }
 
-  return { v: 1, MAX, LAVOZIM, GURUH, HUQUQ, JUFT, KERAK, KUNLAR, lavozim, huquq, tavsiya, yigma, farq, amalda, muddat, smena, tayinlov, joylar, can, ogoh, oshiq, qiymat: (k, v) => (HI[k] ? daraja(HI[k], v) : ''), bor, kun };
+  return { v: 1, MAX, LAVOZIM, GURUH, HUQUQ, JUFT, KERAK, KUNLAR, SMZ, lavozim, huquq, tavsiya, yigma, farq, amalda, muddat, smena, smenasiz, smzFilial, smzBiladi, tayinlov, joylar, can, ogoh, oshiq, qiymat: (k, v) => (HI[k] ? daraja(HI[k], v) : ''), bor, kun };
 })();
 /*qo-huquq:end*/
 
 /*qo-yadro:begin v1 — sinxron yadrosi: bazadagi oʻzgarishni yozuvlarga aylantirish va yozuvni bazaga qoʻyish. Ilova va server shu bitta fayldan foydalanadi.
   Baza (qo-db-v1) mayda yozuvlarga boʻlinadi: p/<id> — kartochka, s/<id>|<filial> — qoldiq va zaxira qoidasi, br, grp, ok, lim, staff, asg, shift, ev, jur, list, buy, kochir, cfg,
   cu/<id> — mijoz {name, tel, typ, limit}: xaridi, qarzi va toʻlov intizomini serverning oʻzi sotuv va toʻlovlardan hisoblaydi (cuQosh); cfg/sup:<id> — taʼminotchi {nom, kun, tel}, cfg/kom:<id> — kommunal hisob (faqat egasiniki, qo-kommunal.js),
+  ij/<id> — ijara shartnomasi, cfg/ijt:<id> — ijara narxi, cfg/ijb:<id> — ijaraga beriladigan buyum (qo-ijara.js),
   xar/<chek raqami> yoki xar/t<toʻlov id> — mijozning xaridlar tarixi (serverning oʻzi yozadi, xarQosh): {id, at, cust, b, by, sid, pay, sum, nas, L: [[mahsulot, miqdor, narx, qaytgan?]…], qs?, qat?, bk?} yoki {id, at, cust, b, by, t: 'pul', sum, pay},
   kun/<2026-12-22>|<filial> — kunlik savdo yigʻindisi (serverning oʻzi yozadi: s — savdo, n — chek, f — foyda, fs — tannarxi maʼlum savdo, h — soatlar, py — toʻlov turi, kc — kategoriya).
   Amallar (ops):
@@ -424,8 +450,11 @@ const QH = (function () {
     ['h', mahsulot, [[vaqt, kim, matn]…]] kartochka tarixiga qator*/
 const QY = (function () {
   const toza = (o) => Object.assign(Object.create(null), o);      // «__proto__» kabi nomlar yozuv turi deb olinmasin
-  const SX = toza({ p: {}, s: {}, br: { arr: 1 }, grp: { del: 1 }, ok: { val: 1, del: 1 }, lim: { val: 1, del: 1 }, staff: {}, asg: { del: 1 }, shift: {}, ev: { arr: 1, max: 3000 }, jur: { arr: 1, max: 2000 }, list: { del: 1 }, buy: { del: 1 }, kochir: { del: 1 }, kun: {}, cfg: { val: 1, del: 1 }, cu: {}, xar: { srv: 1 } });          // srv — ilova bu yozuvlarni yubormaydi
-  const TART = ['br', 'staff', 'asg', 'shift', 'p', 's', 'grp', 'ok', 'lim', 'cfg', 'cu', 'list', 'buy', 'kochir', 'kun', 'ev', 'xar', 'jur'];
+  const SX = toza({ p: {}, s: {}, br: { arr: 1 }, grp: { del: 1 }, ok: { val: 1, del: 1 }, lim: { val: 1, del: 1 }, staff: {}, asg: { del: 1 }, shift: {}, ev: { arr: 1, max: 3000 }, jur: { arr: 1, max: 2000 }, list: { del: 1 }, buy: { del: 1 }, kochir: { del: 1 }, kun: {}, cfg: { val: 1, del: 1 }, cu: {}, xar: { srv: 1 }, ij: { del: 1, tx: 1 } });          // srv — ilova bu yozuvlarni yubormaydi
+  /* tx — keyin qoʻshilgan soha va u paydo boʻlgan bosqich (1 — 1.3.10). Eski ilova tanimagan sohasining yozuvlarini tashlab yuboradi, hisobchisi (cur) esa oldinga ketadi. Yangilangach ilova almashuvda «tx» (maʼlumoti toʻliq
+     boʻlgan bosqich) ni aytadi, server shunday yozuvlar bor boʻlsagina bir marta boshidan beradi. Yangi soha qoʻshilsa, tx ham yozilsin: chiqib boʻlgan versiyadan keyingisida bittaga katta raqam */
+  const TX = Object.keys(SX).reduce((a, c) => Math.max(a, SX[c].tx || 0), 0);
+  const TART = ['br', 'staff', 'asg', 'shift', 'p', 's', 'grp', 'ok', 'lim', 'cfg', 'cu', 'list', 'buy', 'kochir', 'ij', 'kun', 'ev', 'xar', 'jur'];
   const SON = toza({ q: 1, band: 1, way: 1 });
   const HMAX = 40;
   const P0 = () => ({ id: '', art: '', name: '', cat: 0, unit: 'dona', pack: '', bc: '', mxik: '', brand: '', made: 'UZ', sup: 'QK', price: 0, cost: 0, floor: 0, wq: 0, wp: 0, cp: {}, props: [], tags: [], img: 0, grp: '', del: 0, s: {}, idle: 0, at: 0, up: 0, by: '', hist: [] });
@@ -650,7 +679,7 @@ const QY = (function () {
   const NARX = { price: 1, wp: 1, wq: 1, floor: 1, cost: 1, chg: 1 };
   const TIZIM = { idle: 1, up: 1, by: 1, at: 1, n: 1, id: 1, origin: 1 };
   /* talab(op, txn) → null (hammaga mumkin) yoki {k: [istalgan bittasi], br: filial yoki [filiallar]} yoki {maxsus: 'xodim'|'smena'|'egasi'|'holat'}
-     holat — kassadagi roʻyxat, buyurtma, koʻchirish: kim nimani oʻzgartirishi yozuvning hozirgi holatiga bogʻliq, buni server hal qiladi (holatOp) */
+     holat — kassadagi roʻyxat, buyurtma, koʻchirish, ijara: kim nimani oʻzgartirishi yozuvning hozirgi holatiga bogʻliq, buni server hal qiladi (holatOp) */
   function talab(op, txn) {
     const t = op[0], w = txn.w || '', B = txn.br || '';
     if (t === 'n') return { k: ['sanoq', 'sanoqok'], br: op[2] };
@@ -681,16 +710,21 @@ const QY = (function () {
     if (c === 's') return { k: w === 'branch' ? ['sozlama'] : ['qoida', 'yangi'], br: String(op[2]).split('|')[1] };
     if (c === 'grp') return { k: ['katalog', 'yangi'], br: '' };
     if (c === 'ok') return { k: ['katalog', 'narx', 'tasdiq'], br: '' };
+    if (c === 'br' && f === 'smz') return { k: ['smenasizok'], br: String(op[2]) };          // smenasiz ishlash (huquq.js): filial sozlamasiga tegmaydigan boshqaruvchi ham yoqa oladi, egasi ruxsat bergan boʻlsa
+    if (c === 'ev' && t === 'u' && op[3].t === 'kas') return { k: ['kassa'], br: op[3].b || B };          // kassa sanogʻi (qo-smenasiz.js)
     if (c === 'lim') return { k: ['xodim'], br: '' };
     if (c === 'cfg' && String(op[2]).indexOf('sup:') === 0) return { k: ['taminot', 'sozlama'], br: '' };
     if (c === 'cfg' && String(op[2]).indexOf('kom:') === 0) return { maxsus: 'egasi' };          // kommunal hisoblar (qo-kommunal.js)
+    if (c === 'cfg' && String(op[2]).indexOf('sor:') === 0) return { maxsus: 'sorov' };          // «Mijoz soʻradi» (qo-soragan.js): har xodim yozadi
+    if (c === 'cfg' && String(op[2]).indexOf('ijt:') === 0) return { k: ['narx', 'sozlama'], br: '' };          // ijara narxlari (qo-ijara.js)
+    if (c === 'cfg' && String(op[2]).indexOf('ijb:') === 0) return { k: ['ijara', 'narx', 'sozlama'], br: B };          // ijaraga beriladigan buyumlar: soni yoʻqolganda ham kamayadi
     if (c === 'br' || c === 'cfg') return { k: ['sozlama'], br: '' };
     if (c === 'cu') return t === 'd' ? { maxsus: 'egasi' } : { k: f === 'nd' || f === 'chg' ? ['narx', 'limit'] : [f === 'limit' ? 'limit' : 'mijoz'], br: '' };          // nd — mijoz turi, chg — shaxsiy chegirmasi: narxini oʻzgartiradi
     if (c === 'staff' || c === 'asg') return { maxsus: 'xodim' };
     if (c === 'shift') return { maxsus: 'smena' };
     if (c === 'ev') { if (t === 'd') return { maxsus: 'egasi' }; const e = t === 'u' ? op[3] : {}; if (e.t === 'sale' || e.t === 'pd') return { k: ['sotuv'], br: e.b || B }; if (e.t === 'pul') return { k: ['qarz'], br: e.b || B }; if (e.t === 'br') return { k: ['sozlama'], br: '' }; if (e.t === 'ret') return { k: [e.bk ? 'bekor' : 'qaytarish'], br: e.b || B }; return null; }
     if (c === 'jur') return t === 'u' ? null : { maxsus: 'egasi' };
-    if (c === 'list' || c === 'buy' || c === 'kochir') return { maxsus: 'holat' };
+    if (c === 'list' || c === 'buy' || c === 'kochir' || c === 'ij') return { maxsus: 'holat' };
     if (c === 'kun' || c === 'xar') return { maxsus: 'server' };
     return { maxsus: 'egasi' };
   }
@@ -794,7 +828,21 @@ const QY = (function () {
   // toʻlov intizomi: yangi — hali xarid qilmagan, qarz — muddati oʻtgan qarzi bor, kech — kechikib toʻlagan, vaqtida — nasiyasini vaqtida toʻlaydi, naqd — nasiya olmaydi
   const cuHol = (c, now) => (c.ns && c.ns.length && now - c.ns[0][0] > QMUD * 864e5 ? 'qarz' : c.kq ? 'kech' : c.vq || (c.ns && c.ns.length) ? 'vaqtida' : c.nx ? 'naqd' : 'yangi');
 
-  return { v: 1, SU, QMUD, CUH, nasiyasi, xarMi, xarKalit, xarQosh, xarYig, xarTayyor, xarYoz, XMAX, cuQosh, cuHol, kunK, soatK, kunB, kunN, kunQosh, vaqti, SX, SON, HMAX, P0, S0, r3, nusxa, teng, bosh, id, kal, boshqa, har, yozuv, asos, farqla, ol, qoy, qayta, joyi, tarix, tartib, tartibla, birlashtir, talab, tashla };
+  /* ijara shartnomasi (db.ij, qo-ijara.js). Qismlari alohida maydonlarda turadi: q:<k> — qaytarib olindi, t:<k> — pul, r:<k>-<n> — taʼmir yakuni, x:<k> — shu qaytarish xato yozilgan edi.
+     ijQism(r, 'q'|'t') → vaqt tartibida, xato deb belgilangan qaytarishlarsiz; ijQol(r) → har qatordan hali qaytmagan dona; ijYopiq(r) — ish qolmagan (eskirsa oʻchirilishi mumkin) */
+  const ijBor = (v) => !!v && typeof v === 'object';
+  const ijQism = (r, h) => Object.keys(r || {}).filter((k) => k.slice(0, 2) === h + ':' && ijBor(r[k]) && !(h === 'q' && ijBor(r['x:' + k.slice(2)]))).map((k) => Object.assign({}, r[k], { id: k.slice(2) })).sort((a, b) => (+a.at || 0) - (+b.at || 0) || (a.id < b.id ? -1 : 1));
+  function ijQol(r) { const Q = (r.L || []).map((l) => +l.q || 0); ijQism(r, 'q').forEach((x) => (x.L || []).forEach((y) => { if (y[0] in Q) Q[y[0]] -= +y[1] || 0; })); return Q; }
+  function ijYopiq(r) {
+    if (r.st === 'bekor') return true;
+    if (ijQol(r).some((n) => n > 0)) return false;
+    let qarz = 0, gar = 0; const T = ijQism(r, 't'), g = r.gar || {}, berildi = (f) => T.some((t) => t[f] && !(t.q && ijBor(r['x:' + t.q])));
+    for (const x of ijQism(r, 'q')) { qarz += +x.sum || 0; for (let n = 0; n < (x.L || []).length; n++) { const y = x.L[n], t = r['r:' + x.id + '-' + n]; qarz += +y[3] || 0; if (y[2] === 'buz') { if (!ijBor(t)) return false; qarz += +t.jar || 0; } } }
+    T.forEach((t) => { qarz -= (+t.haq || 0) + (+t.jar || 0); gar += +t.gar || 0; });
+    return qarz <= 0 && gar <= 0 && !(g.pas && !berildi('pas')) && !(g.buy && !berildi('buy'));
+  }
+
+  return { v: 1, SU, ijQism, ijQol, ijYopiq, QMUD, CUH, nasiyasi, xarMi, xarKalit, xarQosh, xarYig, xarTayyor, xarYoz, XMAX, cuQosh, cuHol, kunK, soatK, kunB, kunN, kunQosh, vaqti, SX, TX, SON, HMAX, P0, S0, r3, nusxa, teng, bosh, id, kal, boshqa, har, yozuv, asos, farqla, ol, qoy, qayta, joyi, tarix, tartib, tartibla, birlashtir, talab, tashla };
 })();
 /*qo-yadro:end*/
 
@@ -1050,7 +1098,7 @@ const QSyncYasa = function (W, O) {
     if (d && d.p && d.br) { W.__qoDB = { db: d }; return d; }
     return null;
   }
-  const bosh = () => ({ v: 1, rev: 0, at: vaqt(), me: '', seq: { day: '', n: 0, art: (W.QO_PFX || new Array(17).fill(0)).map(() => 0), rcn: 0, g: 0, ev: 0 }, br: [], ids: [], p: {}, grp: {}, ev: [], ok: {}, staff: {}, asg: {}, shift: {}, jur: [], list: {}, buy: {}, lim: {}, kochir: {}, kun: {}, cfg: {}, cu: {} });
+  const bosh = () => ({ v: 1, rev: 0, at: vaqt(), me: '', seq: { day: '', n: 0, art: (W.QO_PFX || new Array(17).fill(0)).map(() => 0), rcn: 0, g: 0, ev: 0 }, br: [], ids: [], p: {}, grp: {}, ev: [], ok: {}, staff: {}, asg: {}, shift: {}, jur: [], list: {}, buy: {}, lim: {}, kochir: {}, ij: {}, kun: {}, cfg: {}, cu: {} });
   function bazaYoz(d, nima) {
     d.rev = (d.rev || 0) + 1;
     W.__qoDB = { db: d };
@@ -1080,7 +1128,7 @@ const QSyncYasa = function (W, O) {
       const x = { id: id('x'), t: vaqt(), c: hozir(), k: S.now || 0, w: String(belgi || ''), ops: T.slice(i, i + qism) };
       if (s.staff && s.staff !== S.staff) x.st = s.staff;
       if (s.br) x.br = s.br;
-      if (sm) x.fr = sm.br;
+      if (sm && !(s.br && s.br !== sm.br && QH.smenasiz(d, s.staff, s.br))) x.fr = sm.br;          // bu filialda smenasiz ishlayotgan boʻlsa, boshqa filialda ochiq qolgan smena «qayerdan turib» belgisini bermaydi
       N.push(x);
     }
     if (!yozN()) xabar('xotira');
@@ -1477,7 +1525,7 @@ const QSyncYasa = function (W, O) {
         const ab = yolAb = new AbortController();          // yolAb — Wi-Fi qaytganda (lanQayta) har qanday Drive almashuvi, kutAb — yangi ish kelganda faqat kutib turgani toʻxtatiladi
         kutAb = kut ? ab : null;
         try {
-          r = await post('sinx', { dokon: d0.id, cur: S.cur || 0, kor: S.kor || '', avl: S.avl || '', bl: S.bl || '', tak, kut, txns: yub.map((x) => ({ id: x.id, t: x.t, k: x.k, w: x.w, st: x.st, br: x.br, fr: x.fr, ops: x.ops })) }, { kut, signal: ab.signal, muddat: yub.length ? 60000 : 20000 });
+          r = await post('sinx', { dokon: d0.id, cur: S.cur || 0, kor: S.kor || '', avl: S.avl || '', bl: S.bl || '', tx: (S.tx || 0) < QY.TX ? S.tx || 0 : undefined, tak, kut, txns: yub.map((x) => ({ id: x.id, t: x.t, k: x.k, w: x.w, st: x.st, br: x.br, fr: x.fr, ops: x.ops })) }, { kut, signal: ab.signal, muddat: yub.length ? 60000 : 20000 });
         } catch (e) {
           if (ab.signal.aborted) { if (!korinadi() && !N.length && !bir && !kutuvchi.length && S.server && S.server.yol === 'drive') break; continue; }          // yashirin sahifa Drive da kutib turmaydi
           throw e;
@@ -1552,6 +1600,7 @@ const QSyncYasa = function (W, O) {
     if (r.taklif !== undefined && r.taklif !== tak) { tak = r.taklif; tkesh.at = 0; if (tkesh.d) takliflarim(); xabar('taklif', { soni: tak }); try { if (W.dispatchEvent && typeof W.CustomEvent === 'function') W.dispatchEvent(new W.CustomEvent('qo-db', { detail: { what: 'taklif' } })); } catch (e) { /* yoʻq */ } }
     qoshQoy(r.qosh);
     if (r.tozala || (!S.cur && !S.boshi && !qabulBaza)) { qabulBaza = { db: bosh(), base: new Map(), eski: db() }; orqada = { cur: 0, boshi: 0, yangi: S.yangi }; }       // boshidan toʻliq olish: chetda yigʻiladi
+    { const y = Math.min(+r.tx || 0, QY.TX); if (y > (S.tx || 0)) { S.tx = y; yozS(); } }          // yangilangan ilova: shu bosqichgacha boʻlgan sohalar endi toʻliq (yadro.js, tx)
     if (qabulBaza) {
       QY.birlashtir(qabulBaza.db, qabulBaza.base, r.recs || [], []);
       S.cur = r.cur;
@@ -2018,7 +2067,7 @@ const QSyncYasa = function (W, O) {
 };
 /*qo-sync:end*/
 
-window.QSync = QSyncYasa(window, { ver: "1.3.9", nom: function () { try { return window.QOSinx && window.QOSinx.nom ? String(window.QOSinx.nom() || '') : ''; } catch (e) { return ''; } } });
+window.QSync = QSyncYasa(window, { ver: "1.3.10", nom: function () { try { return window.QOSinx && window.QOSinx.nom ? String(window.QOSinx.nom() || '') : ''; } catch (e) { return ''; } } });
 /*qo-db:begin v2 — umumiy maʼlumot: mahsulotlar, filiallar, rasmlar, hodisalar. Kanvasda localStorage, kompyuter ilovasida diskda.*/
 const QDB = (function () {
   const W = typeof window !== 'undefined' ? window : {};
@@ -2807,6 +2856,8 @@ const QDB = (function () {
     const ul = W.QSync && W.QSync.holat ? +W.QSync.holat().taklif || 0 : 0;
     if (ul && bor('xodim')) add({ id: 'ulan', oyna: 'taklif', title: ul > 1 ? ul + ' ta xodim ulanishni kutyapti' : 'Yangi xodim ulanishni kutyapti', sub: 'Kimligini koʻrib, «Tasdiqlash» ni bosing', prio: 'y', c: 'b', icon: 'clipboard', page: 'Xodimlar', btn: 'Koʻrish', roles: ['dir', 'bosh'] });
     const kom = W.QOKommunal && W.QOKommunal.vazifa(X); if (kom) add(kom);          // kommunal toʻlovlar: faqat egasiga (qo-kommunal.js)
+    if (W.QOSor) W.QOSor.vazifa(X, !X || X.owner() ? null : db.br.map((b) => b.id).filter(ichida)).forEach(add);          // mijozlar soʻragan, lekin boʻlmagan tovarlar (qo-soragan.js)
+    const ijr = W.QOIjara && W.QOIjara.vazifa(X); if (ijr) add(ijr);          // muddati oʻtgan yoki puli toʻlanmagan ijara (qo-ijara.js)
     const S = Object.keys(db.kochir || {}).map((k) => db.kochir[k]), sj = S.filter((x) => x.st === 'kut' && ichida(x.dan)), yl = S.filter((x) => x.st === 'yolda' && ichida(x.br));
     if (sj.length && bor('berish')) add({ id: 'jon', title: sj.length + ' ta koʻchirish soʻrovi joʻnatilmagan', sub: kop(sj.map((x) => qisqa(x.dan) + 'dan ' + qisqa(x.br) + 'ga, ' + x.lines.length + ' ta tovar')), prio: 'o', c: 'b', icon: 'swap', oyna: 'kochir', page: 'Ombor', btn: 'Joʻnatish', roles: ['dir', 'bosh', 'omb'] });
     if (yl.length && bor('qabul')) add({ id: 'kel', title: yl.length + ' ta yuk filialga yoʻlda', sub: kop(yl.map((x) => qisqa(x.dan) + 'dan ' + qisqa(x.br) + 'ga, ' + x.lines.length + ' ta tovar')), prio: 'o', c: 'b', icon: 'swap', oyna: 'kochir', page: 'Ombor', btn: 'Qabul qilish', roles: ['dir', 'bosh', 'omb'] });
@@ -4268,7 +4319,7 @@ const QOBulutYasa = function (W, O) {
 };
 /*qo-bulut:end*/
 
-window.QOBulut = QOBulutYasa(window, { ver: "1.3.9" });
+window.QOBulut = QOBulutYasa(window, { ver: "1.3.10" });
 })();
 if (!window.QOScan) {
 /* Ichida jsQR 1.4.0 — https://github.com/cozmo/jsQR, Apache License 2.0 (Copyright Cosmo Wolfe) */
@@ -6050,7 +6101,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     if (xato) { const er = m.querySelector('.e'); if (er && er.getBoundingClientRect) { const a = er.getBoundingClientRect(), c = m.getBoundingClientRect(); if (a.bottom > c.bottom + 1) m.scrollTop += Math.ceil(a.bottom - c.bottom) + 8; else if (a.top < c.top) m.scrollTop -= Math.ceil(c.top - a.top) + 8; } }
   }
   function kirit(x) { if (!V || !x.target.name) return; V.x[x.target.name] = x.target.value; if (x.target.name === 'kod' && String(x.target.value).replace(/\D/g, '').length === 6 && !band) { const b = root.querySelector('[data-ok]'); if (b) amal(b.getAttribute('data-ok')); } if (KI[V.n]) KI[V.n](V.x, x.target.name, x.target); }
-  function bos(x) { const b = x.target.closest('[data-a]'); if (b && !b.disabled) { x.preventDefault(); amal(b.getAttribute('data-a'), b.getAttribute('data-v') || ''); return; } if (x.target.classList && x.target.classList.contains('b') && V && !V.q && !V.k && !['ulash', 'qr', 'kutish', 'kod2', 'itov', 'ichek', 'ison', 'isup', 'imtah', 'imtol', 'ibsab'].includes(V.n)) yop(); }
+  function bos(x) { const b = x.target.closest('[data-a]'); if (b && !b.disabled) { x.preventDefault(); amal(b.getAttribute('data-a'), b.getAttribute('data-v') || ''); return; } if (x.target.classList && x.target.classList.contains('b') && V && !V.q && !V.k && !['ulash', 'qr', 'kutish', 'kod2', 'itov', 'ichek', 'ison', 'isup', 'imtah', 'imtol', 'ibsab'].concat(['ijbuy', 'ijtar', 'ijtol', 'ijtah', 'ijyar']).includes(V.n)) yop(); }
   // tugma 'joyida' qaytarsa, oyna qayta chizilmaydi: oʻzi kerakli joyini yangilagan
   async function amal(nom, v) {
     const f = AM[nom];
@@ -6717,7 +6768,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     if (E.some((e) => e.t === 'ret' && e.bk)) return yoq('Bu chek bekor qilingan');
     if (E.some((e) => e.t === 'ret')) return yoq('Bu chekdan tovar qaytarilgan, endi faqat qaytarish mumkin');
     const sm = s.sh && (db.shift || {})[s.sh];          // smena yozuvi shu qurilmada yoʻq boʻlsa — faqat oʻsha kuni
-    if (sm ? sm.to : Y().kunK(s.at) !== Y().kunK(vaqt())) return yoq('Smena yopilgan, endi faqat qaytarish mumkin');
+    if (sm ? sm.to : Y().kunK(s.at) !== Y().kunK(vaqt())) return yoq(s.sh ? 'Smena yopilgan, endi faqat qaytarish mumkin' : 'Kun tugagan, endi faqat qaytarish mumkin');          // smenasiz sotilgan chek — shu kun tugaguncha
     if (eskiServer(db)) return Object.assign(yoq(YANGILA + ', hozircha tovarni qaytarib oling'), { joy: 1 });
     const R = mumkin(X, 'bekor', s.b);
     if (!R.ok && !pinli(R)) return Object.assign(yoq(R.err), { joy: 1 });          // huquqi bor, lekin smenasi ochiq emas
@@ -7413,6 +7464,542 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
 })(typeof window !== 'undefined' ? window : globalThis);
 /*qo-kommunal:end*/
 
+/*qo-soragan:begin v1 — «Mijoz soʻradi»: mijoz soʻragan, lekin doʻkonda boʻlmagan (yoki yetmagan) tovarlar. Har xodim bir bosishda yozadi, taʼminot roʻyxati tuzilayotganda shular eslatiladi,
+  tovar kelganda telefonini qoldirgan mijozga xabar beriladi, qolgani esa hisobotda «yoʻqotilgan sotuv» boʻlib koʻrinadi.
+  db.cfg['sor:<id>'] = {at, b, k, n, q, u, bor, tel, m, cu, s, st, kel, t2, s2}
+    b — filial, k — mahsulot (katalogda boʻlmasa ''), n — nomi, q — nechta yetmadi (0 — aytilmagan), u — birligi, bor — oʻsha paytda shu filialda nechta bor edi
+    tel, m, cu — mijozning telefoni, ismi va kartasi (ixtiyoriy), s — yozgan xodim
+    kel — tovar kelgan vaqt (yukni qabul qilgan qurilma yozadi)          st: '' — ochiq, 'yop' — kerak emas, 'xab' — mijozga xabar berildi; t2, s2 — qachon va kim yopgani
+  QOSor.yoz(X, {k | n, q?, u?, br?, tel?, m?, cu?}) → {ok, id, nom, qayta: 1 — hozirgina yozilgan edi} | {ok: false, err, maydon}
+    tuzat(X, id, {n, q, tel, m, cu, k}) · yop(X, ids, 'yop'|'xab') · och(X, ids) — yopilganini qaytarish · ochir(X, id) — xato yozilgan
+    guruhlar({br: [..]?}) → [{kal, k, p, nom, u, n — necha marta, q, oxir, ids, tel — telefon qoldirganlar soni, br: {filial: {n, q}}, buy — buyurtma qilingan}] — ochiq va hali kelmaganlari, koʻp soʻralgani oldinda
+    xabarlar({br}?) → [{id, k, nom, u, q, bor, tel, m, at, b}] — tovari kelgan, mijoziga hali aytilmagan
+    hisob(kun, {br}?) → {n, m, sum, narxsiz, L: [{nom, u, k, n, q, sum}]} — yoʻqotilgan sotuv
+    belgila(X) → yangi kelganlari (qoldigʻi yetadigan boʻlganlarga kel qoʻyadi) · vazifa(X) → «bugungi ishlar» qatorlari · mumkin(X) — roʻyxatni koʻra oladimi · tosiq() — nega yozib boʻlmaydi*/
+(function (W) {
+  'use strict';
+  if (W.QOSor) return;
+  const B = () => W.qoDB || (typeof QDB !== 'undefined' ? QDB : null), H = () => W.QOHis, A = () => W.QOAmal, OLD = 'sor:', KUN = 864e5;
+  const SAQLA = 90, ENKOP = 1500, QAYTA = 60e3;          // kun: shundan eskisi oʻchadi · yozuvlar chegarasi · shu vaqt ichida oʻsha xodim oʻsha tovarni qayta bossa, yangi yozuv ochilmaydi
+  const qis = (v, n) => String(v === undefined || v === null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+  const bosh = (s) => s.charAt(0).toUpperCase() + s.slice(1);          // «kafel yelimi» → «Kafel yelimi»
+  const miq = (v) => { const n = Math.round(+String(v === undefined || v === null ? '' : v).replace(/\s/g, '').replace(',', '.') * 1000) / 1000; return n > 0 && n < 1e7 ? n : 0; };
+  const rad = (err, maydon) => ({ ok: false, err, txt: err, maydon: maydon || '' }), ha = (o) => Object.assign({ ok: true, err: '', txt: '' }, o);
+  const hozir = () => H().hozir(), son = (n) => A().son(n);
+
+  // ---------------------------------------------------------------- oʻqish
+  const bormi = (db, k) => !!(k && db.p[k] && !db.p[k].del);
+  // kartochkasi keyin ochilgan tovar: nomi aynan oʻsha boʻlsa, yozuv oʻzi unga bogʻlanadi
+  let nK = '', nX = {};
+  function nomdan(db, n) {
+    const k = (db.ids || []).length + '|' + (db.rev || 0);
+    if (k !== nK) { nK = k; nX = {}; B().list(db).forEach((p) => { const z = B().norm(p.name); if (!nX[z]) nX[z] = p.id; }); }
+    return nX[B().norm(n)] || '';
+  }
+  const ol = (id) => { const v = (B().load().cfg || {})[OLD + id]; return v ? Object.assign({ id }, v) : null; };
+  function hammasi() {
+    const db = B().load(), c = db.cfg || {}, L = [], eski = hozir() - SAQLA * KUN;
+    Object.keys(c).forEach((i) => {
+      if (i.indexOf(OLD) !== 0) return; const v = c[i]; if (!v || typeof v !== 'object' || !(+v.at > eski)) return;
+      const r = Object.assign({ id: i.slice(OLD.length) }, v); r.k = bormi(db, r.k) ? r.k : r.n ? nomdan(db, r.n) : ''; L.push(r);
+    });
+    return L;
+  }
+  // soʻralgani hozir bormi: yetmagan miqdor bor va yozilgan paytdagidan koʻp
+  const yetdi = (r) => { if (!r.k) return false; const q = A().erkin(r.k, r.b); return q > 0 && q >= (+r.q || 0) && q > Math.max(0, +r.bor || 0); };
+  const ochiq = (r) => !r.st && !r.kel && !yetdi(r);
+  const ichida = (o) => { const J = o && o.br ? [].concat(o.br) : null; return (r) => !J || J.indexOf('*') >= 0 || !r.b || J.indexOf(r.b) >= 0; };
+  const nomi = (r) => { const p = r.k && B().load().p[r.k]; return p ? p.name : r.n; };
+  const kalit = (k, n) => (k ? 'k:' + k : 'n:' + B().norm(n));
+  // buyurtma qilingan yoki yoʻldagi tovarlar: qayta eslatilmaydi, kelganda xabar beriladi
+  function kutilmoqda(db) {
+    const M = {};
+    Object.keys(db.buy || {}).forEach((i) => { const b = db.buy[i]; if (b.st !== 'kut' && b.st !== 'ok') return; (b.lines || []).forEach((l) => { const p = db.p[l.k]; if (p && !(b.got || {})[p.sup || '-']) M[l.k + '|' + b.br] = b.st; }); });
+    Object.keys(db.kochir || {}).forEach((i) => { const x = db.kochir[i]; if (x.st === 'kut' || x.st === 'yolda') (x.lines || []).forEach((l) => { M[l.k + '|' + x.br] = x.st; }); });
+    return M;
+  }
+  function guruhlar(o) {
+    const db = B().load(), G = {}, T = [], K = kutilmoqda(db);
+    hammasi().filter(ichida(o)).filter(ochiq).forEach((r) => {
+      const kal = kalit(r.k, r.n); let g = G[kal];
+      if (!g) { const p = r.k ? db.p[r.k] : null; g = G[kal] = { kal, k: r.k, p, nom: p ? p.name : r.n, u: p ? p.unit : r.u || '', n: 0, q: 0, oxir: 0, ids: [], tel: 0, br: {}, buy: '' }; T.push(g); }
+      g.n++; g.q = A().r3(g.q + (+r.q || 0)); g.ids.push(r.id); if (r.tel) g.tel++; if (r.at > g.oxir) g.oxir = r.at; if (!g.u && r.u) g.u = r.u;
+      const b = g.br[r.b] || (g.br[r.b] = { n: 0, q: 0 }); b.n++; b.q = A().r3(b.q + (+r.q || 0)); if (r.k && K[r.k + '|' + r.b]) b.buy = K[r.k + '|' + r.b];
+    });
+    T.forEach((g) => { const L = Object.keys(g.br).map((b) => g.br[b].buy); g.buy = L.length && L.every(Boolean) ? L[0] : ''; });
+    return T.sort((a, b) => b.n - a.n || b.oxir - a.oxir);
+  }
+  const xabarlar = (o) => hammasi().filter(ichida(o)).filter((r) => r.tel && !r.st && (r.kel || yetdi(r))).sort((a, b) => a.at - b.at).map((r) => { const p = B().load().p[r.k] || {}; return { id: r.id, k: r.k, nom: nomi(r), u: p.unit || r.u || '', q: +r.q || 0, bor: r.k ? A().erkin(r.k, r.b) : 0, tel: r.tel, m: r.m || '', cu: r.cu || '', at: r.at, b: r.b }; });
+  function hisob(kun, o) {
+    const db = B().load(), t = hozir() - (kun || 30) * KUN, G = {}, T = []; let n = 0, sum = 0;
+    hammasi().filter(ichida(o)).filter((r) => r.at >= t).forEach((r) => {
+      const kal = kalit(r.k, r.n), p = r.k ? db.p[r.k] : null, g = G[kal] || (T.push(kal), G[kal] = { nom: p ? p.name : r.n, u: p ? p.unit : r.u || '', k: r.k, n: 0, q: 0, sum: 0 }), q = +r.q || 1, s = p ? Math.round(q * (+p.price || 0)) : 0;
+      n++; g.n++; g.q = A().r3(g.q + q); g.sum += s; sum += s;
+    });
+    const L = T.map((k) => G[k]).sort((a, b) => b.sum - a.sum || b.n - a.n);
+    return { n, m: L.length, sum, narxsiz: L.filter((g) => !g.sum).length, L };
+  }
+
+  // ---------------------------------------------------------------- huquq: yozishga hamma xodimda bor. Roʻyxat va yopish — savdo yoki taʼminot bilan ishlaydigan odamda
+  const HQ = ['buyurtma', 'buyurtmaok', 'taminot', 'sozlama', 'sotuv', 'royxat', 'mijoz', 'yangi'];
+  const mumkin = (X) => { try { return !X || X.owner() || HQ.some((k) => X.has(k)); } catch (e) { return false; } };
+  // asosiy qurilma 1.3.10 dan eski: u bu yozuvni xodimdan olmaydi
+  const eskiServer = () => { const q = W.QSync; return !!(q && q.ulangan && q.ulangan()) && !(+((B().load().cfg || {}).srv) >= 139); };
+  const tosiq = () => { if (!eskiServer()) return ''; let t = 0; try { t = W.QSync.holat().hubTel; } catch (e) { /* holat yoʻq */ } return t ? 'Asosiy qurilmadagi dastur hali eski. Avval uni yangilang' : 'Asosiy kompyuterdagi dastur hali eski. Avval uni yangilang'; };
+
+  // ---------------------------------------------------------------- yozish
+  function saqla(O) {          // O: {id: yozuv yoki null}. Sozlama obyektining oʻzi oʻzgartirilmaydi, sinxron farqni shundan topadi
+    const db = B().load(), c = Object.assign({}, db.cfg);
+    Object.keys(O).forEach((id) => { if (O[id]) c[OLD + id] = O[id]; else delete c[OLD + id]; });
+    if (!(W.QSync && W.QSync.ulangan && W.QSync.ulangan())) {          // yolgʻiz qurilma eskilarini oʻzi oʻchiradi, ulangan doʻkonda buni server qiladi (sinxron.js tozalash)
+      const t = hozir() - SAQLA * KUN, L = Object.keys(c).filter((i) => i.indexOf(OLD) === 0).sort((x, y) => (+c[y].at || 0) - (+c[x].at || 0)); L.forEach((i, n) => { if (n >= ENKOP || !(+c[i].at > t)) delete c[i]; });
+    }
+    db.cfg = c; B().save(db, 'soragan');
+  }
+  const yangiId = (db) => { const c = db.cfg || {}; let id; do { id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6); } while (c[OLD + id]); return id; };
+  const toza = (r) => { const o = Object.assign({}, r); delete o.id; return o; };
+  function yoz(X, o) {
+    const t = tosiq(); if (t) return rad(t);
+    const db = B().load(), n0 = bosh(qis(o.n, 120)), k = bormi(db, o.k) ? o.k : n0 ? nomdan(db, n0) : '', p = k ? db.p[k] : null, n = p ? qis(p.name, 120) : n0;
+    if (!n || !/[\p{L}\d]/u.test(n)) return rad('Nima soʻraganini yozing', 'n');
+    const br = o.br || A().joy(X, db), men = X ? X.meId(db) : '', now = hozir(), q = miq(o.q), tel = A().telF(o.tel), kal = kalit(k, n);
+    const bor = hammasi().find((r) => r.s === men && r.b === br && !r.st && now - r.at < QAYTA && kalit(r.k, r.n) === kal);
+    const v = { at: now, b: br, k, n, q, u: p ? p.unit : qis(o.u, 12), bor: k ? Math.max(0, A().erkin(k, br)) : 0, tel, m: qis(o.m, 60), cu: qis(o.cu, 60), s: men, st: '' };
+    if (bor) { const z = Object.assign(toza(bor), { q: Math.max(+bor.q || 0, q) }, tel ? { tel, m: v.m, cu: v.cu } : {}); saqla({ [bor.id]: z }); return ha({ id: bor.id, nom: n, qayta: 1 }); }
+    const id = yangiId(db); saqla({ [id]: v });
+    return ha({ id, nom: n });
+  }
+  function tuzat(X, id, o) {
+    const r = ol(id), t = tosiq(), db = B().load(); if (t) return rad(t); if (!r) return rad('Bu yozuv oʻchirilgan');
+    const z = toza(r);
+    if (o.k !== undefined && bormi(db, o.k)) { z.k = o.k; z.n = qis(db.p[o.k].name, 120); z.u = db.p[o.k].unit; if (o.k !== r.k) z.bor = Math.max(0, A().erkin(o.k, r.b)); } else if (o.n !== undefined && bosh(qis(o.n, 120)) !== r.n) { z.n = bosh(qis(o.n, 120)); z.k = nomdan(db, z.n); if (!z.n) return rad('Nima soʻraganini yozing', 'n'); }
+    if (o.q !== undefined) z.q = miq(o.q);
+    if (o.tel !== undefined) { const d = String(o.tel || '').replace(/\D/g, ''); if (d && d.length < 9) return rad('Telefon raqami toʻliq emas', 'tel'); z.tel = A().telF(o.tel); }
+    if (o.m !== undefined) z.m = qis(o.m, 60);
+    if (o.cu !== undefined) z.cu = qis(o.cu, 60);
+    saqla({ [id]: z });
+    return ha({ id, nom: z.n });
+  }
+  function hal(X, L, st) {
+    const t = tosiq(), O = {}, men = X ? X.meId(B().load()) : ''; if (t) return rad(t);
+    [].concat(L).forEach((id) => { const r = ol(id); if (r) O[id] = Object.assign(toza(r), st ? { st, t2: hozir(), s2: men } : { st: '', t2: 0, s2: '' }); });
+    if (!Object.keys(O).length) return rad('Bu yozuv oʻchirilgan');
+    saqla(O); return ha({ n: Object.keys(O).length });
+  }
+  const yop = (X, L, st) => hal(X, L, st === 'xab' ? 'xab' : 'yop'), och = (X, L) => hal(X, L, '');
+  const ochir = (X, id) => { const t = tosiq(); if (t) return rad(t); if (!ol(id)) return rad('Bu yozuv oʻchirilgan'); saqla({ [id]: null }); return ha({ id }); };
+  /* tovar kelgani shu qurilmada yozilganda: soʻralgani yetadigan boʻlganlar belgilanadi, keyin u yana sotilib tugasa ham mijozga aytish unutilmaydi */
+  function belgila(X) {
+    if (tosiq()) return [];
+    const L = hammasi().filter((r) => !r.st && !r.kel && yetdi(r)); if (!L.length) return [];
+    const O = {}, t = hozir(); L.forEach((r) => { const v = ol(r.id); if (v) O[r.id] = Object.assign(toza(v), { k: r.k, kel: t }); });
+    saqla(O); return L.map((r) => ({ id: r.id, k: r.k, nom: nomi(r), tel: r.tel, m: r.m, b: r.b }));
+  }
+
+  // ---------------------------------------------------------------- «bugungi ishlar» (qo-hisobot.js vazifa)
+  function vazifa(X, J) {
+    const T = [], db = B().load(), me = X ? X.meId(db) : '', bor = (...K) => !X || X.owner() || K.some((k) => X.has(k)), o = J ? { br: J } : undefined;
+    const kop = (L) => { const N = [...new Set(L)]; return N.slice(0, 3).join(', ') + (N.length > 3 ? ' va yana ' + (N.length - 3) + ' ta' : ''); };
+    if (mumkin(X)) { const L = xabarlar(o); if (L.length) T.push({ id: 'sorx', oyna: 'soragan', bol: 'xab', title: L.length > 1 ? L.length + ' ta mijoz kutgan tovar keldi' : (L[0].m || 'Mijoz') + ' kutgan tovar keldi', sub: 'Xabar bering: ' + kop(L.map((r) => r.nom)), prio: 'o', c: 'g', icon: 'cart', page: 'Mijozlar', btn: 'Xabar berish', roles: ['dir', 'bosh', 'sot'] }); }
+    if (bor('buyurtma', 'buyurtmaok', 'taminot')) { const G = guruhlar(o).filter((g) => !g.buy); if (G.length) T.push({ id: 'sor', oyna: 'soragan', bol: '', title: 'Mijozlar ' + G.length + ' ta yoʻq tovarni soʻradi', sub: kop(G.map((g) => g.nom + (g.n > 1 ? ' (' + g.n + ' marta)' : ''))), prio: 'p', c: 'p', icon: 'cart', page: 'Xarid', btn: 'Koʻrish', roles: ['dir', 'bosh', 'omb'] }); }
+    return T;
+  }
+  W.QOSor = { v: 1, SAQLA, yoz, tuzat, yop, och, ochir, ol, hammasi, guruhlar, xabarlar, hisob, belgila, vazifa, mumkin, tosiq, miq, son };
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-soragan:end*/
+
+/*qo-ijara:begin v1 — asbob va lesa ijarasi: narx guruhlari, ijaraga beriladigan buyumlar, berish, qaytarib olish, pul, garov, jarima va taʼmir.
+  Ijaradagi buyum sotiladigan tovar emas: soni qoldiqdan alohida yuritiladi. Puli smena kassasida koʻrinadi (qo-xodim.js sold), savdo hisobotiga qoʻshilmaydi.
+  Qoidalar (doʻkon egalarining talabi, 2-yanvar 2027):
+    asbobda vaqt pogʻonalari (2 soat, 5 soat, sutka); pogʻonadan oʻtsa, keyingisi toʻliq olinadi; lesada bir dona bir kun, oʻzi va taxtasi bilan narxi har xil;
+    keyingi kunga 5 daqiqa oʻtsa ham 2 kun; lekin yakuniy summani buyumni qabul qilayotgan odam oʻzi oʻzgartira oladi (toʻsilmaydi, jurnalga yoziladi);
+    garov — pul, pasport yoki boshqa buyum; pul berishda ham, qaytarishda ham olinadi; buzilsa yoki qaytmasa — jarima, yoki olgan odam oʻzi taʼmirlab beradi.
+  db.cfg['ijt:<id>'] = {nom, tur: 'soat', P: [[soat, narx]…]} yoki {nom, tur: 'kun', V: [[turi, narx]…]} — narx guruhi. soat: 1…23 yoki 24 ga karrali (24 — sutka); V — bir dona, bir kun
+  db.cfg['ijb:<id>'] = {nom, t: narx guruhi, q: {filial: nechta bor}, jar: yoʻqolsa necha pul, gar: odatdagi garov puli}
+  db.ij[id] = {id, no, br, kim, by, role, at, cu, ism, tel, L: [{i: buyum, nom, tn: turi, q: dona, t: shu paytdagi narxi {tur: 'soat', P} | {tur: 'kun', p}}], reja: qaytishi kerak vaqt yoki 0,
+      gar: {pas: 1, buy: '…'} — garovdagi buyumlar (puli t: da), izoh, st: 'bekor'?, bk: {at, by, sid, why}?}
+    Keyin qoʻshiladigan qismlar alohida maydonlarda: ikki qurilmada bir vaqtda yozilgani ham yoʻqolmaydi (yadro.js ijQism, ijQol; server tekshiradi):
+    'q:<k>' = {at, by, sid, L: [[qator, dona, 'ok'|'buz'|'yoq', jarima, 1 — mijoz oʻzi taʼmirlaydi]…], hisob: vaqt boʻyicha chiqqani, sum: olinadigani, sab?} — qaytarib olindi
+    't:<k>' = {at, by, sid, sh, pay, haq, jar, gar, pas?, buy?, q?} — pul: haq — ijaraga, jar — jarimaga, gar — garov (+ olindi, − qaytarildi); pas, buy: 1 — garovdagi buyum qaytarildi
+    'r:<k>-<n>' = {at, by, sid, st: 'ok'|'yoq', jar} — buzilgani tuzatildi yoki yaroqsiz boʻldi           'x:<k>' = {at, by, sid} — shu qaytarish xato yozilgan edi
+  QOIjara.narxi(t, daqiqa) → {bir, gap, kun|soat} · soz — soʻzlar · tariflar() · tarif(id) · tarifSaqla(X, {id?, nom, tur, P|V}) · tarifOchir(X, id) · tarifGap(t) → «2 soat — 20 000, sutka — 50 000»
+    buyumlar(br, q?) → [{id, h, t, bor, band, tamir, ozod, qachon}] · buyum(id) · buyumSaqla(X, {id?, nom, t, n, br, jar, gar}) · buyumOchir(X, id)
+    ol(id) · holat(r, vaqt?) → R (pastda) · royxat(X, {br, f, q}) → [{id, r, R}] · sonlar(X, br) · tushum(X, br, dan, gacha) · buyumTushum(X, br, dan, gacha) · mijozniki(cu, tel)
+    ber(X, o) · qabulHisob(r, o) · qabul(X, id, o) · tolaHisob(r, o) · tola(X, id, o) · uzay(X, id, vaqt) · tahrir(X, id, o) · tamir(X, id, k, o) · qaytma(X, id, k) · bekor(X, id, why)
+    vazifa(X) → «bugungi ishlar» uchun bitta qator yoki null · kechlar(X) — muddati oʻtganlari (eslatma uchun)*/
+(function (W) {
+  'use strict';
+  if (W.QOIjara) return;
+  const B = () => W.qoDB || (typeof QDB !== 'undefined' ? QDB : null), A = () => W.QOAmal, H = () => W.QOHis, Y = () => W.qoYadro || (typeof QY !== 'undefined' ? QY : null);
+  const DQ = 6e4, KUN = 864e5, SUM = 1e11, TO = 'ijt:', BO = 'ijb:', QKOP = 40, BKOP = 400, TKOP = 60, DKOP = 100000, SAQ = 1200;
+  const pul = (n) => A().pul(n), vaqt = () => H().hozir();
+  const butun = (v) => { const n = Math.round(+v); return isFinite(n) ? n : 0; };
+  const qisqart = (v, n) => String(v === undefined || v === null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+  const rad = (err, maydon) => ({ ok: false, err, txt: err, maydon: maydon || '' }), ha = (o) => Object.assign({ ok: true, err: '', txt: '' }, o);
+  const obyekt = (v) => !!v && typeof v === 'object';
+
+  // ---------------------------------------------------------------- narx
+  const soatN = (h) => (h % 24 ? h + ' soat' : h === 24 ? 'sutka' : h / 24 + ' kun');
+  const daq = (a, z) => Math.max(0, Math.floor((z - a) / DQ));          // toʻliq daqiqa: 10:00 da berilib, 12:00:40 da qaytsa — 2 soat
+  const davr = (m) => { const k = Math.floor(m / 1440), s = Math.floor((m % 1440) / 60), d = m % 60; return k ? (s ? k + ' kun ' + s + ' soat' : d ? k + ' kun ' + d + ' daqiqa' : k + ' kun') : s ? (d ? s + ' soat ' + d + ' daqiqa' : s + ' soat') : d + ' daqiqa'; };
+  // D kunni yopadigan eng arzon yigʻindi. K = [[soat, narx]…], hammasi kunlik
+  function kunlar(K, D) {
+    const f = [0], y = [null], T = [];
+    for (let d = 1; d <= D; d++) { f[d] = Infinity; K.forEach((x) => { const n = f[Math.max(0, d - x[0] / 24)] + x[1]; if (n < f[d]) { f[d] = n; y[d] = x; } }); }
+    for (let d = D; d > 0; d -= y[d][0] / 24) { const x = T.find((z) => z[0] === y[d][0]); if (x) x[2]++; else T.push([y[d][0], y[d][1], 1]); }
+    return { sum: f[D], gap: T.length > 1 ? T.map((x) => (x[2] > 1 ? x[2] + ' × ' : '') + soatN(x[0])).join(' + ') : T[0][0] === 24 ? T[0][2] + ' kun × ' + pul(T[0][1]) : (T[0][2] > 1 ? T[0][2] + ' × ' : '') + soatN(T[0][0]) + ' narxi' };
+  }
+  /* bitta dona m daqiqa turgani uchun necha pul. Soatlik pogʻonaga sigʻsa — oʻshaniki; sutkadan oʻtsa har boshlangan kun toʻliq (24 soatu 5 daqiqa — 2 kun).
+     Hafta yoki oy narxi ham yozilgan boʻlsa, mijozga eng arzoni. Kunlik narxi umuman yoʻq boʻlsa, eng uzun pogʻona takrorlanadi */
+  function narxi(t, m) {
+    const D = Math.min(4000, Math.max(1, Math.ceil(m / 1440)));
+    if (t.tur === 'kun') return { bir: D * (+t.p || 0), kun: D, gap: D + ' kun × ' + pul(t.p) };
+    const P = (t.P || []).slice().sort((a, b) => a[0] - b[0]), S = P.filter((x) => x[0] < 24), K = P.filter((x) => x[0] >= 24); let z = null;
+    const ol_ = (o) => { if (!z || o.bir < z.bir) z = o; };
+    S.forEach((x) => { if (m <= x[0] * 60) ol_({ bir: x[1], soat: x[0], gap: x[0] + ' soat narxi' }); });
+    if (K.length) { const k = kunlar(K, D); ol_({ bir: k.sum, kun: D, gap: k.gap }); }
+    if (!z && S.length) { const u = S[S.length - 1], n = Math.max(1, Math.ceil(m / (u[0] * 60))); z = { bir: n * u[1], soat: n * u[0], gap: n + ' × ' + u[0] + ' soat' }; }
+    return z || { bir: 0, kun: D, gap: '' };
+  }
+  const tarifGap = (t) => (t.tur === 'kun' ? (t.V || []).map((x) => (x[0] ? x[0] + ' — ' : '') + pul(x[1])).join(', ') + ' soʻm, bir kun' : (t.P || []).map((x) => soatN(x[0]) + ' — ' + pul(x[1])).join(', ') + ' soʻm');
+  const nomi = (l) => l.nom + (l.tn ? ' (' + l.tn + ')' : '');
+
+  // ---------------------------------------------------------------- huquq. Asosiy qurilma 1.3.10 dan eski boʻlsa, u ijara yozuvini tanimaydi, shuning uchun avval oʻsha yangilanadi
+  const mumkinK = (X, br) => A().mumkin(X, 'ijara', br);
+  const joylar = (X, db) => (db || B().load()).br.map((b) => b.id).filter((b) => !X || X.owner() || X.has('ijara', b));
+  const mumkin = (X) => { try { return joylar(X).length > 0; } catch (e) { return false; } };
+  const narxHuq = (X) => !X || X.owner() || X.has('narx') || X.has('sozlama');
+  const eskiServer = () => { const q = W.QSync; return !!(q && q.ulangan && q.ulangan()) && !(+((B().load().cfg || {}).srv) >= 139); };
+  const eskiGap = () => { let t = 0; try { t = W.QSync.holat().hubTel; } catch (e) { /* holat yoʻq */ } return t ? 'Asosiy qurilmadagi dastur hali eski. Avval uni yangilang' : 'Asosiy kompyuterdagi dastur hali eski. Avval uni yangilang'; };
+  const tosiq = () => (eskiServer() ? eskiGap() : '');
+  const iz = (X, db) => { const s = X ? X.stamp(db, 'ijara') : { by: db.me || '' }, o = { by: s.by || '', sid: s.sid || '' }; if (s.sh) o.sh = s.sh; return o; };
+  const jurnal = (X, db, k, matn) => { if (X && X.jur) X.jur(db, { t: 'ijara', by: k.sid, staff: k.sid, txt: (k.by || 'Xodim') + ' ' + matn }); };
+  const kalit = (h) => (Y() ? Y().id(h, vaqt()) : h + vaqt().toString(36) + Math.random().toString(36).slice(2, 8));
+  function cfgYoz(db, k, v) { const c = Object.assign({}, db.cfg); if (v) c[k] = v; else delete c[k]; db.cfg = c; }          // obyektning oʻzi oʻzgartirilmaydi: sinxron farqni shundan topadi
+
+  // ---------------------------------------------------------------- narx guruhlari
+  const hammasi = (o, h) => { const c = B().load().cfg || {}; return Object.keys(c).filter((k) => k.indexOf(o) === 0 && obyekt(c[k])).map((k) => h(k.slice(o.length), c[k])); };
+  const tarif = (id) => { const t = (B().load().cfg || {})[TO + id]; return obyekt(t) ? t : null; };
+  const buyum = (id) => { const h = (B().load().cfg || {})[BO + id]; return obyekt(h) ? h : null; };
+  function tariflar() {
+    const n = {}; hammasi(BO, (id, h) => { n[h.t] = (n[h.t] || 0) + 1; });
+    return hammasi(TO, (id, t) => ({ id, t, n: n[id] || 0 })).sort((a, b) => a.t.nom.localeCompare(b.t.nom) || (a.id < b.id ? -1 : 1));
+  }
+  // tekshirilgan narx yoki {xato, maydon}
+  function tarifTayyor(o) {
+    const nom = qisqart(o.nom, 40), R = (o.tur === 'kun' ? o.V : o.P) || [];
+    if (!nom) return { xato: 'Narx guruhiga nom bering', maydon: 'nom' };
+    if (o.tur === 'kun') {
+      const V = []; for (let i = 0; i < R.length; i++) { const t = qisqart(R[i][0], 30), p = butun(R[i][1]); if (!t && !p) continue; if (!(p > 0) || p > SUM) return { xato: 'Bir kunlik narxini yozing', maydon: 'p' + i }; if (V.some((x) => x[0].toLowerCase() === t.toLowerCase())) return { xato: t ? '«' + t + '» ikki marta yozilgan' : 'Har turiga nom yozing', maydon: 'v' + i }; V.push([t, p]); }
+      if (!V.length) return { xato: 'Bir kunlik narxini yozing', maydon: 'p0' };
+      if (V.length > 1 && V.some((x) => !x[0])) return { xato: 'Har turiga nom yozing. Masalan: oʻzi, taxtasi bilan', maydon: 'v' + V.findIndex((x) => !x[0]) };
+      return { t: { nom, tur: 'kun', V: V.slice(0, 8) } };
+    }
+    const P = []; for (let i = 0; i < R.length; i++) { const s = butun(R[i][0]), p = butun(R[i][1]); if (!p && !s) continue; if (!p) continue; if (!(s > 0) || (s > 23 && s % 24) || s > 24 * 366) return { xato: 'Vaqtini tekshiring: 1 dan 23 soatgacha yoki kun', maydon: 's' + i }; if (!(p > 0) || p > SUM) return { xato: 'Narxni tekshiring', maydon: 'p' + i }; if (P.some((x) => x[0] === s)) return { xato: soatN(s) + ' ikki marta yozilgan', maydon: 's' + i }; P.push([s, p]); }
+    if (!P.length) return { xato: 'Hech boʻlmasa bitta narx yozing', maydon: 'p0' };
+    return { t: { nom, tur: 'soat', P: P.sort((a, b) => a[0] - b[0]).slice(0, 8) } };
+  }
+  function tarifSaqla(X, o) {
+    const db = B().load(), x = tosiq(); if (x) return rad(x);
+    if (!narxHuq(X)) return rad('Ijara narxini doʻkon egasi belgilaydi');
+    if (o.id && !tarif(o.id)) return rad('Bu narx guruhi oʻchirilgan');
+    if (!o.id && tariflar().length >= TKOP) return rad('Koʻpi bilan ' + TKOP + ' ta narx guruhi boʻladi');
+    const r = tarifTayyor(o); if (r.xato) return rad(r.xato, r.maydon);
+    const bir = tariflar().find((t) => t.id !== o.id && t.t.nom.toLowerCase() === r.t.nom.toLowerCase()); if (bir) return rad('«' + r.t.nom + '» nomli guruh bor', 'nom');
+    const id = o.id || kalit('n'); cfgYoz(db, TO + id, r.t); B().save(db, 'sozlama');
+    return ha({ id, t: r.t });
+  }
+  function tarifOchir(X, id) {
+    const db = B().load(), x = tosiq(); if (x) return rad(x);
+    if (!narxHuq(X)) return rad('Ijara narxini doʻkon egasi belgilaydi');
+    const t = tariflar().find((z) => z.id === id); if (!t) return rad('Bu narx guruhi oʻchirilgan');
+    if (t.n) return rad('Bu narx ' + t.n + ' ta buyumda turibdi. Avval ularga boshqa narx tanlang');
+    cfgYoz(db, TO + id, null); B().save(db, 'sozlama'); return ha();
+  }
+
+  // ---------------------------------------------------------------- shartnoma holati
+  const ol = (id) => { const r = (B().load().ij || {})[id]; return obyekt(r) && Array.isArray(r.L) ? r : null; };
+  const barcha = (db) => { const m = (db || B().load()).ij || {}; return Object.keys(m).map((k) => m[k]).filter((r) => obyekt(r) && Array.isArray(r.L)); };
+  const qism = (r, h) => Y().ijQism(r, h);
+  // L = [[qator, dona]…] z vaqtida qaytsa necha pul
+  function hisobla(r, L, z) {
+    const m = daq(r.at, z), X = L.filter((x) => r.L[x[0]] && x[1] > 0).map((x) => { const l = r.L[x[0]], N = narxi(l.t, m); return { k: x[0], n: x[1], nom: nomi(l), bir: N.bir, sum: N.bir * x[1], gap: N.gap, kun: N.kun || 0, soat: N.soat || 0 }; });
+    return { m, L: X, sum: X.reduce((a, x) => a + x.sum, 0) };
+  }
+  /* R: st — 'ochiq' (ijarada) · 'otgan' (muddati oʻtgan) · 'tolov' (qaytgan, puli toʻliq olinmagan) · 'garov' (garovi qaytarilmagan) · 'tamir' (mijoz taʼmirlab berishi kerak) · 'yopiq' · 'bekor'
+     L: [{i, l, nom, q, qol}] · q, qol — jami va hali qaytmagan dona · haq, jar — yozilgan ijara puli va jarima · tol — shularga toʻlangani · qarz = haq + jar − tol (manfiy — oldindan toʻlangan)
+     hozir — qolganlari hozir qaytsa qoʻshiladigan pul · gp, pas, buy — doʻkonda turgan garov · kech — necha daqiqa kechikkan · oxir — oxirgi qaytgan vaqt · tam — tuzatilmagan buzuqlar [{k, i, n, nom, oz, jar, at}] */
+  function holat(r, z) {
+    z = z || vaqt();
+    const Q = Y().ijQol(r), T = qism(r, 't'), g = r.gar || {}, R = { st: '', L: [], q: 0, qol: 0, haq: 0, jar: 0, tol: 0, th: 0, qarz: 0, hozir: 0, gp: 0, pas: 0, buy: '', kech: 0, oxir: 0, tam: [], qz: qism(r, 'q'), T };
+    r.L.forEach((l, i) => { R.q += +l.q || 0; R.qol += Math.max(0, Q[i]); R.L.push({ i, l, nom: nomi(l), q: +l.q || 0, qol: Math.max(0, Q[i]) }); });
+    R.qz.forEach((x) => {
+      R.haq += +x.sum || 0; R.oxir = Math.max(R.oxir, +x.at || 0);
+      (x.L || []).forEach((y, n) => {
+        R.jar += +y[3] || 0; if (y[2] !== 'buz') return;
+        const k = x.id + '-' + n, t = r['r:' + k]; if (obyekt(t)) R.jar += +t.jar || 0; else R.tam.push({ k, i: y[0], n: +y[1] || 0, nom: r.L[y[0]] ? nomi(r.L[y[0]]) : '', oz: y[4] ? 1 : 0, jar: +y[3] || 0, at: x.at });
+      });
+    });
+    T.forEach((t) => { R.th += +t.haq || 0; R.tol += (+t.haq || 0) + (+t.jar || 0); R.gp += +t.gar || 0; });
+    const berildi = (f) => T.some((t) => t[f] && !(t.q && r['x:' + t.q]));          // xato yozilgan qaytarish bilan berilgani hisobga olinmaydi
+    R.pas = g.pas && !berildi('pas') ? 1 : 0; R.buy = g.buy && !berildi('buy') ? g.buy : '';
+    R.qarz = R.haq + R.jar - R.tol;
+    if (r.st === 'bekor') R.st = 'bekor';
+    else if (R.qol > 0) { R.hozir = hisobla(r, R.L.map((x) => [x.i, x.qol]), z).sum; R.kech = r.reja && z - r.reja >= DQ ? daq(r.reja, z) : 0; R.st = R.kech ? 'otgan' : 'ochiq'; }
+    else R.st = R.qarz > 0 ? 'tolov' : R.gp > 0 || R.pas || R.buy ? 'garov' : R.tam.some((x) => x.oz) ? 'tamir' : 'yopiq';
+    return R;
+  }
+
+  // ---------------------------------------------------------------- buyumlar: nechta bor, nechtasi ijarada va taʼmirda
+  function bandlik(br) {
+    const M = {}, q = (i) => M[i] || (M[i] = { band: 0, tamir: 0, qachon: 0 });
+    barcha().forEach((r) => {
+      if (r.st === 'bekor' || (br && r.br !== br)) return;
+      Y().ijQol(r).forEach((n, k) => { if (!(n > 0)) return; const x = q(r.L[k].i); x.band += n; if (r.reja && (!x.qachon || r.reja < x.qachon)) x.qachon = r.reja; });
+      qism(r, 'q').forEach((z) => (z.L || []).forEach((y, n) => { if (y[2] === 'buz' && !obyekt(r['r:' + z.id + '-' + n]) && r.L[y[0]]) q(r.L[y[0]].i).tamir += +y[1] || 0; }));
+    });
+    return M;
+  }
+  function buyumlar(br, izla) {
+    const M = bandlik(br), s = B().norm(izla || '');
+    return hammasi(BO, (id, h) => { const m = M[id] || {}, bor = br ? +((h.q || {})[br]) || 0 : Object.keys(h.q || {}).reduce((a, b) => a + (+h.q[b] || 0), 0); return { id, h, t: tarif(h.t), bor, band: m.band || 0, tamir: m.tamir || 0, ozod: Math.max(0, bor - (m.band || 0) - (m.tamir || 0)), qachon: m.qachon || 0 }; })
+      .filter((x) => !s || B().norm(x.h.nom).indexOf(s) >= 0).sort((a, b) => a.h.nom.localeCompare(b.h.nom) || (a.id < b.id ? -1 : 1));
+  }
+  function buyumSaqla(X, o) {
+    const db = B().load(), br = o.br || A().joy(X, db), x = tosiq(), a = o.id ? buyum(o.id) : null, nom = qisqart(o.nom, 60), n = butun(o.n); if (x) return rad(x);
+    if (!narxHuq(X)) { const R = mumkinK(X, br); if (!R.ok) return R; }
+    if (o.id && !a) return rad('Bu buyum oʻchirilgan');
+    if (!o.id && hammasi(BO, () => 1).length >= BKOP) return rad('Koʻpi bilan ' + BKOP + ' ta buyum boʻladi');
+    if (!nom) return rad('Buyumning nomini yozing', 'nom');
+    if (hammasi(BO, (id, h) => id !== o.id && h.nom.toLowerCase() === nom.toLowerCase()).some(Boolean)) return rad('«' + nom + '» roʻyxatda bor', 'nom');
+    if (!tarif(o.t)) return rad('Narxini tanlang', 't');
+    if (n < 0 || n > DKOP || (!n && !o.id)) return rad('Nechta borligini yozing', 'n');
+    const jar = butun(o.jar), gar = butun(o.gar); if (jar < 0 || jar > SUM) return rad('Summani tekshiring', 'jar'); if (gar < 0 || gar > SUM) return rad('Summani tekshiring', 'gar');
+    const id = o.id || kalit('b'), h = { nom, t: o.t, q: Object.assign({}, a && a.q, { [br]: n }), jar, gar };
+    cfgYoz(db, BO + id, h); B().save(db, 'sozlama');
+    return ha({ id, h });
+  }
+  function buyumOchir(X, id) {
+    const db = B().load(), x = tosiq(), h = buyum(id); if (x) return rad(x);
+    if (!narxHuq(X)) { const R = mumkinK(X, A().joy(X, db)); if (!R.ok) return R; }
+    if (!h) return rad('Bu buyum oʻchirilgan');
+    const m = bandlik()[id]; if (m && m.band) return rad(m.band + ' tasi hozir ijarada. Avval qaytarib oling');
+    cfgYoz(db, BO + id, null); B().save(db, 'sozlama'); return ha();
+  }
+  function soniYur(db, id, br, d) { const h = (db.cfg || {})[BO + id]; if (!obyekt(h) || !d) return; cfgYoz(db, BO + id, Object.assign({}, h, { q: Object.assign({}, h.q, { [br]: Math.max(0, (+((h.q || {})[br]) || 0) + d) }) })); }
+
+  // ---------------------------------------------------------------- berish
+  const raqam = (db) => barcha(db).reduce((a, r) => Math.max(a, +r.no || 0), 0) + 1;
+  // reja vaqtigacha tursa necha pul: shaklda va oldindan toʻlovda koʻrinadi
+  const rejaPuli = (L, at, reja) => hisobla({ at, L }, L.map((l, i) => [i, l.q]), reja || at);
+  function qatorlar(L) {
+    const R = [];
+    for (let i = 0; i < (L || []).length; i++) {
+      const x = L[i], h = buyum(x.i), t = h && tarif(h.t), n = butun(x.n);
+      if (!h) return { xato: 'Bu buyum oʻchirilgan' };
+      if (!t) return { xato: h.nom + ': narxi yozilmagan' };
+      if (!(n > 0)) continue;
+      if (n > DKOP) return { xato: h.nom + ': sonini tekshiring' };
+      const v = t.tur === 'kun' ? t.V[+x.v || 0] || t.V[0] : null, o = { i: x.i, nom: h.nom, q: n, tn: v ? v[0] : '', t: v ? { tur: 'kun', p: v[1] } : { tur: 'soat', P: t.P } };
+      const old = R.find((y) => y.i === o.i && y.tn === o.tn); if (old) old.q += n; else R.push(o);
+    }
+    return { L: R };
+  }
+  /* o: {br?, cu?, ism, tel, L: [{i, n, v: turi}], at?, reja?, gar: {pul, pay, pas, buy}, tol: {sum, pay}, izoh} → {id, no}. Soni yetmasa toʻsilmaydi: shaklning oʻzi ogohlantiradi */
+  function ber(X, o) {
+    const db = B().load(), br = o.br || A().joy(X, db), x = tosiq(), h = vaqt(), at = Math.min(+o.at || h, h), reja = Math.round(+o.reja || 0), g = o.gar || {}, tol = o.tol || {}; if (x) return rad(x);
+    const R = mumkinK(X, br); if (!R.ok) return R;
+    const q = qatorlar(o.L); if (q.xato) return rad(q.xato, 'L');
+    if (!q.L.length) return rad('Nima berilayotganini tanlang', 'L');
+    if (q.L.length > QKOP) return rad('Bitta ijarada koʻpi bilan ' + QKOP + ' xil buyum boʻladi', 'L');
+    const c = o.cu ? (db.cu || {})[o.cu] : null, ism = qisqart(o.ism || (c && c.name), 80), tel = A().telF(o.tel || (c && c.tel) || '');
+    if (!ism && !tel) return rad('Kimga berilayotganini yozing', 'ism');
+    if (o.tel && tel.replace(/\D/g, '').length < 9) return rad('Telefon raqamini toʻliq yozing', 'tel');
+    if (at < h - 60 * KUN) return rad('Berilgan vaqti juda eski', 'at');
+    if (reja && reja <= at) return rad('Qaytarish vaqti berilgan vaqtdan keyin boʻlsin', 'reja');
+    const gp = butun(g.pul), ts = butun(tol.sum); if (gp < 0 || gp > SUM) return rad('Garov pulini tekshiring', 'gp'); if (ts < 0 || ts > SUM) return rad('Toʻlov summasini tekshiring', 'ts');
+    const s = X ? X.stamp(db, 'ijara') : {}, k = iz(X, db), id = kalit('j');
+    const r = { id, no: raqam(db), br, kim: k.sid, by: k.by, role: s.role || '', at, cu: c ? c.id : '', ism, tel, L: q.L, reja, gar: {}, izoh: qisqart(o.izoh, 200) };
+    if (g.pas) r.gar.pas = 1; const buy = qisqart(g.buy, 80); if (buy) r.gar.buy = buy;
+    pulYoz(r, k, h, [[tol.pay, ts, 0, 0], [g.pay, 0, 0, gp]]);
+    (db.ij = db.ij || {})[id] = r; tozala(db);
+    B().save(db, 'ijara');
+    return ha({ id, no: r.no });
+  }
+  // P = [[pay, haq, jar, gar]…]: bir xil yoʻl bilan olingani bitta yozuv boʻladi
+  function pulYoz(r, k, at, P, o) {
+    const M = {}; P.forEach((x) => { const p = x[0] === 'karta' ? 'karta' : 'naqd', m = M[p] || (M[p] = { haq: 0, jar: 0, gar: 0 }); m.haq += x[1]; m.jar += x[2]; m.gar += x[3]; });
+    let L = ['naqd', 'karta'].filter((p) => M[p] && (M[p].haq || M[p].jar || M[p].gar)); if (!L.length && o && (o.pas || o.buy)) L = [Object.keys(M)[0] || 'naqd'];
+    L.forEach((p, i) => { r['t:' + kalit('t')] = Object.assign({ at }, k, { pay: p }, M[p] || { haq: 0, jar: 0, gar: 0 }, i ? (o && o.q ? { q: o.q } : {}) : o); });
+  }
+  // ulanmagan ilovada eng yangi yopiq ijaralar qoladi; ulangan doʻkonda buni server qiladi
+  function tozala(db) {
+    const q = W.QSync; if (q && q.ulangan && q.ulangan()) return;
+    const L = barcha(db); if (L.length <= SAQ) return;
+    L.filter((r) => Y().ijYopiq(r)).sort((a, b) => a.at - b.at).slice(0, L.length - SAQ).forEach((r) => { delete db.ij[r.id]; });
+  }
+
+  // ---------------------------------------------------------------- qaytarib olish
+  const HOL = { ok: 1, buz: 1, yoq: 1 };
+  const qatorTayyor = (L) => (L || []).map((x) => [butun(x[0]), butun(x[1]), HOL[x[2]] ? x[2] : 'ok', x[2] === 'ok' || !HOL[x[2]] ? 0 : Math.max(0, butun(x[3])), x[2] === 'buz' && x[4] ? 1 : 0]).filter((x) => x[1] > 0);
+  /* hali yozilmagan qaytarishning hisobi: shaklda natija oldindan koʻrinadi, qabul() ham aynan shuni yozadi.
+     o: {at?, L: [[qator, dona, 'ok'|'buz'|'yoq', jarima, 1 — mijoz oʻzi taʼmirlaydi]…], sum? — qoʻlda yozilgan ijara puli, tol? — hozir olinadigan pul, gar?: 0|1 — garov puli hozir yopilsinmi, pas?, buy?: 0|1}
+     → {hisob — vaqt boʻyicha, tavsiya — shaklda turadigani (oldindan koʻproq toʻlangan boʻlsa, toʻlangani qoladi), sum, jar, oldin — oldindan toʻlangani, oxirgi: 1 — hammasi qaytdi,
+        kerak — shu yozuvdan keyin toʻlanishi kerak (manfiy — ortigʻi bor), garovdan — garov pulidan olinadi, ol — mijozdan olinadi, ber — mijozga qaytariladi, tol, qoldi — keyin toʻlaydi, X — qatorlar izohi} */
+  function qabulHisob(r, o) {
+    const h = vaqt(), z = Math.min(+o.at || h, h), S = holat(r, z), L = qatorTayyor(o.L), D = r.L.map(() => 0); L.forEach((x) => { D[x[0]] = (D[x[0]] || 0) + x[1]; });
+    const X = hisobla(r, D.map((n, i) => [i, n]), z), jar = L.reduce((a, x) => a + x[3], 0), oxirgi = S.L.every((x) => D[x.i] >= x.qol) ? 1 : 0, oldin = Math.max(0, -S.qarz);
+    const tavsiya = oxirgi && oldin > X.sum ? oldin : X.sum, sum = o.sum === undefined || o.sum === '' || o.sum === null ? tavsiya : Math.max(0, butun(o.sum));
+    const kerak = S.qarz + sum + jar, yop = S.gp > 0 && (o.gar === undefined ? !!oxirgi : !!o.gar), garovdan = yop ? Math.min(S.gp, Math.max(0, kerak)) : 0, ol_ = Math.max(0, kerak - garovdan), ortiq = oxirgi ? Math.max(0, -kerak) : 0;
+    const tol = o.tol === undefined || o.tol === '' || o.tol === null ? ol_ : Math.min(ol_, Math.max(0, butun(o.tol))), qoldi = ol_ - tol, ber_ = (yop ? S.gp - garovdan : 0) + ortiq;
+    const P = garovdan + tol - ortiq, hq = S.haq + sum - S.th, haq = P > 0 ? Math.min(P, Math.max(0, hq)) : P, tugadi = oxirgi && !qoldi;
+    return { z, m: X.m, L, D, S, X: X.L, hisob: X.sum, tavsiya, sum, jar, oldin, oxirgi, kerak, gp: S.gp, yop: yop ? 1 : 0, garovdan, ol: ol_, ber: ber_, tol, qoldi, th: haq, tj: P - haq, tg: yop ? -S.gp : 0,
+      pas: S.pas && (o.pas === undefined ? tugadi : o.pas) ? 1 : 0, buy: S.buy && (o.buy === undefined ? tugadi : o.buy) ? 1 : 0 };
+  }
+  function qabul(X, id, o) {
+    const db = B().load(), r = ol(id), x = tosiq(), h = vaqt(); if (x) return rad(x);
+    if (!r) return rad('Bu ijara yozuvi topilmadi');
+    const R = mumkinK(X, r.br); if (!R.ok) return R;
+    if (r.st === 'bekor') return rad('Bu ijara bekor qilingan');
+    const q = qabulHisob(r, o); if (!q.L.length) return rad('Nechta qaytganini belgilang', 'L');
+    const ortiq = q.S.L.find((l) => q.D[l.i] > l.qol); if (ortiq) return rad(ortiq.nom + ': qaytadigani ' + ortiq.qol + ' ta', 'L');
+    if (+o.at && +o.at > h + DQ) return rad('Qaytgan vaqt hozirdan keyin boʻlmaydi', 'at');
+    if (q.z < r.at) return rad('Qaytgan vaqt berilgan vaqtdan oldin boʻlmaydi', 'at');
+    if (q.sum > SUM) return rad('Ijara pulini tekshiring', 'sum'); if (q.jar > SUM) return rad('Jarimani tekshiring', 'jar');
+    const k = iz(X, db), kq = kalit('q'), sab = qisqart(o.sab, 120), e = Object.assign({ at: q.z }, { by: k.by, sid: k.sid }, { L: q.L, hisob: q.hisob, sum: q.sum }); if (sab) e.sab = sab; if (h - q.z >= DQ) e.yoz = h;
+    r['q:' + kq] = e;
+    const f = { q: kq }; if (q.pas) f.pas = 1; if (q.buy) f.buy = 1;
+    pulYoz(r, k, h, [[o.pay, q.th, q.tj, q.tg]], f);
+    q.L.forEach((l) => { if (l[2] === 'yoq') soniYur(db, r.L[l[0]].i, r.br, -l[1]); });
+    if (q.sum !== q.hisob && !(q.sum === q.tavsiya && q.oldin)) jurnal(X, db, k, 'ijara №' + r.no + ' pulini oʻzgartirdi: hisob boʻyicha ' + pul(q.hisob) + ', olinadigani ' + pul(q.sum) + ' soʻm' + (sab ? '. Sababi: ' + sab : ''));
+    B().save(db, 'ijara');
+    return ha({ id, k: kq, ol: q.tol, ber: q.ber, qoldi: q.qoldi, oxirgi: q.oxirgi });
+  }
+
+  // ---------------------------------------------------------------- pul olish va garovni qaytarish (qaytarib olishdan boshqa paytda)
+  /* o: {sum?, pay, gar?: 1 — garov puli yopilsin, pas?, buy?}. Hali qaytmagan ijarada sum — oldindan toʻlov, chegarasi yoʻq */
+  function tolaHisob(r, o) {
+    const S = holat(r), ochiq = S.qol > 0, kerak = Math.max(0, S.qarz), yop = S.gp > 0 && (o.gar === undefined ? !ochiq : !!o.gar), garovdan = yop ? Math.min(S.gp, kerak) : 0, ol_ = kerak - garovdan;
+    const bor = !(o.sum === undefined || o.sum === '' || o.sum === null), tol = bor ? Math.max(0, butun(o.sum)) : ochiq ? 0 : ol_, P = garovdan + tol, haq = ochiq && !garovdan ? P : Math.min(P, Math.max(0, S.haq - S.th)), qoldi = Math.max(0, ol_ - tol);
+    return { S, ochiq: ochiq ? 1 : 0, kerak, gp: S.gp, yop: yop ? 1 : 0, garovdan, ol: ol_, tol, qoldi, ber: yop ? S.gp - garovdan : 0, th: haq, tj: P - haq, tg: yop ? -S.gp : 0,
+      pas: S.pas && (o.pas === undefined ? !ochiq && !qoldi : o.pas) ? 1 : 0, buy: S.buy && (o.buy === undefined ? !ochiq && !qoldi : o.buy) ? 1 : 0 };
+  }
+  function tola(X, id, o) {
+    const db = B().load(), r = ol(id), x = tosiq(); if (x) return rad(x);
+    if (!r) return rad('Bu ijara yozuvi topilmadi');
+    const R = mumkinK(X, r.br); if (!R.ok) return R;
+    if (r.st === 'bekor') return rad('Bu ijara bekor qilingan');
+    const q = tolaHisob(r, o); if (q.tol > SUM) return rad('Toʻlov summasini tekshiring', 'sum');
+    if (!q.ochiq && q.tol > q.ol) return rad(q.ol ? 'Koʻpi bilan ' + pul(q.ol) + ' soʻm olinadi' : 'Bu ijaraning puli toʻliq olingan', 'sum');
+    if (!q.tol && !q.yop && !q.pas && !q.buy) return rad('Summani yozing', 'sum');
+    const k = iz(X, db), f = {}; if (q.pas) f.pas = 1; if (q.buy) f.buy = 1;
+    pulYoz(r, k, vaqt(), [[o.pay, q.th, q.tj, q.tg]], f);
+    B().save(db, 'ijara');
+    return ha({ id, ol: q.tol, ber: q.ber, qoldi: q.qoldi });
+  }
+
+  // ---------------------------------------------------------------- boshqa oʻzgarishlar
+  function ochiqmi(X, id) { const x = tosiq(), r = ol(id); if (x) return rad(x); if (!r) return rad('Bu ijara yozuvi topilmadi'); const R = mumkinK(X, r.br); if (!R.ok) return R; return r.st === 'bekor' ? rad('Bu ijara bekor qilingan') : ha({ r }); }
+  function uzay(X, id, reja) {
+    const c = ochiqmi(X, id), z = Math.round(+reja || 0); if (!c.ok) return c;
+    if (z && z <= c.r.at) return rad('Qaytarish vaqti berilgan vaqtdan keyin boʻlsin', 'reja');
+    c.r.reja = z; B().save(B().load(), 'ijara'); return ha({ reja: z });
+  }
+  function tahrir(X, id, o) {
+    const c = ochiqmi(X, id); if (!c.ok) return c;
+    const ism = qisqart(o.ism, 80), tel = A().telF(o.tel || ''); if (!ism && !tel) return rad('Kimga berilganini yozing', 'ism');
+    if (o.tel && tel.replace(/\D/g, '').length < 9) return rad('Telefon raqamini toʻliq yozing', 'tel');
+    Object.assign(c.r, { ism, tel, izoh: qisqart(o.izoh, 200) }); if (o.cu !== undefined) c.r.cu = o.cu || '';
+    B().save(B().load(), 'ijara'); return ha();
+  }
+  // buzilgan buyumning yakuni. o: {st: 'ok' — tuzatildi, yana beriladi | 'yoq' — yaroqsiz boʻldi, jar — mijozga yoziladigan jarima}
+  function tamir(X, id, k, o) {
+    const c = ochiqmi(X, id), db = B().load(); if (!c.ok) return c;
+    const t = holat(c.r).tam.find((x) => x.k === k), jar = Math.max(0, butun(o.jar)); if (!t) return rad('Bu taʼmir allaqachon yakunlangan');
+    if (jar > SUM) return rad('Jarimani tekshiring', 'jar');
+    const s = iz(X, db), st = o.st === 'yoq' ? 'yoq' : 'ok'; c.r['r:' + k] = { at: vaqt(), by: s.by, sid: s.sid, st, jar };
+    if (st === 'yoq') { soniYur(db, c.r.L[t.i].i, c.r.br, -t.n); jurnal(X, db, s, 'ijara №' + c.r.no + ': ' + t.n + ' ta ' + t.nom + ' yaroqsiz deb chiqardi'); }
+    B().save(db, 'ijara'); return ha();
+  }
+  const oziniki = (X, k, at, muddat) => { const db = B().load(); return !X || X.owner() || (X.meId(db) === k && vaqt() - at < muddat) || X.has('bekor'); };
+  // xato yozilgan qaytarish: buyum yana ijarada turadi, oʻsha paytda olingan va berilgan pul teskarisiga yoziladi
+  const qaytmaMi = (X, r, q) => r.st !== 'bekor' && oziniki(X, q.sid, q.yoz || q.at, KUN) && !(q.L || []).some((y, n) => obyekt(r['r:' + q.id + '-' + n]));
+  function qaytma(X, id, kq) {
+    const c = ochiqmi(X, id), db = B().load(); if (!c.ok) return c;
+    const r = c.r, q = qism(r, 'q').find((z) => z.id === kq); if (!q) return rad('Bu qaytarish allaqachon bekor qilingan');
+    if (!qaytmaMi(X, r, q)) return rad('Buni yozgan odamning oʻzi bir kun ichida yoki egasi bekor qila oladi');
+    const k = iz(X, db), P = qism(r, 't').filter((t) => t.q === kq).map((t) => [t.pay, -(+t.haq || 0), -(+t.jar || 0), -(+t.gar || 0)]);
+    r['x:' + kq] = { at: vaqt(), by: k.by, sid: k.sid }; pulYoz(r, k, vaqt(), P, { q: kq });
+    (q.L || []).forEach((l) => { if (l[2] === 'yoq' && r.L[l[0]]) soniYur(db, r.L[l[0]].i, r.br, +l[1] || 0); });
+    jurnal(X, db, k, 'ijara №' + r.no + ' dagi qaytarishni bekor qildi'); B().save(db, 'ijara');
+    return ha({ pul: P.reduce((a, x) => a + x[1] + x[2] + x[3], 0) });
+  }
+  // xato yozilgan ijaraning oʻzi: hali hech narsa qaytmagan boʻlsa. Bergan odam bir soat ichida, keyin egasi yoki chekni bekor qila oladigan odam
+  const bekorMi = (X, r) => r.st !== 'bekor' && !qism(r, 'q').length && oziniki(X, r.kim, Math.max(r.at, ...qism(r, 't').map((t) => t.at)), 36e5);
+  function bekor(X, id, why) {
+    const c = ochiqmi(X, id), db = B().load(); if (!c.ok) return c;
+    const r = c.r; if (qism(r, 'q').length) return rad('Bir qismi qaytgan ijara bekor qilinmaydi');
+    if (!bekorMi(X, r)) return rad('Buni bergan odamning oʻzi bir soat ichida yoki egasi bekor qila oladi');
+    const k = iz(X, db), P = qism(r, 't').map((t) => [t.pay, -(+t.haq || 0), -(+t.jar || 0), -(+t.gar || 0)]), w = qisqart(why, 120), S = holat(r), f = {}; if (S.pas) f.pas = 1; if (S.buy) f.buy = 1;
+    pulYoz(r, k, vaqt(), P, f); r.st = 'bekor'; r.bk = { at: vaqt(), by: k.by, sid: k.sid, why: w };
+    jurnal(X, db, k, 'ijara №' + r.no + ' ni bekor qildi: ' + (r.ism || r.tel) + (w ? '. Sababi: ' + w : '')); B().save(db, 'ijara');
+    return ha({ pul: P.reduce((a, x) => a + x[1] + x[2] + x[3], 0) });
+  }
+
+  // ---------------------------------------------------------------- roʻyxatlar
+  const FILTR = { ochiq: (R) => R.qol > 0 && R.st !== 'bekor', otgan: (R) => R.st === 'otgan', tolov: (R) => R.st === 'tolov' || R.st === 'garov' || R.st === 'tamir', tamir: (R) => R.tam.length > 0 && R.st !== 'bekor', yopiq: (R) => R.st === 'yopiq' || R.st === 'bekor' };
+  function koradi(X, br) { const db = B().load(), J = joylar(X, db); return barcha(db).filter((r) => J.indexOf(r.br) >= 0 && (!br || r.br === br)); }
+  function royxat(X, o) {
+    o = o || {}; const z = vaqt(), F = FILTR[o.f], s = B().norm(o.q || ''), d = s.replace(/\D/g, ''), yop = o.f === 'yopiq' || o.f === 'tolov';
+    return koradi(X, o.br).map((r) => ({ id: r.id, r, R: holat(r, z) })).filter((x) => (!F || F(x.R)) && (!s || B().norm(x.r.ism).indexOf(s) >= 0 || (d.length > 2 && x.r.tel.replace(/\D/g, '').indexOf(d) >= 0) || String(x.r.no) === s.replace(/^№\s*/, '') || x.r.L.some((l) => B().norm(nomi(l)).indexOf(s) >= 0)))
+      .sort((a, b) => (yop ? (b.R.oxir || b.r.at) - (a.R.oxir || a.r.at) : (b.R.kech > 0) - (a.R.kech > 0) || (a.r.reja || 9e15) - (b.r.reja || 9e15) || b.r.at - a.r.at));
+  }
+  function sonlar(X, br) {
+    const z = vaqt(), o = { ochiq: 0, otgan: 0, tolov: 0, tamir: 0, dona: 0, qarz: 0, garov: 0 };
+    koradi(X, br).forEach((r) => { const R = holat(r, z); ['ochiq', 'otgan', 'tolov', 'tamir'].forEach((f) => { if (FILTR[f](R)) o[f]++; }); if (r.st === 'bekor') return; o.dona += R.qol; o.qarz += Math.max(0, R.qarz); o.garov += Math.max(0, R.gp); });
+    return o;
+  }
+  // [a, z) oraligʻida kelgan pul: haq — ijara, jar — jarima, gar — garov (olingani − qaytarilgani), n — berilgan ijaralar
+  function tushum(X, br, a, z) {
+    const o = { haq: 0, jar: 0, gar: 0, n: 0, naqd: 0, karta: 0 };
+    koradi(X, br).forEach((r) => { if (r.at >= a && r.at < z && r.st !== 'bekor') o.n++; qism(r, 't').forEach((t) => { if (!(t.at >= a && t.at < z)) return; const h = +t.haq || 0, j = +t.jar || 0; o.haq += h; o.jar += j; o.gar += +t.gar || 0; o[t.pay === 'karta' ? 'karta' : 'naqd'] += h + j; }); });
+    return Object.assign(o, { jami: o.haq + o.jar });
+  }
+  // [a, z) oraligʻida qaytgan buyumlar: qaysi biri qancha ijara puli keltirdi → [{nom, n, sum}]. Qoʻlda oʻzgartirilgan summa qatorlarga hisobdagi ulushiga qarab boʻlinadi
+  function buyumTushum(X, br, a, z) {
+    const M = {};
+    koradi(X, br).forEach((r) => { if (r.st !== 'bekor') qism(r, 'q').forEach((q) => {
+      if (!(q.at >= a && q.at < z)) return;
+      const D = r.L.map(() => 0); (q.L || []).forEach((y) => { D[y[0]] += +y[1] || 0; });
+      const h = hisobla(r, D.map((n, i) => [i, n]), q.at), s = +q.sum || 0;
+      h.L.forEach((l) => { const k = r.L[l.k].i + '|' + (r.L[l.k].tn || ''), m = M[k] || (M[k] = { nom: l.nom, n: 0, sum: 0 }); m.n += l.n; m.sum += h.sum ? s * l.sum / h.sum : s / h.L.length; });
+    }); });
+    return Object.keys(M).map((k) => Object.assign(M[k], { sum: Math.round(M[k].sum) })).sort((x, y) => y.sum - x.sum || y.n - x.n || x.nom.localeCompare(y.nom));
+  }
+  // shu mijozning ijaralari: kartochkasida va yangi ijara berishda koʻrinadi
+  function mijozniki(cu, tel) {
+    const d = String(tel || '').replace(/\D/g, '').slice(-9), z = vaqt(), o = { n: 0, ochiq: 0, dona: 0, kech: 0, qarz: 0, jar: 0, L: [] };
+    barcha().forEach((r) => { if (r.st === 'bekor' || !((cu && r.cu === cu) || (d.length === 9 && r.tel.replace(/\D/g, '').slice(-9) === d))) return; const R = holat(r, z); o.n++; if (R.qol) { o.ochiq++; o.dona += R.qol; } if (R.kech) o.kech++; o.qarz += Math.max(0, R.qarz); o.jar += R.jar; o.L.push({ id: r.id, r, R }); });
+    o.L.sort((a, b) => (b.R.qol > 0) - (a.R.qol > 0) || b.r.at - a.r.at);
+    return o;
+  }
+
+  // ---------------------------------------------------------------- eslatma
+  const kimi = (r) => r.ism || r.tel, nimasi = (R, n) => { const L = R.L.filter((x) => x.qol > 0), k = n || 2; return L.slice(0, k).map((x) => (x.qol > 1 ? x.qol + ' ta ' + x.nom : x.nom)).join(', ') + (L.length > k ? ' va yana ' + (L.length - k) + ' xil' : ''); };
+  const kechlar = (X) => (mumkin(X) ? royxat(X, { f: 'otgan' }) : []);
+  function vazifa(X) {
+    if (!mumkin(X)) return null;
+    const L = royxat(X, {}), K = L.filter((x) => x.R.st === 'otgan'), T = L.filter((x) => x.R.st === 'tolov' && x.R.oxir < vaqt() - KUN), x = K[0] || T[0], n = K.length || T.length; if (!n) return null;
+    const o = { id: 'ijara', prio: K.length ? 'y' : 'o', c: K.length ? 'r' : 'a', icon: K.length ? 'hourglass' : 'wallet', oyna: 'ijara', page: 'Sotuv', roles: ['dir', 'bosh', 'sot', 'omb'], btn: n === 1 ? 'Ochish' : 'Koʻrish', ij: n === 1 ? x.id : '', ijf: K.length ? 'otgan' : 'tolov' };
+    if (K.length) return Object.assign(o, n === 1 ? { title: kimi(x.r) + ': ijara muddati oʻtdi', sub: nimasi(x.R) + ', ' + davr(x.R.kech) + ' kechikdi' } : { title: n + ' ta ijara muddati oʻtdi', sub: K.slice(0, 2).map((y) => kimi(y.r) + ': ' + nimasi(y.R, 1)).join(', ') + (n > 2 ? ' va yana ' + (n - 2) + ' ta' : '') });
+    return Object.assign(o, n === 1 ? { title: kimi(x.r) + ': ijara puli toʻlanmagan', sub: pul(x.R.qarz) + ' soʻm qolgan' } : { title: n + ' ta ijara puli toʻlanmagan', sub: 'Jami ' + pul(T.reduce((a, y) => a + y.R.qarz, 0)) + ' soʻm' });
+  }
+
+  W.QOIjara = { v: 1, soatN, davr, daq, narxi, tarifGap, nomi, tariflar, tarif, tarifTayyor, tarifSaqla, tarifOchir, buyumlar, buyum, buyumSaqla, buyumOchir, ol, holat, hisobla, rejaPuli, qatorlar, ber, qabulHisob, qabul, tolaHisob, tola, uzay, tahrir, tamir, qaytmaMi, qaytma, bekorMi, bekor,
+    royxat, sonlar, tushum, buyumTushum, mijozniki, kimi, nimasi, kechlar, vazifa, mumkin, joylar, narxHuq, tosiq, qism };
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-ijara:end*/
+
 /*qo-gap-til:begin v1 — ilova ruscha yoki inglizcha ishlaganda roʻyxat gapini ajratuvchi (kirish/ovoz/qo-ovoz.js) biladigan soʻzlarga oʻgiradi:
     «Бекзоду 3 мешка цемента» → «⟦Бекзод⟧ 3 qop sement», «10 lamps for Akmal» → «⟦Akmal⟧ 10 lampa», «удали последнее» → «oxirgisini ochir».
   Miqdor, birlik, oʻxshash nomlar va xaridor haqidagi hamma qoida ajratuvchining oʻzida qoladi. Oʻzbekchada bu modul hech narsa qilmaydi.
@@ -7988,9 +8575,9 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
 
   /* oʻzgargan holat → sahifaga beriladigan natija. ch — QOV.apply qaytargan oʻzgarishlar, ops — gapdagi amallar. Ovozda (ovoz) aytilgan narx qatorga yozilmaydi, tovari topilmagan boʻlsa ham xaridorning roʻyxati ochiladi: keyingi gap oʻshanga */
   function natija(H, R, ch, ops, tash, ovoz) {
-    const S = H.S, J = H.J, yoq = [], oz = {}, bor = {}, narx = {};
+    const S = H.S, J = H.J, yoq = [], oz = {}, bor = {}, narx = {};          // yoq: [nomi, soni] — katalogda topilmagani
     ops.forEach((o) => { if (o.pid && o.price) narx[o.pid] = o.price; });
-    S.lists.forEach((l) => l.items.forEach((x) => { if (x.pid) bor[x.n] = { x, l }; else if (ch.some((c) => c.n === x.n)) yoq.push(x.name || x.raw); }));
+    S.lists.forEach((l) => l.items.forEach((x) => { if (x.pid) bor[x.n] = { x, l }; else if (ch.some((c) => c.n === x.n) && (x.name || x.raw)) yoq.push([x.name || x.raw, +x.qty || 0]); }));
     const xar = (l) => { const c = l.cid && B().CU.find((y) => y.id === l.cid); return c ? c.name : /-xaridor$/.test(l.name) ? '' : l.name; };
     ch.forEach((c) => { const l = S.lists.find((y) => y.id === c.l), g = oz[c.l] || (oz[c.l] = { l, L: [] }), b = bor[c.n];
       if (c.op === 'cust') return;
@@ -8012,7 +8599,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     });
     const bosh = ops.some((o) => o.op === 'cust'), kimga = (l) => xar(l) || (J[l.id] === undefined ? 'Yangi xaridor' : l.name), T = Object.keys(oz).map((k) => oz[k]).filter((g) => g.L.length).map((g) => (bosh ? kimga(g.l) + ': ' : '') + g.L.join(', '));
     if (!T.length && bosh && (ovoz || !yoq.length)) T.push(kimga(S.lists.find((y) => y.id === S.cur)) + ' roʻyxati ochildi');
-    return { ok: T.length > 0, R: N, i: T0.findIndex((l) => l.id === S.cur), t: T.join(' · '), yoq: yoq.filter(Boolean).map(asl), tash: tash.map(asl), narx: Object.keys(narx).map((k) => ({ k, pr: narx[k] })) };
+    return { ok: T.length > 0, R: N, i: T0.findIndex((l) => l.id === S.cur), t: T.join(' · '), yoq: yoq.map((z) => asl(z[0])), yoqL: yoq.map((z) => ({ n: asl(z[0]), q: z[1] })), tash: tash.map(asl), narx: Object.keys(narx).map((k) => ({ k, pr: narx[k] })) };
   }
 
   let OV = null;          // ovozli gap yozilyapti (suhbat): yoz() matnni oʻzi ajratmaydi
@@ -8386,7 +8973,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   function bekorIz(X, no) {
     const M = A.bekorMi(no, X);
     if (M.joy) return M.txt;
-    if (M.ok || !/^(Smena yopilgan|Bu chekdan tovar qaytarilgan)/.test(M.txt) || !M.C.L.some((l) => l.q > 0)) return '';
+    if (M.ok || !/^(Smena yopilgan|Kun tugagan|Bu chekdan tovar qaytarilgan)/.test(M.txt) || !M.C.L.some((l) => l.q > 0)) return '';
     const R = A.mumkin(X, 'bekor', M.C.L[0].br);
     return R.ok || R.why === 'joyida' ? M.txt : '';
   }
@@ -8403,7 +8990,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     const C0 = (B().load().cu || {})[C.cust], qr = C0 ? Math.min(Math.max(0, +C0.qarz || 0), A.nasiyasi(C.pay, jami)) : 0;      // nasiyaga olingan boʻlsa, avval qarzidan ayiriladi
     const K = C.bk, banner = K ? '<div class="ck-bek" role="status">' + ic('ogoh', 24) + '<div><b>Bekor qilingan</b><small>' + e(vaqtY(K.at) + (K.by ? ', ' + K.by : '') + (K.why ? '. Sababi: ' + K.why : '') + (xodimNomi(K.okBy) ? '. Ruxsat: ' + xodimNomi(K.okBy) : '')) + '</small></div></div>' : '';
     return { t: 'Chek №' + C.no, h: banner + '<p>' + e((cu ? cu.name : 'Mijozsiz') + ', ' + B().when(C.at) + ', ' + (PAY[C.pay] || C.pay) + (C.rs && (B().load().staff[C.rs] || {}).name ? '. Sotuvchi: ' + B().load().staff[C.rs].name + ', kassir: ' + C.by : C.by ? '. Sotuvchi: ' + C.by : '')) + '</p><div class="c" style="padding:4px 14px;gap:0">' + C.L.map((l) => '<div class="tv"><div><b>' + e(l.nom) + '</b><small>' + e(son_(l.sot) + ' ' + l.u + ' × ' + A.pul(l.pr) + ' = ' + A.pul(l.sot * l.pr) + ' soʻm') + '</small>' + (l.qayt && !K ? '<small class="w">' + e(son_(l.qayt) + ' ' + l.u + ' qaytarilgan') + '</small>' : '') + '</div>' + (qay && l.q > 0 ? '<div class="mq"><button type="button" data-a="iqkam" data-v="' + e(qk(l)) + '" aria-label="Kamaytirish">' + ic('minus', 18) + '</button><button type="button" class="n" data-a="iqyoz" data-v="' + e(qk(l)) + '">' + e(son_(x.son[qk(l)] || 0)) + '</button><button type="button" data-a="iqkop" data-v="' + e(qk(l)) + '" aria-label="Koʻpaytirish">' + ic('plus', 18) + '</button></div>' : '') + '</div>').join('') + '</div>'
-      + (qay ? '<div class="ft">' + (qr ? '<div class="jm"><span>Qarzidan ayiriladi</span><b>' + A.pul(qr) + ' soʻm</b></div>' : '') + '<div class="jm"><span>Mijozga qaytariladi</span><b>' + A.pul(jami - qr) + ' soʻm</b></div>' + (jami ? O.btn('iqayt', 'Qaytarib olish') : O.btn('iqham', 'Hammasini qaytarish', { c: 'q' })) + '</div>' : '<div class="jm"><span>' + (K ? 'Bekor qilingan summa' : 'Jami') + '</span><b>' + A.pul(C.L.reduce((a, l) => a + l.sot * l.pr, 0)) + ' soʻm</b></div>' + '<div class="v">' + (W.QOIsh.chopBor() ? O.btn('ichop', 'Chop etish', { c: 'k q', i: 'chop' }) : '') + O.btn('ichyub', cu && cu.tel ? 'Telegramda yuborish' : W.QOSinx ? 'Yuborish' : 'Telegram uchun nusxa', { c: 'k q', i: 'tg' }) + '</div>' + (qaytaradi ? O.btn('iqboshla', 'Tovarni qaytarish', { c: 'q' }) : bor && qR.why === 'joyida' ? '<p class="ck-iz">' + e(qR.err) + '</p>' : '') + (K ? '' : bekorQism(x))) };
+      + (qay ? '<div class="ft">' + (qr ? '<div class="jm"><span>Qarzidan ayiriladi</span><b>' + A.pul(qr) + ' soʻm</b></div>' : '') + '<div class="jm"><span>Mijozga qaytariladi</span><b>' + A.pul(jami - qr) + ' soʻm</b></div>' + (jami ? O.btn('iqayt', 'Qaytarib olish') : O.btn('iqham', 'Hammasini qaytarish', { c: 'q' })) + '</div>' : '<div class="jm"><span>' + (K ? 'Bekor qilingan summa' : 'Jami') + '</span><b>' + A.pul(C.L.reduce((a, l) => a + l.sot * l.pr, 0)) + ' soʻm</b></div>' + '<div class="v">' + (W.QOIsh.chopBor() ? O.btn('ichop', 'Chop etish', { c: 'k q', i: 'chop' }) : '') + O.btn('ichyub', 'Yuborish', { c: 'k q', i: 'tg' }) + '</div>' + (qaytaradi ? O.btn('iqboshla', 'Tovarni qaytarish', { c: 'q' }) : bor && qR.why === 'joyida' ? '<p class="ck-iz">' + e(qR.err) + '</p>' : '') + (K ? '' : bekorQism(x))) };
   };
   AM.ichektop = (v, x) => { x.C = A.chek(x.no); x.sorov = 1; x.qay = 1; };
   AM.iqboshla = (v, x) => { x.qay = 1; };
@@ -8614,12 +9201,13 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
       h += '<div class="c"><div class="d" style="min-height:44px">' + ic('yuk', 26) + '<div><b>' + e(g.nom) + '</b><small>' + e(g.kun + ' kunda olib keladi' + (g.tel ? ', ' + g.tel : ', telefoni yozilmagan')) + '</small></div>' + (huq(x.X, 'taminot', '') || huq(x.X, 'sozlama', '') ? '<button type="button" class="xk" data-a="ibsup" data-v="' + e(g.sup) + '" aria-label="' + e(g.nom) + ' maʼlumotini tahrirlash">' + ic('qalam') + '</button>' : '') + '</div><div>'
         + g.L.map((l) => '<div class="tv"><div><b>' + e(l.nom) + '</b>' + (kop ? '<small>' + e(Object.keys(l.br).map((b) => A.brNom(b) + ' ' + son_(l.br[b])).join(', ')) + '</small>' : '') + '</div><div class="sm"><b>' + e(son_(l.q) + ' ' + l.u) + '</b></div></div>').join('') + '</div>'
         + (narx ? '<div class="jm"><span>Taxminan</span><b style="font-size:17px">' + pul(g.sum) + ' soʻm</b></div>' : '')
-        + (hammasi ? '<span class="bdg ok" style="align-self:flex-start">Qabul qilingan</span>' : olish.length ? '<div class="sq">' + btn('ibtg', g.tel ? 'Telegramda yuborish' : W.QOSinx ? 'Yuborish' : 'Telegram uchun nusxa', { v: g.sup, c: 'k kt', i: 'tg' }) + (g.tel && !W.QOSinx ? btn('ibnus', 'Nusxa', { v: g.sup, c: 'k q', i: 'nus' }) : '') + (S.chopBor() ? btn('ibchop', 'Chop etish', { v: g.sup, c: 'k q', i: 'chop' }) : '') + '</div>' + olish.filter((b) => huq(x.X, 'qabul', b.br)).map((b) => btn('ibkel', 'Yuk keldi' + (kop ? ', ' + A.brNom(b.br) : ''), { v: b.id + '|' + g.sup, c: 'k q', i: 'ok' })).join('') : '') + '</div>';
+        + (hammasi ? '<span class="bdg ok" style="align-self:flex-start">Qabul qilingan</span>' : olish.length ? '<div class="sq">' + btn('ibyub', 'Yuborish', { v: g.sup, c: 'k kt', i: 'ulash' }) + (g.tel ? btn('ibtg', 'Telegramga matn', { v: g.sup, c: 'k q', i: 'tg' }) : '') + (!W.QOSinx ? btn('ibnus', 'Nusxa', { v: g.sup, c: 'k q', i: 'nus' }) : '') + (S.chopBor() ? btn('ibchop', 'Chop etish', { v: g.sup, c: 'k q', i: 'chop' }) : '') + '</div>' + olish.filter((b) => huq(x.X, 'qabul', b.br)).map((b) => btn('ibkel', 'Yuk keldi' + (kop ? ', ' + A.brNom(b.br) : ''), { v: b.id + '|' + g.sup, c: 'k q', i: 'ok' })).join('') : '') + '</div>';
     });
     return { t: T.length > 1 ? 'Buyurtmalar' : 'Buyurtma', h };
   };
   const guruh = (x, s) => bolak(x.ids.filter((i) => { const b = (B().load().buy || {})[i]; return b && b.st === 'ok'; })).find((g) => g.sup === s);
   AM.ibtg = (v, x) => { const g = guruh(x, v); return telegram(matni(g), g.tel); };
+  AM.ibyub = (v, x) => { const g = guruh(x, v); return S.yub.buyurtma(g, matni(g)); };          // rasm, PDF yoki matn (qo-yubor-hujjat.js)
   AM.ibnus = (v, x) => nusxa(til(matni(guruh(x, v)))).then((ok) => O.toast(ok ? 'Nusxa olindi' : 'Nusxa olib boʻlmadi'));
   AM.ibchop = (v, x) => { const g = guruh(x, v); S.chop('Buyurtma ' + g.nom, chopH(g)); };
   AM.ibsup = (v, x) => taminotchi({ X: x.X, id: v });
@@ -8726,8 +9314,9 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     let h = '<div class="d" style="min-height:44px"><div><b style="font-size:17px">' + e(c.typ || 'Xaridor') + ndB(c.nd) + chB(c) + '</b><small>' + e(c.tel || 'Telefoni yozilmagan') + '</small></div>' + holB(c.st, 18) + '</div>';
     h += '<div class="ks"><div><small>' + (c.av ? 'Oldindan toʻlagan' : 'Qarzi') + '</small><b>' + pul(c.av || c.debt) + ' soʻm</b></div><div><small>Nasiya limiti</small><b>' + (c.limit ? pul(c.limit) + ' soʻm' : 'qoʻyilmagan') + '</b></div>' + '</div>';
     if (c.eng && c.debt) h += '<p class="x">Eng eski toʻlanmagan nasiyasi: ' + e(sana(c.eng)) + '. Muddati 30 kun.</p>';
+    h += W.QOIjara && W.QOIjara.oyna ? W.QOIjara.oyna.mijozQ(x.X, c) : '';          // ijaradagi buyumlari (qo-ijara-oyna.js)
     if (ulan && huq(x.X, 'qarz', x.br)) h += btn('imtol', c.debt ? 'Qarz toʻlovini olish' : 'Oldindan toʻlov olish', { i: 'pul', c: c.debt ? '' : 'q' });
-    h += '<div class="sq">' + (c.tel ? btn('imtg', c.debt ? 'Qarzni eslatish' : 'Telegram', { c: 'k q', i: 'tg' }) : '') + (ulan && huq(x.X, 'mijoz', '') ? btn('imtah', 'Tahrirlash', { c: 'k q', i: 'qalam' }) : '') + '</div>';
+    h += '<div class="sq">' + btn('imyub', 'Hisobini yuborish', { c: 'k q', i: 'ulash' }) + (c.tel ? btn('imtg', c.debt ? 'Qarzni eslatish' : 'Telegram', { c: 'k q', i: 'tg' }) : '') + (ulan && huq(x.X, 'mijoz', '') ? btn('imtah', 'Tahrirlash', { c: 'k q', i: 'qalam' }) : '') + '</div>';
     h += tarixQism(x, c, ulan);
     // chekdan qaytganda roʻyxat oʻsha joyidan koʻrinadi
     return { t: c.name, h, keyin: (el) => { const m = x.top && el.querySelector('.m'); if (m) { m.scrollTop = x.top; x.top = 0; } } };
@@ -8744,6 +9333,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     return 'joyida';
   };
   AM.imtah = (v, x) => mijozT({ X: x.X, id: x.id });
+  AM.imyub = (v, x) => S.yub.mijoz(x.id);
   AM.imtol = (v, x) => tolov({ X: x.X, id: x.id, br: x.br, kim: x.kim });
   AM.imtg = (v, x) => { const c = A.mijozi(x.id); return telegram('Assalomu alaykum, ' + c.name + '!\n' + (c.debt ? dokonim() + 'dan nasiyangiz: ' + pul(c.debt) + ' soʻm. Qulay vaqtingizda toʻlab qoʻysangiz.' : dokonim() + 'dan yozyapmiz.'), c.tel); };
 
@@ -8783,7 +9373,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   function gapYoz(x, q) {
     const r = G() && G().yoz(x.R.L.map((y) => Object.assign({}, y, { L: y.L.slice().reverse() })), x.R.i, q);
     if (!r) return false;
-    x.xab = [r.t, r.yoq.length ? '«' + r.yoq.join('», «') + '» katalogda topilmadi' : '', r.tash.length ? '«' + r.tash.join('», «') + '» tushunilmadi' : ''].filter(Boolean).join('. '); x.bek = null;
+    x.yoqL = r.yoqL || []; x.xab = [r.t, r.yoq.length ? '«' + r.yoq.join('», «') + '» katalogda topilmadi' : '', r.tash.length ? '«' + r.tash.join('», «') + '» tushunilmadi' : ''].filter(Boolean).join('. '); x.bek = null;
     if (!r.ok) return !!r.yoq.length;
     x.bek = JSON.stringify(x.R);
     x.R.L = r.R.map((y) => Object.assign(y, { id: y.id || Q.id('t'), L: y.L.reverse() }));
@@ -8808,6 +9398,9 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
       + (z.pr && (iz || z.asl > z.pr) ? '<small class="nri">' + (iz ? '<span>' + e(iz) + '</span>' : '') + (z.asl > z.pr ? '<s>' + e(pul(z.asl)) + '</s>' : '') + '</small>' : '');
   };
   const narxsiz = (l) => { delete l.pr; delete l.why; delete l.okD; delete l.okBy; };
+  // «Mijoz soʻradi» (qo-soragan.js): topilmagan yoki yetmagan tovar bir bosishda yoziladi, taʼminot roʻyxatida eslatiladi
+  const SR = () => (W.QOSor && W.QOSor.tug && !W.QOSor.tosiq() ? W.QOSor : null), srO = (x) => { const r = jor(x), m = r.cu ? A.mijozi(r.cu) : null; return Object.assign({ br: x.br }, m ? { cu: m.id, m: m.name, tel: m.tel || '' } : /^Xaridor \d+$/.test(r.nom) ? {} : { m: r.nom }); };
+  const srT = (x, L) => (SR() && L.length ? '<div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center">' + L.slice(0, 4).map((z) => SR().tug({ n: z.n, q: z.q > 1 ? z.q : 0, br: x.br }, L.length > 1 ? z.n : '')).join('') + '</div>' : '');
   KOR.iroy = (x) => {
     const db = B().load(), r = jor(x), gap = x.rq.trim() ? gapmi(x.rq) : null, Z = x.rq.trim() && !gap ? izla(x.rq) : { L: [], q: 1 }, H1 = A.hisob(r.L, { cust: r.cu, pay: 'naqd' }), jami = H1.sum, cu = r.cu ? A.mijozi(r.cu) : null;
     let h = '<div class="rt" role="tablist" aria-label="Xaridorlar">' + x.R.L.map((y, i) => '<button type="button" role="tab" data-a="iyt" data-v="' + i + '" aria-selected="' + (i === x.R.i) + '"><span>' + e(y.nom || 'Xaridor') + '</span><i>' + y.L.length + '</i></button>').join('') + '<button type="button" class="yn" data-a="iyy" aria-label="Yangi xaridor">' + ic('plus', 20) + 'Yangi</button></div>';
@@ -8815,14 +9408,14 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     h += '<form class="qd"><input type="text" name="rq" value="' + e(x.rq) + '" placeholder="Masalan: 10 lampa, 3 qop sement" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Tovar qidirish"' + (W.qoHost ? '' : ' data-f0') + '>' + (S.kamera() ? '<button type="button" data-a="iyskan" aria-label="Shtrix-kodni skanerlash">' + ic('shtrix', 26) + '</button>' : '') + '<button type="submit" data-ok="iyent" aria-label="Birinchi topilganini qoʻshish">' + ic('plus', 26) + '</button></form>';
     if (Z.L.length) h += '<div class="c" style="padding:4px 14px;gap:0">' + Z.L.map((p) => '<button type="button" class="tv" data-a="iyq" data-v="' + e(p.id + '|' + Z.q) + '"><div><b>' + e(p.name) + '</b><small>' + e(pul(birNarx(p, r.cu)) + ' soʻm, ' + son_(A.bor(p.id, x.br)) + ' ' + p.unit + ' bor') + '</small></div><span class="bdg">+' + e(son_(Z.q)) + '</span></button>').join('') + '</div>';
     else if (gap) h += '<div class="c" style="padding:12px 14px;gap:8px">' + gap.map((g, i) => (g.xar && (!i || gap[i - 1].xar !== g.xar) ? '<h3 style="margin:0">' + e(g.xar) + '</h3>' : '') + '<div style="display:flex;gap:10px"><b style="flex:1;min-width:0">' + e(g.nom) + '</b><span style="white-space:nowrap">' + e(son_(g.q) + ' ' + g.u) + '</span></div>').join('') + btn('iygap', gap.length > 1 ? 'Hammasini qoʻshish' : 'Qoʻshish', { c: 'k', i: 'plus' }) + '</div>';
-    else if (x.rq.trim()) h += '<div class="bosh">«' + e(x.rq) + '» topilmadi. Nomining bir qismini yozib koʻring.</div>';
-    else if (x.xab) h += '<p class="x" role="status">' + e(x.xab) + (x.bek ? ' <button type="button" class="hv" data-a="iybek">Bekor qilish</button>' : '') + '</p>';
-    if (r.L.length) h += '<div class="c" style="padding:4px 14px;gap:0">' + r.L.map((l, i) => { const p = db.p[l.k] || {}, bor = A.bor(l.k, x.br); return '<div class="tv"><div><b>' + e(p.name) + '</b>' + narxi(l, p, H1.L[i]) + (l.q > bor ? '<small class="w">' + e('Bu yerda faqat ' + son_(bor) + ' ' + p.unit + ' bor') + '</small>' : '') + '</div><div class="mq"><button type="button" data-a="iykam" data-v="' + e(l.k) + '" aria-label="Kamaytirish">' + ic('minus', 18) + '</button><button type="button" class="n" data-a="iyson" data-v="' + e(l.k) + '" aria-label="Sonini yozish: ' + e(p.name) + '">' + e(son_(l.q)) + '</button><button type="button" data-a="iykop" data-v="' + e(l.k) + '" aria-label="Koʻpaytirish">' + ic('plus', 18) + '</button></div></div>' + (l.nq ? '<div class="nq"><div class="nb"><span>Boshqasi kerakmidi?</span><button type="button" class="hv" data-a="iyalt" data-v="' + e(l.k + '|') + '">Yoʻq, shu toʻgʻri</button></div><div class="chs">' + l.nq.filter((k) => db.p[k]).slice(0, 3).map((k) => '<button type="button" data-a="iyalt" data-v="' + e(l.k + '|' + k) + '">' + e(db.p[k].name) + '</button>').join('') + '</div></div>' : ''); }).join('') + '</div>';
+    else if (x.rq.trim()) h += '<div class="bosh">«' + e(x.rq) + '» topilmadi. Nomining bir qismini yozib koʻring.' + srT(x, SR() ? SR().gapdan(x.rq) : []) + '</div>';
+    else if (x.xab) h += '<p class="x" role="status">' + e(x.xab) + (x.bek ? ' <button type="button" class="hv" data-a="iybek">Bekor qilish</button>' : '') + '</p>' + srT(x, x.yoqL || []);
+    if (r.L.length) h += '<div class="c" style="padding:4px 14px;gap:0">' + r.L.map((l, i) => { const p = db.p[l.k] || {}, bor = A.bor(l.k, x.br); return '<div class="tv"><div><b>' + e(p.name) + '</b>' + narxi(l, p, H1.L[i]) + (l.q > bor ? '<small class="w">' + e('Bu yerda faqat ' + son_(bor) + ' ' + p.unit + ' bor') + '</small>' + (SR() ? '<button type="button" class="hv" data-a="iysor" data-v="' + e(l.k) + '" aria-label="' + e(p.name + ': mijoz soʻraganini yozish') + '">Mijoz soʻradi: ' + e(son_(A.r3(l.q - Math.max(0, bor))) + ' ' + p.unit) + ' yozish</button>' : '') : '') + '</div><div class="mq"><button type="button" data-a="iykam" data-v="' + e(l.k) + '" aria-label="Kamaytirish">' + ic('minus', 18) + '</button><button type="button" class="n" data-a="iyson" data-v="' + e(l.k) + '" aria-label="Sonini yozish: ' + e(p.name) + '">' + e(son_(l.q)) + '</button><button type="button" data-a="iykop" data-v="' + e(l.k) + '" aria-label="Koʻpaytirish">' + ic('plus', 18) + '</button></div></div>' + (l.nq ? '<div class="nq"><div class="nb"><span>Boshqasi kerakmidi?</span><button type="button" class="hv" data-a="iyalt" data-v="' + e(l.k + '|') + '">Yoʻq, shu toʻgʻri</button></div><div class="chs">' + l.nq.filter((k) => db.p[k]).slice(0, 3).map((k) => '<button type="button" data-a="iyalt" data-v="' + e(l.k + '|' + k) + '">' + e(db.p[k].name) + '</button>').join('') + '</div></div>' : ''); }).join('') + '</div>';
     else if (!x.rq.trim()) {
       const T = H() && H().on() ? H().top('oy', x.br, 6).L : [];
       h += T.length ? '<h3>Koʻp sotiladiganlari</h3><div class="chs">' + T.map((t) => '<button type="button" data-a="iyq" data-v="' + e(t.k + '|1') + '" style="flex:1 1 150px">' + e(t.nom) + '</button>').join('') + '</div>' : '<div class="bosh">Tovar nomini yozing yoki skanerlang. Navbatda bir necha xaridor boʻlsa, «Yangi» ni bosing: har birining roʻyxati alohida turadi.</div>';
     }
-    if (x.R.L.length > 1 || r.L.length) h += '<button type="button" class="p k y" data-a="iyoch">Shu roʻyxatni oʻchirish</button>';
+    if (x.R.L.length > 1 || r.L.length) h += '<div class="sq">' + (r.L.length ? btn('iyyub', 'Narxini yuborish', { c: 'k q', i: 'ulash' }) : '') + '<button type="button" class="p k y" data-a="iyoch">Shu roʻyxatni oʻchirish</button></div>';
     if (r.L.length) h += '<div class="ft"><div class="jm"><span>' + r.L.length + ' ta mahsulot</span><b>' + pul(jami) + ' soʻm</b></div><div class="sq">' + (huq(x.X, 'royxat', x.br) ? btn('iyber', 'Kassaga berish', { i: 'savat', c: x.sotish ? 'q' : '' }) : '') + (x.sotish ? btn('iysot', 'Hozir sotish', { i: 'pul' }) : '') + '</div></div>';
     return { t: 'Tez roʻyxat, ' + A.brNom(x.br), h };
   };
@@ -8844,6 +9437,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   // aniq boʻlmagan tovar: oʻxshashiga almashtirish yoki «toʻgʻri» deyish, keyingi safar shu eslab qolinadi
   AM.iyalt = (v, x) => { const [k, y] = v.split('|'), r = jor(x), l = r.L.find((z) => z.k === k); if (!l) return; if (G()) G().togri(l.gk, y || k); delete l.nq; delete l.gk; if (y) { const b = r.L.find((z) => z.k === y); if (b) { b.q = A.r3(b.q + l.q); r.L = r.L.filter((z) => z !== l); } else { l.k = y; narxsiz(l); } } royYoz(x.R); };
   AM.iykop = (k, x) => royQosh(x, k, 1);
+  // yetmagani yoziladi, roʻyxatda bor qismi qoladi (umuman yoʻq boʻlsa, qatori olinadi)
+  AM.iysor = (k, x) => { const r = jor(x), l = r.L.find((z) => z.k === k), bor = Math.max(0, A.bor(k, x.br)), K = SR(); if (!l || !K || !K.sor(x.X, Object.assign({ k, q: A.r3(l.q - bor) }, srO(x))).ok) return; if (bor > 0) l.q = bor; else r.L = r.L.filter((z) => z !== l); royYoz(x.R); };
   AM.iykam = (k, x) => { const r = jor(x), l = r.L.find((z) => z.k === k); if (!l) return; if (l.q <= 1) r.L = r.L.filter((z) => z !== l); else l.q = A.r3(l.q - 1); royYoz(x.R); };
   AM.iyson = (k, x) => { const r = jor(x), l = r.L.find((z) => z.k === k), p = B().load().p[k]; S.son({ t: p.name, s: 'Nechta kerak', v: l.q, u: p.unit, ok: (n) => { if (n) l.q = n; else r.L = r.L.filter((z) => z !== l); royYoz(x.R); if (qara() === x) O.chiz(); } }); };
   AM.iynarx = (k, x) => {
@@ -8856,6 +9451,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     return 'joyida';
   };
   AM.iymij = (v, x) => mijozlar({ X: x.X, br: x.br, kim: x.kim, tanla: (c) => { const r = jor(x); r.cu = c ? c.id : ''; if (c) r.nom = c.name; royYoz(x.R); if (qara() === x) O.chiz(); } });
+  AM.iyyub = (v, x) => { const r = jor(x); return S.yub.narx({ nom: r.nom, cu: r.cu, L: r.L }); };
   AM.iyoch = (v, x) => { const r = jor(x), i = x.R.i; x.R.L.splice(i, 1); if (!x.R.L.length) x.R.L.push(boshR([])); x.R.i = Math.min(i, x.R.L.length - 1); royYoz(x.R); if (r.L.length) O.toast((r.nom || 'Roʻyxat') + ' oʻchirildi', 'Qaytarish', () => { if (qara() !== x) return; x.R.L.splice(Math.min(i, x.R.L.length), 0, r); x.R.i = x.R.L.indexOf(r); royYoz(x.R); O.chiz(); }); };
   AM.iyskan = (v, x) => { let oxir = ''; const nat = (l) => { const p = B().load().p[l.k]; return { ok: true, t: p.name, k: son_(l.q) + ' ' + p.unit, s: pul(l.pr || birNarx(p, jor(x).cu)) + ' soʻm, qoldiq ' + son_(A.bor(l.k, x.br)) + ' ' + p.unit }; }, top = (k) => jor(x).L.find((l) => l.k === k); S.skan({ t: jor(x).nom || 'Tez roʻyxat', davom: (p) => { oxir = p.id; royQosh(x, p.id, 1); return nat(top(p.id)); }, amal: { t: 'Sonini yozish', f: (y) => { const l = oxir && top(oxir); if (!l) return; const p = B().load().p[oxir]; S.son({ t: p.name, s: 'Nechta kerak', v: l.q, u: p.unit, ok: (n) => { if (n) l.q = n; royYoz(x.R); if (qara() === x) O.chiz(); y(nat(l)); } }); } } }).then(() => { if (qara() === x) O.chiz(); }); };
   function berish(x) {
@@ -8928,25 +9524,28 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   // ---------------------------------------------------------------- chek
   const PAY = { naqd: 'Naqd', karta: 'Karta', nasiya: 'Nasiya', aralash: 'Aralash' };
   const OY = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'], sana = (t) => { const d = new Date(t + 5 * 3600e3); return d.getUTCDate() + '-' + OY[d.getUTCMonth()]; };          // Toshkent vaqti
+  // qogʻozga va xabarga «bugun 08:10» emas, toʻliq sana yoziladi: uni ertaga ham oʻqishadi
+  const sanaT = (t) => { const d = new Date(t), p = (n) => String(n).padStart(2, '0'); return d.getDate() + '-' + OY[d.getMonth()] + ' ' + d.getFullYear() + ', ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
   /* yangi — hozirgina sotildi: nasiyada mijozning jami qarzi va muddati ham yoziladi (eski chekda yozilmaydi, qarzi oʻshandan beri oʻzgargan) */
   function chekM(no, X, yangi) {
     const C = A.chek(no); if (!C) return null;
     const db = B().load(), cu = C.cust && (B().CU || []).find((c) => c.id === C.cust), k = C.bk, jami = C.L.reduce((a, l) => a + l.sot * l.pr, 0), ev = db.ev.find((x) => x.t === 'sale' && !x.demo && +x.chek === C.no), staff = db.staff || {};
     const nas = Math.round(C.L.some((l) => l.nasBor) ? C.L.reduce((a, l) => a + l.nas, 0) : A.nasiyasi(C.pay, jami)), notes = [];
-    if (k) notes.push({ txt: 'Bekor qilingan: ' + B().when(k.at) + ', ' + (k.by || '') + '. Sababi: ' + (k.why || '') });
+    if (k) notes.push({ txt: 'Bekor qilingan: ' + sanaT(k.at) + ', ' + (k.by || '') + '. Sababi: ' + (k.why || '') });
     else if (nas) notes.push({ txt: (nas < jami ? 'Hozir toʻlandi: ' + pul(jami - nas) + ' soʻm. ' : '') + 'Qarzga yozildi: ' + pul(nas) + ' soʻm.' + (yangi && cu ? ' Jami qarzi: ' + pul(cu.debt) + ' soʻm, muddati ' + sana(Date.now() + 30 * 864e5) + '.' : '') });
-    return { no: C.no, joy: A.brNom(C.L[0].br), at: C.at, bek: k ? 1 : 0, head: (k ? 'BEKOR QILINGAN · ' : '') + 'Chek №' + C.no + ' · ' + (cu ? cu.name : 'Mijozsiz'), tel: (cu && cu.tel) || '', notes,
+    return { no: C.no, mijoz: cu ? cu.name : '', joy: A.brNom(C.L[0].br), at: C.at, bek: k ? 1 : 0, head: (k ? 'BEKOR QILINGAN · ' : '') + 'Chek №' + C.no + ' · ' + (cu ? cu.name : 'Mijozsiz'), tel: (cu && cu.tel) || '', notes,
       items: C.L.map((l) => ({ name: l.nom, qty: son_(l.sot) + ' ' + l.u + ' × ' + pul(l.pr), sum: pul(l.sot * l.pr), iz: l.qayt && !k ? son_(l.qayt) + ' ' + l.u + ' qaytarilgan' : '' })),
       pay: (PAY[C.pay] || C.pay) + ' toʻlov', total: pul(jami) + ' soʻm', who: ev ? 'Sotuvchi: ' + (ev.rs && staff[ev.rs] ? staff[ev.rs].name + ' · kassir: ' : '') + (X && X.who ? X.who(db, ev) : C.by) + (ev.okBy && staff[ev.okBy] ? ' · ruxsat: ' + staff[ev.okBy].name : '') : '' };
   }
   const dokonim = () => { const d = B().dokon(B().load()); return (d && d.nom) || 'Raqamli ombor'; };
   function chekYubor(r, tel) {
-    return S.telegram([dokonim() + ', ' + r.joy, r.head].concat(r.at ? [B().when(r.at)] : [], r.items.map((x) => x.name + ': ' + x.qty + ' = ' + x.sum + (x.iz ? ' (' + x.iz + ')' : '')), ['Jami: ' + r.total, r.pay], r.notes.map((n) => n.txt)).join('\n'), tel || '');
+    const m = [dokonim() + (r.joy && r.joy !== dokonim() ? ', ' + r.joy : ''), r.head].concat(r.at ? [sanaT(r.at)] : [], r.items.map((x) => x.name + ': ' + x.qty + ' = ' + x.sum + (x.iz ? ' (' + x.iz + ')' : '')), ['Jami: ' + r.total, r.pay], r.notes.map((n) => n.txt)).join('\n');
+    return S.yubor ? S.yubor({ nom: 'Chek ' + r.no, tel: tel || '', matn: m, V: S.chekV(r) }) : S.telegram(m, tel || '');          // rasm, PDF yoki matn: qo-yubor.js
   }
   function chekChop(r) {
     if (!r || !r.head) return;
     if (!chopBor()) { chekYubor(r); return; }
-    S.chop(r.head, '<div class="chek"><h1>' + e(dokonim()) + '</h1><p>' + e(r.joy) + (r.at ? ', ' + e(B().when(r.at)) : '') + '</p><h2>' + e(r.head) + '</h2><table>' + r.items.map((x) => '<tr><td>' + e(x.name) + '<br>' + e(x.qty) + (x.iz ? '<br><small>' + e(x.iz) + '</small>' : '') + '</td><td class="r">' + e(x.sum) + '</td></tr>').join('') + '</table><h2>Jami: ' + e(r.total) + '</h2><p>' + e(r.pay) + '</p>' + r.notes.map((n) => '<p>' + e(n.txt) + '</p>').join('') + (r.who ? '<p>' + e(r.who) + '</p>' : '') + (r.bek ? '' : '<p>Xaridingiz uchun rahmat!</p>') + '</div>');
+    S.chop(r.head, '<div class="chek"><h1>' + e(dokonim()) + '</h1><p>' + e(r.joy) + (r.at ? ', ' + e(sanaT(r.at)) : '') + '</p><h2>' + e(r.head) + '</h2><table>' + r.items.map((x) => '<tr><td>' + e(x.name) + '<br>' + e(x.qty) + (x.iz ? '<br><small>' + e(x.iz) + '</small>' : '') + '</td><td class="r">' + e(x.sum) + '</td></tr>').join('') + '</table><h2>Jami: ' + e(r.total) + '</h2><p>' + e(r.pay) + '</p>' + r.notes.map((n) => '<p>' + e(n.txt) + '</p>').join('') + (r.who ? '<p>' + e(r.who) + '</p>' : '') + (r.bek ? '' : '<p>Xaridingiz uchun rahmat!</p>') + '</div>');
   }
 
   // ---------------------------------------------------------------- shtrix-kod chizigʻi: EAN-13, EAN-8, UPC-A
@@ -9008,9 +9607,618 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     return 'joyida';
   };
 
-  Object.assign(S, { chop, chopBor, chekM, chekChop, chekYubor, yorliq, chiziq });
+  Object.assign(S, { chop, chopBor, chekM, chekChop, chekYubor, yorliq, chiziq, sanaT });
 })(typeof window !== 'undefined' ? window : globalThis);
 /*qo-chop:end*/
+
+/*qo-shrift:begin v1 — PDF ichidagi yozuv uchun shrift (Inter 400 va 700, SIL Open Font License). Qoʻlda oʻzgartirilmaydi: yigish/shrift.py yasaydi, qo-yubor.js ishlatadi*/
+(typeof window !== 'undefined' ? window : globalThis).QOShrift = {"R":{"b":"AAEAAAAKAIAAAwAgT1MvMnP7FUgAAAEoAAAAYGNtYXCxx8UBAAAKlAAABBhnbHlmMdATkwAAEzQAAHvSaGVhZDzejGMAAACsAAAANmhoZWEOyw2vAAAA5AAAACRobXR4/+gJugAAAYgAAAkMbG9jYUGcYaAAAA6sAAAEiG1heHACUgCyAAABCAAAACBuYW1lB/kX6wAAjwgAAACCcG9zdP6nAIwAAI+MAAAAIAABAAAABABCyjC0/18PPPUIAwgAAAAAAOdeII4AAAAA514gjv5w/hMImAf6AAAAAwACAAAAAAAAAAEAAAfA/hIAAAkA/nD8WgiYCAAAAAAAAAAAAAAAAAAAAAJDAAEAAAJDAFoABgBWAAQAAQAAAAAAAAAAAAAAAAAEAAEABATOAZAABQAABTMEzQAAAJoFMwTNAAACzQCMAp8AAAIABQMAAAACAASAAAInAAAASgAAAAAAAAAAUlNNUwDAACAiEgfA/hIAAAjdApQAAACXAAAAAAReBdIAAAAgAAwFQAFIBYUANAWFADQFhQA0BYUANAWFADQFhQA0BYUANAfzADQFPAC0BdgAegXYAHoFxgC0BM8AtATPALQEzwC0BM8AtATPALQEuQC0BfgAegXyALQCJgC0Aib/ygImAAsCJgC0Aib/0gSRAGQFYAC0BIYAtAc6ALQGBwC0BgcAtAYeAHoGHgB6Bh4AegYeAHoGHgB6Bh4AegYeAHoICgB6BRwAtAYeAHoFJgC0BSIAdAUqAGIF9AC0BfQAtAX0ALQF9AC0BfQAtAWFADQH4gA0BXUAOQVuADQFbgA0BQgAegR+AFoEfgBaBH4AWgR+AFoEfgBaBH4AWgR+AFoHVwBaBOYAngTmAJ4EkgBoBJIAaATmAGgEqgBoBKoAaASqAGgEqgBoBKoAaAL2ABQE6ABoBLsAngHwAHwB8ACeAfD/sAHw//EB8ACeAfD/uAHw/+YB8P/mBGQAngHwAJ4HAgCeBLoAngS6AJ4EzABoBMwAaATMAGgEzABTBMwAaATMAGgEzABoB/8AaATmAJ4E5gBoAwMAngQ5AGwE7gC0Ap4AFAS7AJ4EuwCeBLAAngS7AJ4EuwCeBLsAngR/ADYGjABGBF4AQQR/ADYEfwA2BH8ANgRrAH4FFgCoBKkAaAUiAHQEkgBoBGYAHgTjAG4FVQA0BQwAegNBAGAE4QCaBPEAfQUrAHgEvwCABPYAegSHAGIE8wB6BPYAegUnAGgCTQCgAk0AoAQXAFIEFwBmAusA2gLrAGAC6wDiAusAewNpAJADaQB7B7oAegURACIFzAB4AuIALgKpAQYCKQDAAuIALgOuAJAEAAAACAAAAASAAQACFgCgAhYAoAJmANIDugDSA4YAoAOGAKADXgB4Ae4AeAHIAGYDigBmAk4AgAJOAKAG6gCgAk4AoAJqAIACTgCgAxMAZAMTAFAEqQBkBKkAUAVLAK4FSwDtBUsA4gVLAMMFSwDSBUsA0gVLANIFSwDOBUsApgVLAOADpgAAA8UAUgQCAHIFVABkB1AAqATjAFIDpQCCA6EAQwPcAE4E0gBuBIwAegJvAGMDiQBwA5EAZwGJ/nACGwBLAvEAYwMNAGQDIQBbBscASwZrAEsHDgBkB9sA5gKVAKgClQCWBLoBFAPSANQCJQCbAAAAqAAAAJYAAADUAAAA4gJAAAACQAAABeEAFAAAARQAAAB6AAAAZgAAACoAAACbAAAAKgIlAH4EnAAGBMkAUgNpADIFhQA0BYUANAWFADQFhQA0BdgAegXYAHoF2AB6BdgAegXYAHoFxgC0BcYAtATPALQEzwC0BM8AtATPALQEzwC0BM8AtAX4AHoF+AB6BfgAegX4AHoF+AB6BfIAtAXyALQGNgBiAiYAtAIm//ACJv/+Aib/8QImABUCJgCWBJEAZASRAGQFYAC0BWAAtASGALQEhgC0BIYAtASGALQEwgAyBgcAtAYHALQGBwC0BgcAtAYHALQGHgB6Bh4AegYeAHoGHgB6BSYAtAUmALQFJgC0BSYAtAUiAHQFIgB0BSIAdAUiAHQFIgB0BSoAYgUqAGIFKgBiBfQAtAX0ALQF9AC0BfQAtAX0ALQF9AC0BfQAtAfiADQH4gA0BW4ANAVuADQFbgA0BQgAegUIAHoFCAB6BQgAegR+AFoEfgBaBH4AWgR+AFoEkgBoBJIAaASSAGgEkgBoBJIAaATmAGgE5gBoBa4AaASqAGgEqgBoBKoAaASqAGgEqgBoBKoAaALqAOgChACeBOgAaAToAGgE6ABoBOgAaAToAGgEuwCeBLsACQS7/7cB8ACeAfD/1gHw/+QB8P/XAfD/9QHw/+YD4AB8AfD/twRkAJ4EZACeAfAAngHw//QC4ACeAfAAngHwAEgCuACeBLoAngS6AJ4EugCeBLoAngS6AJ4EzABoBMwAaATMAGgEzABoAwMAngMDAJ4DAwBIAwMAagQ5AGwEOQBsBDkAbAQ5AGwEOQBsAp4AFAKeABQCngAUAwIAFAS7AJ4EuwCeBLsAngS7AJ4EuwCeBLsAngS7AJ4GjABGBowARgR/ADYEfwA2BGsAfgRrAH4EawB+BGsAfgJOAKAD+ACqAAAAbgAAAKgAAADUAAAA4gXhABQGtwC0BIAAtAUqAGIENACeAAABFAAAAHoAAABmAAAAZgAAAGMAAAAqAAAAmwAAAF4AAAAqAiYAxgIpAF4DMwBAAicAXgJGAF4DngCMA5EAMgNpADICBgAAAukAAAImAKYFhQA0BYUANAU8ALQFPAC0BdgAegTPALQEzwC0BM8AtATPALQF8gC0BfIAtAImALQCJgC0Aib/ygSRAGQEkQBkBzoAtAc6ALQGBwC0BgcAtAYHALQGHgB6Bh4AegUcALQFIgB0BSIAdAUqAGIFdQA5BH4AWgR+AFoEkgBoBJIAaASqAGgEqgBoBKoAaASqAGgEuwCeBLsACQS7AAkB8ACeAfD/5gHwAHwB8P+wAfD/5gTMAGgEzABoBOYAngTmAJ4EOQBsBDkAbAReAEEEXgBBBH8ANgR/ADYEfwA2BfIAtAUrALQEoQC0Bo4AYgeuADkE8QB9BWAAtAX8AGIFxwC0BQcANAagAHoFxAC0BZoAngcTAGIHqQC0B8cAtAaIAGIHEAC0BTIAtAjoAGIJAAC0BdgAcAgeALQFJgA+BdgAega7AGIEwABoBIUAngN9AJ4DfQCeBOgAKAZ7AEED9ABeBLsAngRWAJ4EmgAUBikAngS1AJ4EtACeA7oAFAV/AGgExwCeBLQAngSfAJ4GlACeBrIAngR4AJ4FJgAUBeQAngdlACkHLACeBJIAZAa+AJ4EbwAvBJIAaATxAH0AAACoAAAAlgi9ALQEtQCeBikAngO6ABQEoQC0BKEAtAVgALQF8gC0BRwAtAXYAHoFKgBiBQcANAV1ADkDfQCeBLsAngS7AJ4EVgCeAAABFAAAAHoAAABjAWQAMgG1AIAEtACeBDsAQAXHALQDngCMBaYAtAYeAHoGHgB6BXUAOQWdADkEzABoBF4AQQVgALQDfQCeBFYAngR+AJ4EhgBBBKEAtASh//kDfQAJBMwAaAFkADIEvwC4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","w":[656,690,690,690,690,690,690,690,994,654,730,730,722,601,601,601,601,601,590,746,743,269,269,269,269,269,571,672,565,903,753,753,765,765,765,765,765,765,765,1005,639,765,644,642,646,744,744,744,744,744,690,985,682,679,679,629,562,562,562,562,562,562,562,917,612,612,571,571,612,583,583,583,583,583,370,613,591,242,242,242,242,242,242,242,242,549,242,876,591,591,600,600,600,600,600,600,600,1000,612,612,376,528,616,327,591,591,586,591,591,591,562,818,546,562,562,562,552,636,583,642,571,550,611,667,631,407,610,618,646,593,620,566,619,620,644,288,288,511,511,365,365,365,365,426,426,966,633,725,360,333,270,360,460,500,1000,562,261,261,300,466,440,440,421,241,223,442,288,288,864,288,302,288,384,384,583,583,662,662,662,662,662,662,662,662,662,662,456,471,501,666,914,611,456,454,482,603,568,304,442,446,192,263,368,381,391,847,802,882,982,323,323,591,478,268,0,0,0,0,281,281,735,0,0,0,0,0,0,268,576,598,426,690,690,690,690,730,730,730,730,730,722,722,601,601,601,601,601,601,746,746,746,746,746,743,743,776,269,269,269,269,269,269,571,571,672,672,565,565,565,565,595,753,753,753,753,753,765,765,765,765,644,644,644,644,642,642,642,642,642,646,646,646,744,744,744,744,744,744,744,985,985,679,679,679,629,629,629,629,562,562,562,562,571,571,571,571,571,612,612,710,583,583,583,583,583,583,364,314,613,613,613,613,613,591,591,591,242,242,242,242,242,242,484,242,549,549,242,242,359,242,242,340,591,591,591,591,591,600,600,600,600,376,376,376,376,528,528,528,528,528,327,327,327,376,591,591,591,591,591,591,591,818,818,562,562,552,552,552,552,288,496,0,0,0,0,735,839,562,646,525,0,0,0,0,0,0,0,0,0,269,270,400,269,284,452,446,426,253,364,269,690,690,654,654,730,601,601,601,601,743,743,269,269,269,571,571,903,903,753,753,753,765,765,639,642,642,646,682,562,562,571,571,583,583,583,583,591,591,591,242,242,242,242,242,600,600,612,612,528,528,546,546,562,562,562,743,646,579,819,960,618,672,748,722,628,828,721,700,884,958,972,816,883,649,1113,1125,730,1015,644,730,841,594,565,436,436,613,810,494,591,542,575,770,588,588,466,687,597,588,578,822,837,559,644,736,924,896,571,843,554,571,618,0,0,1092,588,770,466,579,579,672,743,639,730,646,628,682,436,591,591,542,0,0,0,174,213,588,529,722,452,706,765,765,682,702,600,546,672,436,542,562,565,579,579,436,600,174,593,452,446],"u":["","A","\u00c4","\u00c3","\u00c0","\u00c1","\u00c2","\u00c5","\u00c6","B","C","\u00c7","D","E","\u00c8","\u00c9","\u00ca","\u00cb","F","G","H","I","\u00cf","\u00cc","\u00cd","\u00ce","J","K","L","M","N","\u00d1","O","\u00d6","\u00d5","\u00d8","\u00d2","\u00d3","\u00d4","\u0152","P","Q","R","S","T","U","\u00d9","\u00da","\u00db","\u00dc","V","W","X","Y","\u00dd","Z","a","\u00e1","\u00e2","\u00e4","\u00e0","\u00e5","\u00e3","\u00e6","b","\u00fe","c","\u00e7","d","e","\u00eb","\u00e8","\u00e9","\u00ea","f","g","h","i","\u0131","\u00ef","\u00ec","\u00ed","\u00ee","","j","k","l","m","n","\u00f1","o","\u00f6","\u00f5","\u00f8","\u00f2","\u00f3","\u00f4","\u0153","p","q","r","s","\u00df","t","u","\u00fc","\u00b5","\u00f9","\u00fa","\u00fb","v","w","x","y","\u00ff","\u00fd","z","\u00de","\u00f0","$","\u00a2","\u00a5","\u00a3","\u20ac","0","1","2","3","4","5","6","7","8","9","&","!","\u00a1","?","\u00bf","(",")","[","]","{","}","@","#","\u00a4","/","|","\u00a6","\\","-","\u2013","\u2014","\u2022","\u2018","\u02bc\u2019","'","\"","\u201c","\u201d","\u201e","\u201a","\u2032","\u2033",",",".","\u2026",":",";","\u00b7","","","\u00ab","\u00bb","<",">","=","+","\u2212","\u00d7","\u00f7","\u00b1","~","\u00ac","_","^","*","\u00ae","\u00a9","\u2122","\u00b0","\u00aa","\u00ba","\u00b6","\u00a7","\u00b9","\u00b2","\u00b3","","","","","","\u00bd","\u00bc","\u00be","%","\u00b4","`","\u00a8","\u00af","\u00b8","","","",""," ","\u00a0","\u00d0","","","","","","","\u02bb","","","","","\u0100","\u0102","\u0104","","\u0106","\u0108","\u010a","\u010c","","\u010e","","\u0112","\u0114","\u0116","\u0118","\u011a","","\u011c","\u011e","\u0120","\u0122","","\u0124","\u0126","","\u0128","\u012a","\u012c","\u012e","\u0130","","\u0134","","\u0136","","\u0139","\u013b","\u013d","\u0141","","\u0143","\u0145","\u0147","\u014a","","\u014c","\u014e","\u0150","","\u0154","\u0156","\u0158","","\u015a","\u015c","\u015e","\u0160","","\u0162","\u0164","","\u0168","\u016a","\u016c","\u016e","\u0170","\u0172","","\u0174","","\u0176","\u0178","","\u0179","\u017b","\u017d","","\u0103","\u0101","\u0105","","\u0107","\u0109","\u010b","\u010d","","\u0111","\u010f","","\u0113","\u0115","\u0117","\u0119","\u011b","","\u017f","","\u011d","\u011f","\u0121","\u0123","","\u0127","\u0125","","\u0129","\u012b","\u012d","\u012f","","\u0133","\u0135","","\u0137","","\u0142","\u0140","\u013a","\u013c","\u013e","","\u014b","\u0144","\u0146","\u0148","","\u014d","\u014f","\u0151","","\u0155","\u0157","\u0159","","\u015b","\u015d","\u015f","\u0161","","\u0167","\u0163","\u0165","","\u0169","\u016b","\u016d","\u016f","\u0171","\u0173","","\u0175","","\u0177","","\u017a","\u017c","\u017e","","","","","","","\u0110","\u0132","\u013f","\u0166","\u0138","","","","","","","","","","","","","","","","","","","","","","\u0410","","\u0412","","","\u0415","\u0400","\u0401","","\u041d","","\u0406","\u0407","","\u0408","","\u041c","\u0418","\u040d","\u0419","","\u041e","","","\u0405","","","","\u0430","","\u0441","","\u0435","\u0450","\u0451","","\u045b","\u0452","","","\u0456","\u0457","\u0458","","\u043e","","\u0440","","\u0455","","\u0445","","\u0443","\u045e","","\u0411","\u0490","\u0414","\u0416","\u0417","\u041a","\u041b","\u040f","\u0423","\u0424","\u0426","\u0427","\u040b","\u0428","\u0429","\u042a","\u042b","\u042c","\u0409","\u040a","\u042d","\u042e","\u042f","\u0404","\u0402","\u0431","\u0432","\u0433","\u0491","\u0434","\u0436","\u0437","\u0438","\u043a","\u043b","\u043c","\u043d","\u043f","\u0442","\u0444","\u0446","\u045f","\u0447","\u0448","\u0449","\u044c","\u044a","\u044b","\u0459","\u045a","\u044d","\u044e","\u044f","\u0454","","","","\u2116","","","","\u0413","\u0403","\u040c","\u041f","\u0420","\u0421","\u0422","\u040e","\u0425","\u0453","\u0439","\u045d","\u045c","","","","","","","","","","\u049a","","\u04e8","","\u04b2","","","","","","\u049b","\u04b3","","\u0492","\u0493","\u04e9","","","",""],"a":969,"d":-241,"c":728,"q":[-195,-241,1074,997]},"B":{"b":"AAEAAAAKAIAAAwAgT1MvMnUnFa4AAAEoAAAAYGNtYXCxx8UBAAAKlAAABBhnbHlmiFCQVwAAEzQAAH06aGVhZDz2jGgAAACsAAAANmhoZWEO5Q1nAAAA5AAAACRobXR4a6DXFwAAAYgAAAkMbG9jYaXjxkAAAA6sAAAEiG1heHACUgCyAAABCAAAACBuYW1lB/kX6wAAkHAAAACCcG9zdP7AAL4AAJD0AAAAIAABAAAABABCekFSm18PPPUIAQgAAAAAAOdeII4AAAAA514gjv5w/iAIsgfyAAAAAwACAAAAAAAAAAEAAAfA/hIAAAkD/nD8DwiyCAAAAAAAAAAAAAAAAAAAAAJDAAEAAAJDAFoABgBWAAQAAQAAAAAAAAAAAAAAAAAEAAEABAUCArwABQAABTMEzQAAAJoFMwTNAAACzQC+Ap8AAAIABQMAAAACAASAAAInAAAASgAAAAAAAAAAUlNNUwDAACAiEgfA/hIAAAjdApQAAACXAAAAAAReBdIAAAAgAAwFQAFIBfkAMQX5ADEF+QAxBfkAMQX5ADEF+QAxBfkAMQguADEFSwCHBesAXgXrAF4FxwCHBNwAhwTcAIcE3ACHBNwAhwTcAIcEsgCHBgEAXgX6AIcCPwCHAj//rQI//+sCPwCHAj//jQStAEQFwQCHBIYAhwd0AIcGGQCHBhkAhwYqAF4GKgBeBioAXgYqAF4GKgBeBioAXgYqAF4IJABeBS8AhwY3AF4FQQCHBT0AVQVXAEsF2wCHBdsAhwXbAIcF2wCHBdsAhwX5ADEITQAxBegAMwXZADEF2QAxBVAAcASlAEQEpQBEBKUARASlAEQEpQBEBKUARASlAEQHSABEBQsAgAULAIAEtQBRBLUAUQULAFEExABRBMQAUQTEAFEExABRBMQAUQMvABQFDgBRBPsAgAIrAHECKwCAAiv/ogIr/+ACKwCAAiv/ggIr/84CK//OBKQAgAIrAIAHTQCABPsAgAT7AIAE6ABRBOgAUQToAFEE6ABRBOgAUQToAFEE6ABRB+cAUQULAIAFCwBRA0IAgAR7AE4FQgCHAu4AFAT7AIAE+wCABQYAgAT7AIAE+wCABPsAgATMAB8GzQAfBKQAKgTRAB8E0QAfBNEAHwSVAHgFWgCCBMsAUQU9AFUEtQBRBJAAHgUcAF4FegA6BWUAXgNzAF0FCgBuBSoAYwVpAGUE+gBdBTIAXgSnAEsFNQBeBTIAXgVgAFECtACpArQAqQR6AE8EegBhAwQAqQMEAEMDBAC2AwQAZgPAAIwDwABmCCEAXgUxABYGGACHAxsAHAL5AO4CtgDVAxsAHAO+AIwEAAAACAAAAAPLAKUCfAClAnwApQK2AMoEagDKBFIApQRBAKUEFAB4Ak8AeAIyAHUEYQB1AqwAdwKsAKkIBACpAqwAqQK+AHcCrACpA3MAWQNzAEsFSABZBUgASwVuAKYFbgDNBW4AxQVuALcFbgC9BW4AqwVuAL0FbgC5BW4AmQVuANcDzwAAA+UARQR5AKAFTABhB1AAqAUfAFIDrQBzA7YAOAPrAEIEygBPBIwAXgKqAG8DrgBhA8YAYAGv/nACLQBQAvkARwMZAEsDMQBMBw0AUAbEAFAHXABLCCAAugLsAKkC7AChBPsBCgODAKAC6gDsAAAAqQAAAKEAAACgAAAApwHlAAAB5QAABhQAFAAAAQoAAACCAAAAQwAAAGMAAADsAAAAYwJZAIYE7QAYBOcAUgOSADIF+QAxBfkAMQX5ADEF+QAxBesAXgXrAF4F6wBeBesAXgXrAF4FxwCHBccAhwTcAIcE3ACHBNwAhwTcAIcE3ACHBNwAhwYBAF4GAQBeBgEAXgYBAF4GAQBeBfoAhwX6AIcGdQBLAj8AhwI//8UCP///Aj//xwI/ABACPwB8BK0ARAStAEQFwQCHBcEAhwSGAIcEhgCHBIYAhwSGAIcE2AAXBhkAhwYZAIcGGQCHBhkAhwYZAIcGKgBeBioAXgYqAF4GKgBeBUEAhwVBAIcFQQCHBUEAhwU9AFUFPQBVBT0AVQU9AFUFPQBVBVcASwVXAEsFVwBLBdsAhwXbAIcF2wCHBdsAhwXbAIcF2wCHBdsAhwhNADEITQAxBdkAMQXZADEF2QAxBVAAcAVQAHAFUABwBVAAcASlAEQEpQBEBKUARASlAEQEtQBRBLUAUQS1AFEEtQBRBLUAUQULAFEFCwBRBgkAUQTEAFEExABRBMQAUQTEAFEExABRBMQAUQMdAM4CwgCABQ4AUQUOAFEFDgBRBQ4AUQUOAFEE+wCABPv/9wT7/34CKwCAAiv/ugIr//QCK/+9AisAAwIr/84EVwBxAiv/ggSkAIAEpACAAisAgAIr/+4DmACAAisAgAIrADEDKQCABPsAgAT7AIAE+wCABPsAgAT7AIAE6ABRBOgAUQToAFEE6ABRA0IAgANCAIADQgAzA0IANQR7AE4EewBOBHsATgR7AE4EewBOAu4AFALuABQC7gAUA4gAFAT7AIAE+wCABPsAgAT7AIAE+wCABPsAgAT7AIAGzQAfBs0AHwTRAB8E0QAfBJUAeASVAHgElQB4BJUAeAKsAKkEbQCqAAAANwAAAKkAAACgAAAApwYUABQG6wCHBJ8AiwVXAEsEsQCAAAABCgAAAIIAAABDAAAAQwAAAF0AAABjAAAA7AAAAEEAAABjAhEAnwIdACwDaQBAAhwAQQJWADED2gCGA8sAMgOSADICTgAAA1AAAAJdAKMF+QAxBfkAMQVLAIcFSwCHBesAXgTcAIcE3ACHBNwAhwTcAIcF+gCHBfoAhwI/AIcCPwCHAj//rQStAEQErQBEB3QAhwd0AIcGGQCHBhkAhwYZAIcGKgBeBioAXgUvAIcFPQBVBT0AVQVXAEsF6AAzBKUARASlAEQEtQBRBLUAUQTEAFEExABRBMQAUQTEAFEE+wCABPv/9wT7//cCKwCAAiv/zgIrAHECK/+iAiv/zgToAFEE6ABRBQsAgAULAIAEewBOBHsATgSkACoEpAAqBNEAHwTRAB8E0QAfBfoAhwUtAIcEqQCHBvIASwiMADMFKgBjBcEAhwX/AEsF0QCHBY4AMQavAF4GIwCHBakAgAcoAEsH6QCHCCIAhwakAEsHWQCHBU0AhwjxAEsJAwCHBesAVwhXAIcFQQArBesAXgbeAEsE4ABRBJ0AgAOfAIADnwCABUkAKAbqACoEJwBKBPsAgASqAIAE1QAUBn8AgAT5AIAE6ACABBUAFAY3AFEFPwCABOgAgATPAIAG4QCABxoAgAS4AIAFbQAUBnQAgAeNACQHZQCABLcAUAbwAIAEnwAgBLcAUQUqAGMAAACpAAAAoQjRAIcE+QCABn8AgAQVABQEqQCHBKkAhwXBAIcF+gCHBS8AhwXrAF4FVwBLBY4AMQXoADMDnwCABPsAgAT7AIAEqgCAAAABCgAAAIIAAABdAesAMgIxAIAE6ACABGAAQAXRAIcD2gCGBhcAhwYqAF4GKgBeBegAMwYwADME6ABRBKQAKgXBAIcDnwCABKoAgATtAIAE5wAqBKkAhwSp/8cDn//4BOgAUQHrADIE4gDyA9oAhgPLADIAAAABAAMAAQAAAAwABAQMAAAALgAgAAQADgAvADkAfgCsAUgBfwK8BF8EkwSbBLME6SAUIBogHiAiICYgMyCsIRYhIiIS//8AAAAgADAAOgCgAK4BSgK7BAAEkASaBLIE6CATIBggHCAiICYgMiCsIRYhIiIS//8AAABMAAAAAAAAAAAAAAAAAAAAAAAAAADghgAA4ITgeeCC4HLfz+D/353eogABAC4AAABKANIA6gIeAogCigNIA04DUANSAAADUgAAAAAAAAAAAAAAAAAAAAAAAADaAIcAnwCSAHcA0ACGAJ4AiwCMALwAswCmAJgApwCUAKkAqgCwALIAsQCJAJEAAQAJAAoADAANABIAEwAUABUAGgAbABwAHQAeACAAKAApACoAKwAsAC0AMgAzADQANQA3AI0AlwCOALsAugDSADgAQABCAEQARQBKAEsATABNAFQAVQBWAFcAWABaAGIAYwBkAGUAZwBoAG4AbwBwAHEAdACPAJUAkAC4ANsAiAB4AHoAkwB5AJYAxADTAL4AwQCuALkAvQDUAMAAtwDGAMcA0QBqAMMAqwDVAMUAwgCvAM4AzQDPAIoABAAFAAYAAwACAAcACAALAA4ADwAQABEAFwAYABkAFgDcAB8AJAAlACYAIgAhALUAIwAuAC8AMAAxADYAdQBmADwAOQA6AD4AOwA9AD8AQwBHAEgASQBGAFAAUQBSAE8AdgBZAF4AXwBgAFwAWwC2AF0AawBsAG0AaQBzAEEAcgDoATYA6QE1AOoBNwDsATkA7QE6AO4BOwDvATwA8QE/AYsBPgDzAUEA9AFCAPUBQwD2AUQA9wFFAPkBSQD6AUoA+wFLAPwBTAD+AU8A/wFOAQEBUQECAVIBAwFTAQQBVAEFAE4BjAFWAQcBVwEJAVkBjwELAV0BDAFeAQ0BXwGNAVwBDgFbARABYgERAWMBEgFkARMBYQEVAWYBFgFnARcBaAAnAGEBGQFqARoBawEbAWwBHQFuAR4BbwEfAXABIAFxASIBdAEjAXUBjgFzASUBdwEmAXgBJwF5ASgBegEpAXsBKgF8ASwBfgEuAYABLwExAYIBMgGDATMBhAFHAOMAnQGrAawB9AIaAfMBvQGwAbEBswHuAe8B6AIbAbcCIAHjAaUB3AGnAhkB3gGqAd8B4AG2AbgB4QHiAbUBrgG6AhwCHQIeAh8B5AHlAiEB5gHnAekB6gHrAewB7QHwAfEB8gHBAfUB9gH3AfkBxQH6AfsB/AIjAf0B/gH/AgAB0QIBAdMBwwICAdkCAwHXAgQCBgIHAggCCgILAgkCDgIPAhABxgHHAcoCIgIRAdUBzQHOAc8CDAINAckCJQIkAdoCBQHdAfgCPAI9Ai8COQIzAjoCMQI+AJwAnQCjAAAAAAAmADIAPgBKAFYAYgBuAJMAzwEJARUBRAFbAWcBcwF/AYsBoAHeAfcCBQIRAh0CKQI1AlQCgwKSAtgDBwMTA0kDVQNhA20DeQOFA5EDyAPuBDIEYQStBMAE5gTyBP4FCgUWBTYFeQWxBdMF3wYJBlwGaAZzBn4GiQaVBqAHFwdTB5AHygfWCBIITghZCGUIcQh9CKII8QkYCSMJMAk8CUgJUwlfCXcJggmnCbUJ8wobCiYKWgplCnAKewqHCpMKnwqrCucLJAtFC4gLxAvoDA8MGgxRDF0MaQx1DJQM1g0JDToNRQ1RDWkNlQ3jDjYOdg6kDukPLQ9jD3gPqQ/1EBYQUhCfELMREBFeEb4R3RH8EkAShBKnEsoS3BLuEy8TchP0FBoUbxR/FI0UoxSzFMAUzRTaFPcVBRUUFSMVLxU7FUcVVBVdFWwVeBWBFZcVpxWzFcAVyRXeFfIV/hYKFiMWPhZSFmYWcxaLFroW1BcBFxIXHhc6F2AXuRgkGFIYhBjOGQAZIBmZGawZ2BoZGigaOxpkGqMawRrSGuMa9BtXG18bZxtvG3cbfxuOG50bqhvRG9Eb0RvcHAIcGRwvHFscexynHL0cyxzZHOYdDB0YHSQdMB1qHXYdgh2OHZodyR3VHewd+B4EHhAeHB4oHmYech5+Hooelh6vHrse3B7qHvYfAh8OHxkfJR9EH1Affx+LH5ofph+yH74fyR/4IAQgECAcIGIgmCCkILAgvCDrIPchAyEPIVshZyFzIX8hiyGeIaohtiHcIegh9CIAIgwiGCIkImcicyKVIqEirSLXIuMi7yL7I04jWiNmI3IjrCO4I8Qj0CPcJBgkJCQwJGwkeCSEJJAknCSoJMUkzSUcJSglNCVAJUwlcyV/JYslmCWkJbAlvCXKJeIl9SYBJiYmMiZAJksmVyZjJm4meiaiJt8m6yb3JwMnNydDJ08nWid7J4cnkiedJ+An7Cf3KAMoDigyKF0oaCh0KJsopiiyKL4oyijVKOEpIykvKWApbCmEKZApnCmnKb0p0yniKfEp/iolKjAqPCpIKlQqdyqdKrQqyirgKvwrKCtIK2srlyulK8gr8ywWLD4sSyxYLGUsciyALJYsvCzELQAtCC1CLVktYS1tLXktki2aLagtsC28Ldst4y4pLjEuYS5tLnkury63Lt0vKS8xL0QvfC/PL9cwETAZMFUwXTBpMHQwmzCnMOsw+DEQMRsxJzEyMWYxbjGqMbIx9TH9MjAyODJpMnEyfTKRMrky0TL+MyszMzNQM3EzfTOqM+sz9zQdNEs0ZTRxNJ40qjTRNQ81QjWDNcg19zY4NkQ2kTbGNtc27jcaN0g3ijekN8E34jfqN/I4BjgOOE84WzhnOI04pzizONg5AjkOORo5TDmNOc459zo4OoQ6kzqiOus7BztKO1w7bTt5O4U7jTuVO507pTuxO7k7xTvRO9076TwPPCY8QjxSPGE8dDybPK48uzzHPQU9DT1FPVE9hT24PdU95j4DPg8+Gz4sPjc+Qz5OPl4+gz6QPp0AAgAxAAAFyAXSAA0AEQAAMwEhASEDJgInMwYCBwMDNSEVMQH9AZACCv6t7ytZMUMwUynmEwMbBdL6LgLPiwFLxMX+s4j9MQFa7+8A//8AMQAABcgHjwImAAEAAAAHAN0AfQF0//8AMQAABcgHhQImAAEAAAAHANkA+AF0//8AMQAABcgHlwImAAEAAAAHANcBJAF0//8AMQAABcgHlwImAAEAAAAHANYB5AF0//8AMQAABcgHlwImAAEAAAAHAN8BIwF0//8AMQAABcgH8gImAAEAAAAHAOIBhQAAAAIAMQAAB8EF0gAPABMAADMBIRUhESEVIREhFSERIwETNSEVMQKDBQr9TQJ//YECtvwkS/3oDgL2BdL9/pX5/oz9BRD68AFi29sAAwCHAAAE/AXSABMAHQAnAAAzESEyFhYVFAYGBxUeAhUUBgYjJSEyNjU0JiYjITUzMjY2NTQmIyOHAk+k221GeU1UlV1046n+vAEIhnw9cE3+8PFBaDtza/cF0mOscFiDUxIPA1mfbna6a/toVT9hN9EvVzxRZgAAAQBe/+wFlAXmACUAAAUiJAI1NBIkMzIeAhchLgMjIgYGFRQWFjMyPgI3IQ4DAxLG/se1tgE6xH/bqmwR/ssKOVVuQHSvYWKuc0BtVzkLATUMY6TiFLQBVvLzAVe0R4jFfj5fQyN03Z6h3HAjQ2A9aL6WVv//AF7+XAWUBeYCJgAKAAAABwDhAaH//gACAIcAAAVpBdIAFQAZAAAhIREhMjY2NTQmJiMhESEyBBIVFAIEAREhEQKT/n4Bc5DDYmPBj/6EAY7gAUOurv67/kL+zwEHZtanptVmAQez/rPo6f6yswXS+i4F0gAAAQCHAAAEbgXSAAsAADMRIRUhESEVIREhFYcD5f1MAoD9gAK2BdL9/pj5/on9//8AhwAABG4HlwImAA0AAAAHANcApgF0//8AhwAABG4HlwImAA0AAAAHANYBZgF0//8AhwAABG4HlwImAA0AAAAHAN8ApQF0//8AhwAABG4HjwImAA0AAAAHAN3//gF0AAEAhwAABFsF0gAJAAAzESEVIREhFSERhwPU/V0CYf2fBdL9/mD5/cQAAAEAXv/sBZ4F5gAnAAAFIiQCNTQSJDMyHgIXIS4DIyIGBhUUFhYzMjY2NRchNSEVFAIEAxvR/sWxuAE6xH7ZqWsQ/soQOVFoPnOwYmGweGyaU0D+fAJspv7eFLkBV+vyAVe2SYa3bzZVPB9z3J6e3XROkWEJ6LrE/ueXAAABAIcAAAVzBdIACwAAMxEhESERIREhESERhwExAokBMv7O/XcF0v2mAlr6LgJ7/YUAAAEAhwAAAbgF0gADAAABESERAbj+zwXS+i4F0v///60AAAKUB48CJgAVAAAABwDd/qMBdP///+sAAAG4B5cCJgAVAAAABwDX/0oBdP//AIcAAAJVB5cCJgAVAAAABwDWAAsBdP///4wAAAK0B5cCJgAVAAAABwDf/0kBdAABAET/7AQmBdIAEQAABSIkNTUhFRQWMzI2NREhERQEAjfo/vUBMWlZWWgBLv74FPPhV1xrbm5sBBb77+LzAAMAhwAABY4F0gAJABAAFAAAARE+AjcBIQEnAREhEQMXESEBNwEBaC5YakQBbQF1/YsZ/ZcBMQUFAm3+RsECYgFRARZTjI1TAaz9KAn8/QXS/mn+hJX91gKg5Px8AAABAIcAAAQ7BdIABQAAMxEhESEVhwExAoMF0vsr/QABAIcAAAbuBdIALQAAMxEhEx4DFyM+AzcTIREhETQ+AjczDgMHAyEDLgMnMx4DFRGHAdTyDycoIws7CyMoJw/uAdb+zQMFBAETEy4vKg/3/v/7DyovMBUXAQQFAwXS/VQwmLCmPTylsJowAqz6LgK+MZKpq0xTsaaLLv1CAr4uiaaxVUiqq5Mz/UIAAAEAhwAABZIF0gAbAAAzESEBHgIXIy4CNREhESEBLgInMx4CFRGHAVQB1yRKTSYfBwsIATj+q/5UL1BXPCcGDAcF0v0OOoimaFO8rDwCy/ouAqxNka96bMahM/1TAP//AIcAAAWSB4UCJgAeAAAABwDZAQoBdAACAF7/7AXMBeYADwAfAAAFIiQCNTQSJDMyBBIVFAIEAzI2NjU0JiYjIgYGFRQWFgMVxf7Ft7cBO8XGATq3t/7GxnStYGCtdHOuYGCuFLQBVvLzAVe0tP6p8/L+qrQBD3Hdn6HdcXLdoJ/ccv//AF7/7AXMB48CJgAgAAAABwDdAJgBdP//AF7/7AXMB4UCJgAgAAAABwDZARMBdP//AF7/wQXMBhACJgAgAAAABwDkAJ8AAP//AF7/7AXMB5cCJgAgAAAABwDXAT8BdP//AF7/7AXMB5cCJgAgAAAABwDWAgABdP//AF7/7AXMB5cCJgAgAAAABwDfAT4BdAACAF4AAAe3BdIAFQAhAAAhIiQCNTQSJDMhESEiBgYVFBYWMyERIxEhFSERIRUhESEVAyHU/sGwsQFA1gFP/ryBu2ZluX4BR6ID5v1MAn/9gQK2tgFP4+UBT7b++WjVpqTVaP75BdL9/pj5/on9AAEAhwAABOEF0gAXAAAzESEyFhYVFAYGIyE1ITI2NjU0JiYjIxGHAkWq7n1/8az+igFFXnk7O3pe2wXSgeOTlOF/9kFyS0txP/sqAAADAF7/hAXMBeYABwAXACcAAAEhFxcTIScnByIkAjU0EiQzMgQSFRQCBAMyNjY1NCYmIyIGBhUUFhYCtwEFinv5/uOqU4vF/sW3twE7xcYBOre3/sbGdK1gYK10c65gYK4CALGQ/sXUduK0AVby8wFXtLT+qfPy/qq0AQ9x3Z+h3XFy3aCf3HIAAgCHAAAFFgXSABcAGwAAMxEhMhYWFRQGBiMhNSEyNjY1NCYmIyMRIQEhAYcCRarufX/xrP52AVleeDw8eV7bAgz+lQFLAXIF0njak5PVcfczZUpMZzb7KgKm/VoAAAEAVf/qBOgF5gAyAAAFIiQmJyEeAjMyNjY1NCYmJycmJjU0NjYzMhYWFyEmJiMiBgYVFBYWFxceAxUUBgQCqbP+95QEASkGToJSUnlEPXJSpL3Wkf2ipfaKAv7ZCIlyTW45Qm4+h16iekOI/v4WbtieS2UyL1Y5M0UyEykuxaKHynBxyYNaYixOMjdJLQ8hFUhpkF6HyW4AAQBLAAAFDAXSAAcAABM1IRUhESERSwTB/jn+zgTV/f37KwTVAAABAIf/6wVVBdIAFQAABSIkJjURIREUFhYzMjY2NREhERQGBALtuP7rmQExTYtdXotNATKa/usVifSjA8f8UleHTU2HVwOu/Dmj9In//wCH/+sFVQeXAiYALQAAAAcA1wEXAXT//wCH/+sFVQeXAiYALQAAAAcA1gHYAXT//wCH/+sFVQeXAiYALQAAAAcA3wEWAXT//wCH/+sFVQePAiYALQAAAAcA3QBwAXQAAQAxAAAFyAXSAA0AACEBIRMWEhcjNhI3EyEBAjv99gFT7itYMUIwVCnmAVH+AgXS/TGI/rnCxAFFiALP+i4AAAEAMQAACBwF0gAlAAAhASETHgIXIz4CNxMhEx4CFyM+AjcTIQEhAyYCJzMGAgcDAcH+cAFNrRUjIhA2EiQmF7YBPbUXJiUSOBEhJRStAU7+b/6kxiAtHEwfJyPFBdL9I1zR02Fh09FcAt39I1zR02Fh09FcAt36LgL6fwEonZn+3If9BgAAAQAzAAAFtQXSAB8AADMBFQEhFx4CFyM+Ajc3IQE1ASEDLgInMw4CBwMzAmf9yQFioy47MR5RHjI8LqYBWv3TAln+ls8pMykbMBoqNCrWA2voA0/6R3FpODhockf6/MLd/I8BOD9YTzEwT1k//sgAAAEAMQAABagF0gAPAAAhEQEhExYWFyM2NjcTIQERAln92AFl/Cc8IEMfOiX0AWT94QIwA6L+MEaKYGGKRQHQ/F790AD//wAxAAAFqAeXAiYANQAAAAcA1gHXAXQAAQBwAAAE4AXSABcAADM1ATY2NxcGBiMhNSEVAQYGByc2NjMhFXMCXDiGRBdkyWT+GQRt/a87i0cXadFoAda3A1VOnU1jCQP9uPy6UqNRYwkD/QAAAgBE/+oEJQRsACcAOQAABSImJjU0PgI3PgI1NTQmJiMiBgYHJT4CMzIeAhURITUjDgI3MjY2NTUOAwcOAhUUFhYBuGqpYUV3l1NhdzcoTzg6VjYN/u0dhsd9WqqHT/7kChtafwJHazwNNkJAGTdULixMFkuVb11+TCgIChElJAUwQiMjOiQtYohIK1qRZf0PmzRPLtM4YDt5ChAMCgMIJDsuKzse//8ARP/qBCUGIwImADgAAAAHANYBOAAA//8ARP/qBCUGIwImADgAAAAGAN92AP//AET/6gQlBhsCJgA4AAAABgDd0AD//wBE/+oEJQYjAiYAOAAAAAYA13cA//8ARP/qBCUGrQImADgAAAAHAOAA2AAA//8ARP/qBCUGEQImADgAAAAGANlLAAABAET/6gb7BGwAVAAABSImJjU0PgIzIQc2JiYjIgYGFRUUFhYzMjY2NwUOAiMiJiYnEz4CMzIeAhUVISIGBhUUFjMyNjY1ETQmJiMiBgYHJT4CMzIWFhcDIw4DAchyr2NSjbJiA+pIBzRsTk1uOUF1TTVWPhEBFheE0IlutYIlDix+o2Juvo9Q+1NLaDdfSkdqPClPODpWNg3+7R2Gx31zqWYPEFYVVnSIFkuWbl+IVSg1VoNJSHtPhWODQR47KxVlmFQ+cE0CokhmN0aN1JBUKEYtRUQ4YDsBaS9DIyM6JC1iiEhFimn9kTRROB4AAgCA/+0EuQXSABYAJgAABSImJicjFSERIREzPgIzMhYSFRQCBicyNjY1NCYmIyIGBhUUFhYC8lt+TxUO/tkBLAkVTX5ffM57eM7dTms3N2pPTWw4OWwTPlstswXS/dAsXkCA/wC/uv7/hfFWmGJillZTlWZll1QAAgCA/l4EuQXSABYAJgAABSImJicjESERIREzPgIzMhYSFRQCBicyNjY1NCYmIyIGBhUUFhYC8lt+TxUJ/tQBLAkVTX5ffM57eM7dTms3N2pPTWw4OWwTPlst/asHdP3QLF5AgP8Av7r+/4XxVphiYpZWU5VmZZdUAAABAFH/6gRnBGwAJQAABSImAjU0EjYzMh4CFwUuAyMiBgYVFBYWMzI+AjcFDgMCdKn1hYX1qWOoglQQ/ukJJjZHK1BtNzdtUCtIOCYIARcQVIKpFpEBA6yuAQORNGCKVjQsRTEaVpplY5pYGzNILTNZi2Q0//8AUf5eBGcEbAImAEIAAAAHAOEBBwAAAAIAUf/tBIsF0gAWACYAAAUiJgI1NBI2MzIWFhczESERITUjDgI3MjY2NTQmJiMiBgYVFBYWAhiAz3h8znxffk4TCgEs/tkPFE9+AUxsODdsTU9rNjdrE4UBAbq/AQCAQF4sAjD6LrMtWz7xVJdlZpVTVpZiYphWAAEAUf/qBHcEbAAnAAAFIiYCNTQSNjMyHgIVFSE1IQc0JiYjIgYGFRUUFhYzMjY2NwUOAgJ5q/iFhPKjbr6QUfxVAxiMNWlNTm04QXVONVY9EAEQG4bJFowBArGtAQSSRo3UkFS8MleBR0h7T4VhhEIeOyszXItM//8AUf/qBHcGGwImAEUAAAAGAN3oAP//AFH/6gR3BiMCJgBFAAAABwDXAI8AAP//AFH/6gR3BiMCJgBFAAAABwDWAU8AAP//AFH/6gR3BiMCJgBFAAAABwDfAI4AAAACABQAAAMbBhgAAwAUAAABFSE1ExE0NjYzMhYXByYmIyIGFREC7v0mxV+kaEd1GzYTMx5EOQRe5eX7ogS0d55PFwjiBQpBO/tWAAIAUf5GBI4EbAAlADUAAAEiJiYnJR4CMzI2NTUjDgIjIiYmNTQ2NjMyFhYXMzUhERQGBgMyNjY1NCYmIyIGBhUUFhYCcYzQghkBAg47YkhzgxcUTHtbfs57fc98XoBPFA0BJ4v0mU1rODhrTU9rNzds/kZHfE9IHzsmaW/OLVQ1dvK5vf6AP18svPurl8hkAq5Mj2RjlFJVlGBij04AAQCAAAAEfAXSABYAAAERIREhESM2NjMyFhYVESERNCYjIgYGAaz+1AEmGCyzjnStYP7Ta18/YzcCh/15BdL9dYyZZb2D/TkCk2h2N2j//wByAAABuwYkAiYATgAAAAYA3vAAAAEAgAAAAawEXgADAAAzESERgAEsBF77ogD///+iAAACiQYbAiYATgAAAAcA3f6YAAD////gAAABrAYjAiYATgAAAAcA1/8/AAD//wCAAAACSgYjAiYATgAAAAYA1gAA////ggAAAqoGIwImAE4AAAAHAN//PwAAAAH/zv5eAawEXgAMAAATIREUBgYjIzUzMjY1fwEtZLuCPShMPQRe+2mAn0rsQUAA////zv5eAbsGJAImAFMAAAAGAN7wAAADAIAAAASbBdIABgAKAA4AAAERMwEhASMBESERIQE3AQGQLQFuAVv+HUf+JAEsAY7+sMkB6AFHAWkBrv3P/dMF0vouAerV/UEAAAEAgAAAAawF0gADAAABESERAaz+1AXS+i4F0gABAIAAAAbNBG8AKQAAMxEhEyM+AjMyFhcjPgIzMhYWFREhETQmIyIGBhURIRE0JiMiBgYVEYABFg8WGmWIS3mUIyMZcZtVZ6Fd/tRnSzhTLf7eYU01VTEEXv7qZ4I+maBri0NaqXr9DgK5X1wxWDv9UALBUmEwXUP9XAAAAQCAAAAEewRsABYAAAERIREhEyM2NjMyFhYVESERNCYjIgYGAaz+1AEbBRIss450rV/+1GtfP2M3Aof9eQRe/umMmWW9g/05ApNodjdoAP//AIAAAAR7BhECJgBYAAAABgDZewAAAgBR/+oElwRsAA8AHwAABSImAjU0EjYzMhYSFRQCBicyNjY1NCYmIyIGBhUUFhYCdKj2hYX2qKn1hYX1qVBsNjZsUFBrNjZrFpEBA6yuAQORkf79rqz+/ZHsWZthY5pYWJpjYZtZAP//AFH/6gSXBhsCJgBaAAAABgDd9gD//wBR/+oElwYRAiYAWgAAAAYA2XEA//8AUf/SBJcEjAImAFoAAAAGAOUAAP//AFH/6gSXBiMCJgBaAAAABwDXAJ0AAP//AFH/6gSXBiMCJgBaAAAABwDWAV4AAP//AFH/6gSXBiMCJgBaAAAABwDfAJ0AAP//AFH/6geaBGwAJgBaAAAABwBFAyMAAAACAID+XgS5BGwAFgAmAAATESEVMz4CMzIWEhUUAgYjIiYmJyMREzI2NjU0JiYjIgYGFRQWFoABJw4VTX5ffM57eM6BW35PFQnqTms3N2pPTWw4OWz+XgYAvCxeQID/AL+6/v+FPlst/asCgFaYYmKWVlOVZmWXVAACAFH+XgSLBGwAFgAmAAABIREjDgIjIiYCNTQSNjMyFhYXMzUhATI2NjU0JiYjIgYGFRQWFgSL/tQKFE9+XIDPeHzOfF9+ThMPASf96kxsODdsTU9rNjdr/l4CVS1bPoUBAbq/AQCAQF4svPyAVJdlZpVTVpZiYphWAAEAgAAAAx0EbQATAAAzESEVMzY2MzIWFxEmJiMiBgYVEYABIgwfkV4XNhQUTCJEbj0EXsNoagUF/vQHCDtpRv2EAAEATv/qBDAEbAArAAAFIiYmJyUWFjMyNjU0JicnJiY1NDY2MzIWFhcFJiYjIgYVFBYXFxYWFRQGBgI8h9CEEwEXFm5cVmNHScGioHbSjoTCeBT+9hFhUkpkQU/Jop6A4RZNk2gwTk5BMiw4Dyghn31sm1RJhlsvOUk+NCo6ECghlXhupVwAAQCHAAAE8wXmACsAADMRNDY2MzIWFhUUBgcVFhYVFAYGIyM1MzI2NTQmIyM1MzI2NjU0JiMiBhURh37kmZDuj3Nmk6p414zDlGR2g3B1TzZPLG5hYXgESYG5Y1uzhHOlHhAKzpyBuGH2alZZbew1VzRTbm9c++IAAgAU//ACygVoAAMAEwAAARUhNRMhERQWMzI2NxcGBiMiJjUCq/1pmgEsLzcRPhArMmMtqLIEXuXlAQr73zUzCQThDwykmQAAAQCA//IEfAReABYAAAUiJiY1ESERFBYzMjY2NREhESEDMwYGAgF0rl8BLGxeQGI3AS3+5AQRLLUOZb2DAsf9bWh2N2lKAof7ogEXjZj//wCA//IEfAYbAiYAaAAAAAYA3QEAAAEAgP5eBPwEXgAlAAATESERFBYWMzI2NjURIREUFjMzFSMiJjU1MxQOAiMiLgI1MxGAASs3YTw+XjYBKyctLH6SjzIyT1wrK19QMzH+XgYA/WtNZzIzZk0ClfzeKifrk4tlb5NUIyNUk2/82wD//wCA//IEfAYjAiYAaAAAAAcA1wCoAAD//wCA//IEfAYjAiYAaAAAAAcA1gFoAAD//wCA//IEfAYjAiYAaAAAAAcA3wCnAAAAAQAfAAAErQReAA0AACEBIRMWFhcjNjY3EyEBAbv+ZAE/vCIzG0AaMiK6ATv+YwRe/bxt3nd33m0CRPuiAAABAB8AAAauBF4AIwAAIQEhExYSFyM2EjcTIRMWEhcjNhI3EyEBIQMuAiczDgIHAwFp/rYBO2EZOhgiGj4bZgEUZBk+GyIYNxphAT/+tP7PfBIkIhI1ESMkEnwEXv5jb/77npoBB3EBnf5jcf77nJsBBXIBnfuiAa9BnaNHR6OeQP5RAAABACoAAAR6BF4AGwAAMwEHASEXFhYXIzY2NzchATUBIScmJiczBgYHByoBsQH+ZgFEZTBNKHIpTDJpAT7+XgGy/r58MU8pcydLMHwCs+oClbBXqVBPqlew/Wjn/VPSVqpOTqpW0gABAB/+VgSxBF4AGgAAEzcXFjY2NzcBIRMWFhcjNjY3EyEBDgIjIiZ4RSU8XjkGCP5cAT+8IiscRhs2JMQBO/4lImqecDxo/nTiCRAOPjg8BGH9vG7ceHjdbQJE+x5ahEgR//8AH/5WBLEGGwImAHEAAAAGAN3tAP//AB/+VgSxBiMCJgBxAAAABwDWAVUAAAABAHgAAAQdBF4ACwAAMzUBNSE1IRUBFSEVeAIn/eoDgf34Ahu2Aq4I8sf9YwjyAAACAIIAAAS7BdIAAwAZAAATIREhEwUyFhYVFAYGIyE1IT4CNTQmJiMhggE0/syQAYKy9n9/9rL+fgGCWnM3N3Na/n4F0vouBL8Bd82Bgs127AE5YDs8YzwAAwBR/+gEegYkAAMAHgAuAAABAScBAS4CNTQ2NjMyFhYXMy4CJzcWBBISFRQCBicyNjY1NCYmIyIGBhUUFhYDuf1dFgKj/r6e7oRzzYVGblQcEC6t5YUiogEx8o6D8J9Qbzs1b1ZSbjc3bgV8/qiLAVf54gGH8Z+V7YonPyRnwKE4oiqu/wD+tca1/vSR51COXleRWFKOW1uSVAAAAgBV/zcE6AabAAMANgAABREzESciJCYnIR4CMzI2NjU0JiYnJyYmNTQ2NjMyFhYXISYmIyIGBhUUFhYXFx4DFRQGBAJseDuz/veUBAEpBk6CUlJ5RD1yUqS91pH9oqX2igL+2QiJck1uOUJuPodeonpDiP7+yQdk+JyzbtieS2UyL1Y5M0UyEykuxaKHynBxyYNaYixOMjdJLQ8hFUhpkF6HyW4AAAIAUQAABGcF0gADACkAACERMxEnIiYCNTQSNjMyHgIXBS4DIyIGBhUUFhYzMj4CNwUOAwI1dzip9YWF9aljqIJUEP7pCSY2RytQbTc3bVArSDgmCAEXEFSCqQXS+i6okQEDrK4BA5E0YIpWNCxFMRpWmmVjmlgbM0gtM1mLZDQABQAeAAAEdAXSAAMABwALAA8AEwAAAQEHCQIhATcRIREFFSE1ARUhNQFYATjQ/l4B5QE1ATz+Wg3+0wJW/GsDlfxrBdL9DJsDj/0RAu/8cc388AMQEbGx/uCxsQADAF4AAATFBegAGwAnACsAADc1MjYnAyY2NjMyFhYXBSYmIyIGBhcTFg4DBzUhMjY1NSEVFAYjATUhFV5TWQQdCXzmlH/NhRT+5w5kVUpfKwITA0p1gGkZAxkdGgEXpKD83QM5zy9PTQJSnuN7YbR7LFxiOWxK/cxNXzQVA8/+Gxw4OJeeAojCwgADADr/7AUKBeYAAwAHACcAAAEHITcBByE3AQcuAiMiBgYVFBYWMzI2NjcXBgYjIiQCNTQSJDMyFgRNR/w0OwNOTfzEOwSVch1UakFmmVVVmWZBaVEbc0/Jcb3+3KamASS9dMgDz52d/tGiogK+8xYxI2naq6vaZiIwFPFCQ7UBVvDxAVe3RQAAAgBe/+wFBwXmAA8AHwAABSIkAjU0EiQzMgQSFRQCBCcyNjY1NCYmIyIGBhUUFhYCsrz+9o6OAQq8vAELjo3+9b1cf0NDf1xbgEJCgBS1AVXy8QFXtrf+qvHy/qu1/Xjko6TmeHnlpKPkeAAAAQBdAAAC7QXSAAcAAAERIREjBRElAu3+zwr+qwFJBdL6LgTF8gEY5wAAAQBuAAAEmgXmAB8AADM1AT4CNTQmJiMiBgYVITQ2NjMyFhYVFAYGBwcVIRV8AhBEXTE8aENFaDj+3IXsmp7sg0GnmeECdtwB70JrZzxDYDQ4aEmR13VxxoFTosmM3gv7AAABAGP/7ATMBeYANAAABSImJichHgIzMjY2NTQmJiMjNTMyNjY1NCYmIyIGBgchPgIzMhYWFRQGBxUeAhUUBgQCk6L7kQIBMwNDckZKcEBDfFeKikluPzZhQUFsQgH+2gKN8peZ5n+bfGyVTJL+/xRvxoE4Uy4zXD0+XjXjM1k8OlYxL1Q6f8RucL50fagYCw5ekl1+xnEAAAIAZQAABQ0F0gAJAA8AABM1ATMRIwEVIRUBETcRIRFlAm/Pe/5xA3T+IQYBHwEJ8QPY/rD9iQz2/vcBUmwEFPouAAEAXf/sBJwF0gAmAAAFIiYmJyEeAjMyNjY1NCYmIyIGByUTIRUhAzM2NjMyHgIVFAYGAnSZ74sEASoDQWo/S3NCQ3VNQ3si/u5HA4b9dyYIKJ1gZat+Rov5FHHGfzpZMUN4T097RDUtMAMO/P6HNkZIg7RrluiFAAIAXv/sBNUF5gAiADMAAAUiJiYCNTQSNjYzMhYWFyEmJiMiBgYVMz4CMzIWFhUUBgYnMjY2NTQmJiMiDgIVFBYWAqxx1KdiVJ7eiZPiiw7+1BN3WGKHRAoicZJRhM94jPinSnREQnRKN15HJ0J1FEypARjNvAEo0Gxzw3tPW3TVk0FeMXvajJfqhfJHeUxLeEcqSmA3SXlJAAABAEsAAARcBdIABwAAMwE1ITUhEQGxAmz9LgQR/ZIEzAr8/wD7LgAAAwBe/+wE2AXmAB8ALwA/AAAFIiQmNTQ2Njc1JiY1NDY2MzIWFhUUBgcVHgIVFAYEJzI2NjU0JiYjIgYGFRQWFhMyNjY1NCYmIyIGBhUUFhYCmqf+/pNVkVt3lIbqlpXrh5Z0WZFXlP79p01yQEJzSkpzQj90TEBjOThjQUFjODhkFG6+eF2daQ8JGbh6c7VoaLVzergZCQ9pnV14vm7iN2NAQmU7OmVDQGI4Apw0XDs8WjIyWjw7XDQAAgBe/+oE1QXqACIAMwAABSImJichFhYzMjY2NSMOAiMiJiY1NDY2FzIWFhIVFAIGBgMyPgI1NCYmIyIGBhUUFhYCfJPjig8BLhJ2WWKHRQoicZFShNF3jPqlcdKnYlWd3n43X0YoQ3RLSXVEQ3MWdMZ7UF5115NAXjN82oyX64cCTan+6M29/tfQbQL1K0lgOEh4SUd5S0t4RwAAAQBR/+oFVwXkAEAAAAUiJiY1NDY2NyU+AjU0JiMiBgYVFBYWFwEhAS4CNTQ2NjMyFhYVFAYGBwUGBhUUFhYzMj4CNTMUBgYHBwYGAkOa4HhHf1MBHB8yHUhDLEIkMVY4AsH+xP21PXRMZbZ5d6xeMVg9/tA9PzZgQFKbf0v7PGhCTVLSFnC8c1qIczm8FDM7IjNIIj4qMWFqQfzVApFHkKNga6tjX59hRXpoLdstWTs4VC1IhblwitmeMjJDQAAAAgCp/+0CDAXSAAMADwAAEwMhAwMiJjU0NjMyFhUUBs4WAUMWi05jY05PY2MB2AP6/Ab+FV5LTF5eTEteAAACAKn+kQIMBHYAAwAPAAATEyETAyImNTQ2MzIWFRQGuRYBFxaiTmNjTk9jY/6RA/r8BgSSXkxLXl5LTF4AAAIAT//tBBkF5gAhAC0AAAE1NDY2NzY2NTQmJiMiBgYHIT4CMzIWFhUUBgcOAhUVAyImNTQ2MzIWFRQGAYYtVT5DXDFSMzBWNwP+4AKD2oKQ3H14ZzlLJIVOZGROT2JiAcoYf5JXJSxmSTRMKipSPZC9XmC0foCqPSJFXEgY/iNeS0xeXkxLXgACAGH+eAQrBHEAIQAtAAABFRQGBgcGBhUUFhYzMjY2NyEOAiMiJiY1NDY3PgI1NRMyFhUUBiMiJjU0NgL0LVY9RFsxUzIxVTcDASAChNiDj919eGc6SiSFTmNjTk5kZAKUGH+SViYsZkkzTSoqUj2QvV5gtH6Aqj0jQ15HGAHdXktMXl5MS14AAQCp/ukCwgYtABAAABM0EhI3IQYCAhUUEhIXISYCqUN0SwEXSGg3L2ZS/ul/gwJfpgFmAUp4m/6v/rSWg/73/tK80wHDAAEAQ/7pAlsGLQAQAAATNhISNTQCAichFhISFRQCB0NTZS43Z0gBFkx0QoR+/um+AS8BCIGWAUwBUZt4/rb+maXi/j3RAAABALb+6QKeBi0ABwAAExEhFSMRMxW2AejHx/7pB0Tk+oTkAAABAGb+6QJPBi0ABwAAEzUzESM1IRFmx8cB6f7p5AV85Pi8AAADAIz+6QNbBi0AEwAnACsAABM1MjY1NTQ+AjMVIgYVFRQOAgEiLgI1NTQmIzUyHgIVFRQWMwERIRGMfWJHhLduglgmacUCLm63hEdifaHFaSZYgv0xAQoCfJZlcK+EolMe42Vs2jdpUjH8bR1UoYWucGaWMVNpN9lrZwI4ARD+8AAAAwBm/ukDNAYtABMAJwArAAABIi4CNTU0JiM1Mh4CFRUUFjMBNTI2NTU0PgIzFQYGFRUUDgIBBREFAzSgxmklWIJutoRHY3z9MoJYJWnGoH1iR4S2AmD+9gEKAnwxUmk32mxl4x5TooSvcGX71+Jna9k3aVMxlgFlcK6FoVQdAxsBARABAAACAF7+VAfDBccASQBZAAABIiQmAjU0EhIkMzIEFhIVFA4CIyImJicjBgYjIiYmNTQ2NjMyFhczNTMRFBYzMjY2NTQuAiMiBAYCFRQSFgQzMjY2NxcOAgMyNjY1NCYmIyIGBhUUFhYEJub+mfqBffQBZ+jZAVnzgC5jnXBBdE4KCBuddonAZW7FgWKNHQvOLC4/SiBUqPyosf7xuF1fuwETtVKWfClPMZy+kFNsNTdsTkxrODNp/lR+8gFf4dgBYQEAioHo/se4fdiiWyNLOUtdfuGVk+F/Rjdm/V0wOFGngpLvrF1jvP7xq67+87deGCQR0BguHQKbQoJfYHY2RHhPVIRMAAQAFgAABRoF0gADAAcACwAPAAAhEzMDATchBwETMwMBNyEHArL14/X8gScEiCf8CfTj9P7iJgSIJgXS+i4BdeLi/osF0vouA3rj4wAGAIf/6AWWBPAAEwAjACcAKwAvADMAAAUiLgI1ND4CMzIeAhcOAycyNjY1NCYmIyIGBhUUFhYBJzcXAyc3FwUnNxcDJzcXAwt/3qdfX6fef33eqGABAWCo3n12wXNzwXZ3wnJywgIxicyOjsyJ0ft7is6MjM6K0BRfq+WFheSqX1+q5IWF5atfvHXIe33HdHTHfXvIdQLsjc+O+4bOi8uOjsuLAt7Ojs8AAAEAHP8gAwAGGAADAAABASEBAwD+IP78AeAGGPkIBvgAAQDu/iACCgeyAAMAAAERIRECCv7kB7L2bgmSAAIA1f7oAeEF0gADAAcAABMhESEBESER1QEM/vQBDP70AZ79Sgbq/U0CswAAAQAc/yADAAYYAAMAAAUBIQEB/P4gAQQB4OAG+PkIAAABAIwB7QMyAt0AAwAAARUhNQMy/VoC3fDwAAEAAAHtBAAC3QADAAABFSE1BAD8AALd8PAAAQAAAe0IAALdAAMAAAEVITUIAPgAAt3w8AABAKUBEgMlA5IADwAAASImJjU0NjYzMhYWFRQGBgHlWJJWVpJYWZFWVpEBElaSWFmRVlaRWViSVgAAAQClA2YCKQXSAAMAABMTMwOluMxYA2YCbP2UAAEApQNmAikF0gADAAATEyEDpVgBLLgDZgJs/ZQAAAEAygNmAesF0gADAAATAyED6R8BIR4DZgJs/ZQA//8AygNmA58F0gAmAJ4AAAAHAJ4BtAAA//8ApQNmA/8F0gAmAJwAAAAHAJwB1gAA//8ApQNmA+4F0gAmAJ0AAAAHAJ0BxQAA//8AeP51A8EA4QAnAJ3/0/sPAAcAnQGY+w///wB4/nYB/ADiAAcAnf/T+xAAAQB1A5MBvQXSAAMAABMTIQN1NQETewOTAj/9wQD//wB1A5MD7AXSACYApAAAAAcApAIvAAD//wB3/nUB+wDhAAcAnf/S+w8AAQCp/+0CAwFFAAsAAAUiJjU0NjMyFhUUBgFWSWRkSUlkZBNjSUljY0lJY///AKn/7QdbAUUAJgCnAAAAJwCnAqwAAAAHAKcFWAAA//8Aqf/tAgMEKwImAKcAAAAHAKcAAALm//8Ad/51AhUEKwAnAJ3/0vsPAAcApwASAub//wCpAhcCAwNvAgcApwAAAioAAQBZAJADKQRAAAUAACUBASEBAQHq/m8BkQE//nYBipAB2AHY/ij+KAAAAQBLAJADGgRAAAUAADcBASEBAUsBiv52AT4Bkf5vkAHYAdj+KP4o//8AWQCQBP4EQAAmAKwAAAAHAKwB1QAA//8ASwCQBO8EQAAmAK0AAAAHAK0B1QAAAAEApgATBKEElAAJAAATNQERATcVJwERpgP7/UIJCQK+Adf3Acb+3/7iECQO/uP+4QAAAQDNABMEyASUAAkAAAEBEQEHNRcBEQEEyPwFAr8JCf1BA/sB1/48AR8BHQ4kEAEeASH+OgAAAgDFAOYEqgPAAAMABwAAEzUhFQE1IRXFA+X8GwPlAsX7+/4h/PwAAAIAtwBSBLgEVAADAAcAACURMxEBNSEVAjj+/YEEAVIEAvv+AYnw8AABAL0B0wSyAtIAAwAAARUhNQSy/AsC0v//AAIAqwBFBMYEYQADAAcAACUBNwEFJwEXBA38nroDYfyfugNiuUUDYLz8nbm5A2O8AAMAvQAUBLIEkgADAA8AGwAAARUhNQEmJjU0NjMyFhUUBgMGJjU0NjMyFhUUBgSy/AsB+khlZUhGZWVGR2ZmR0dkZALM8vL9SAFkSUVkZEVJZAMmAWZHR2RkR0dmAAADALkAOQS0BH8AAwAHAAsAADc1IRUBNSEVBREzEbkD+/wFA/v9hP458fECXOrq/wLp/RcAAQCZAXME1QM5ABsAABMmNjYzMhYXFhYzMjYnMxYGBiMiJicmJiMiBhedBE2QYEV8UCs6JjVCAekET5BeSX9LLzUlNEQCAZWJvF84RyUnUleJvF89QSkkTlsAAQDXAR0EYAMOAAUAAAERITUhEQNj/XQDiQEdAQHw/g8AAAEAAP8ZA88AAAADAAAhFSE1A8/8MefnAAIARQMuA6AFrwADAAsAAAEzFSMBATMBIwMzAwHYNDT+bQEz9QEz580NzQUzUP5LAoH9fwHS/i4AAQCgAowD1wXSABEAAAETByclJTcXAzMDNxcHFwcnEwHcE+5hAQH+/2HuE8AS7l///1/uEgKMARyfqH19qp8BHP7kn6p9faif/uQAAAQAYQFaBOwF5gATACMAJwA9AAABIi4CNTQ+AjMyHgIVFA4CJzI2NjU0JiYjIgYGFRQWFjcnMxchESEyFhYVFAYGIyM1MzI2NTQmIyMRAqZ406BaWqDTeHnToFpaoNN5d8NzdMJ3dsN0dMPdc5B8/i4BBzJUMzVWNLWXHi0tHVoBWlug03h406BbW6DTeHjToFuZdMJ3d8J0dMJ3dsN0pfj4AhgpTjk5USlbKisqJP5NAAADAKj/6QaoBekAHwAzAEcAAAE0NjYzMhYWFyMmJiMiBgYVFBYWMzI2NzMOAiMiJiYBIiQmAjU0EjYkMzIEFhIVFAIGBCcyPgI1NC4CIyIOAhUUHgICEm+8cmSpbQzUDGZAOWA5OWA5QF8M0wtqpWRyvG8Blp/+6tR3d9QBFp+fARbUd3fU/uqfbsCTUlKTwG5uwJNSUpPAAuhzunBYlV85SDhfOjlfOUg4XpdWb7v9cnfUARafnwEW1Hd31P7qn5/+6tR37VKTwG5uwJNSUpPAbm7Ak1IABQBSA7oEwQXSAAYACgAOABIAFgAAAQMzExMzAyERMxEhETMRIREzEQE1IRUDeNd1h4Z11v63gwFBhPwzhf7ZAckDugIY/psBZf3oAhj96AIY/egB6P4YAapubgACAHMDFAM6BdwADwAfAAABIiYmNTQ2NjMyFhYVFAYGJz4CNTQmJiMiBgYVFBYWAdhjomBgomJioWBgoWIrRSkpRioqRikpRgMUYKJhY6JgYKJjYaJgygEpRSorRSkpRSoqRikAAgA4Ao0DTgXuACMAMgAAASImJjU0NjY3PgI1NTQmIyIGByc+AjMyHgIVESM1IwYGJzI2NjU1DgIHBgYVFBYBYlaHTV+aWU9fK0pFRlYO2BdsnmJGh2xA3wgfgSQ6VzEOQkocRVFPAo04cFNcbDMHCA0cGgQyODYoIUhpNyFFa0r9ynU7SqMoRSxYCQ4LBAk0Ly4xAAIAQgKNA6oF7gAPAB8AAAEiJiY1NDY2MzIWFhUUBgYnMjY2NTQmJiMiBgYVFBYWAfaGxGpqxIaGw2trw4ZBVywrWEFBWCwsWAKNbcKBgsNsbMOCgcJtuEBxSEhwQUBwSUhxQAACAE8AAAREBdIADAAQAAABIREjIiYmNTQ2NjMhAxEzEQQ1/mhWo+Jzc+KjAe7k8wTo/UB61YeG03v6LgXS+i4AAgBe/tMELgXoAD4AUAAAASImJic3FhYzMjY1NCYmJyUuAjU0NjYzNyYmNTQ2MzIWFwcmJiMiBhUUFhYXBR4CFRQGBgcHHgIVFAYGAxY2Njc2JiYnJyYGBgcGFhYXAj5+unET/Q9aV01XJkIr/vlIajk+bkgBXFvjwLnSIPoTTE9LUSlHLgEGR2Y3P25GAURPI27DDxhCNAMEFzgx7hlBMgUEGz0s/tNTmWkuR1FAPSg5Kg9sHVt3QkZkNwM3kmSmv7GgLUpLQzwrPSoRaxtacUBFZjsEBCFgbzhroFgCzAsSNy4hPTYRZgsRNy8kQTUSAAABAG8DfAI5BrgABwAAAREjESMHNTcCOekK19AGuPzEAnl+xXwAAAEAYQN8A0kGwgAcAAATNQE+AjU0JiMiBhUjNDYzMhYVFA4CBwcVIRVyAWQqNhpQOz1J3sWfrMUTPHlnUQGTA3ylAQAeLikYLzUvLX2PjHEjSVFeNzgItwABAGADcgNoBsIALQAAASImJiczFhYzMjY1NCYjIzUzMjY1NCYjIgYHIzQ2NjMyFhYVFAYHFRYWFRQGBgHfZa5rAe4BUj5AT1FEa2s7S0U7PE8B4GOmZmmfWW5YeHNlsQNyQnZNIiowJygzhTInJispIU1yQUFvR0JYBwgMX0tKcT8AAf5wAAADPwXSAAMAACEBMwH+cAQAz/wABdL6LgAAAQBQAAAB3AM8AAcAAAERIxEjBzU3AdzLCbinAzz8xAKUjLd9AAABAEcAAAKuA0UAGgAAMzUBNjY1NCYjIgYVIzQ2MzIWFRQGBgcHFSEVVwEkNSxBLS04wqeCj6Qham46AT6OARQySCgwNC8sdISJZyZZg2c+CqQAAQBL//cC1gNFACwAAAUiJiYnMxYWMzI2NTQmIyM1MzI2NTQmIyIGByM+AjMyFhYVFAYHFRYWFRQGAYtSkVsCzwRELDA/Qj1YWC9BMystRQHCAVaMU1mCSFdGYV66CTNiRRMdMigpOJI4KSYtJiBGaTpBbkBDWgsJDF9ObIkAAgBMAAAC8AM8AAkADwAANzUBMxUjAxUhFQU1NxEzEUwBQ5FXrwHW/t0HunCfAi3p/swMo3CgRwJV/MT//wBQAAAGwgXSACcAyQAAApYAJwDIAmUAAAAHAMoEFAAA//8AUAAABoMF0gAnAMkAAAKWACcAyAJlAAAABwDMA5MAAP//AEsAAAcbBdsAJwDLAAAClgAnAMgC/AAAAAcAzAQrAAAABQC6/+YHZgXqABEAHwAxAD8AQwAAASImJjU1NDY2MzIWFhUVFAYGJzI2NTU0JiMiBhUVFBYBIiYmNTU0NjYzMhYWFRUUBgYnMjY1NTQmIyIGFRUUFgUBMwEB/2qRSkyRaGqRSkuRaUMxL0VCMzMEZGmRS0ySZ2uQSkuRaUMxL0VCMjL7xAQAz/wAAwtallhOWpVaWpVaTlqVWbdaN042XV80Tjda/CRallhOWpVaWpVaTlmWWbdbNk42XV41TjZbnQXS+i7//wCpBOwCSgYjAAYA1gAA//8AoQTsAkIGIwAGANcAAP//AQoE+APxBhsABgDdAAD//wCgBSsC4wXpAAYA2AAA//8A7P5eAmcALAAGAOEAAAABAKkE7AJKBiMAAwAAExMhA6mLARbPBOwBN/7JAAABAKEE7AJCBiMAAwAAAQMhEwFvzgEWiwTsATf+yQABAKAFKwLjBekAAwAAARUhNQLj/b0F6b6+AAEApwUCA14GEQAXAAABIi4CIyIGByM2NjMyHgIzMjY3MwYGAo4vTDszGB8hAqQDcVwwSjozGiIfA6ICdAUCHykfNit/ih8pHzIvfosA//8AFAAABbYF0gAmAAxNAAAGAObiAAACAQoE+APxBhsACwAXAAABIiY1NDYzMhYVFAYhIiY1NDYzMhYVFAYDWz5YWD4+WFj+Bz5YWD4+V1cE+FY8PFVVPD1VVjw8VVU8PVUAAQCCBPABywYkAAsAAAEiJjU0NjMyFhUUBgEmRGBgRERhYQTwWkBAWllBQFoAAAEAQwT0A2sGIwAIAAABITUBMwEVIScBSP77ASHmASH++o4E9AcBKP7YB6oAAgBjBKoCiAatAA8AGwAAASImJjU0NjYzMhYWFRQGBicyNjU0JiMiBhUUFgF2TH1KSn1MTHxKSnxMMkZGMzFGRgSqRnVHR3RGRnRHR3VGikYyMkVFMjJGAAEA7P5eAmcALAATAAATNTMyNjU0JiMjNzMVBzYWFRQGI+x/MCgoMFwlcwVeZ3J9/l53HSEhG90sWARRUFxRAAACAGMGCQKIB/IADwAbAAABIiYmNTQ2NjMyFhYVFAYGJzI2NTQmIyIGFRQWAXZRfEZGfFFRe0ZGe1E0QkI0NEJCBglBb0VFb0BAb0VFb0GEQDExQEAxMUAAAQCGA+sB1QY5AAoAABM1NDY2NxcGBhUVhjRVMpQkMQPrxEeTgi5QP5RmxQABABj/wQTVBhAAAwAAFycBF6yUBCmUP2UF6mYAAQBS/9IElgSMAAMAABcnARe7aQPbaS5cBF5cAAEAMgKDA2ADTwADAAATNSEVMgMuAoPMzAAAAgAxAAAFyAXSAA0AEQAAMwEhASEDJgInMwYCBwMDNSEVMQH9AZACCv6t7ytZMUMwUynmEwMbBdL6LgLPiwFLxMX+s4j9MQFa7+8A//8AMQAABcgHXQImAOcAAAAHAYkBOQF0//8AMQAABcgHkwImAOcAAAAHAZQBRAF0//8AMf5RBfsF0gImAOcAAAAHAZoD3gAAAAEAXv/sBZQF5gAlAAAFIiQCNTQSJDMyHgIXIS4DIyIGBhUUFhYzMj4CNyEOAwMSxv7HtbYBOsR/26psEf7LCjlVbkB0r2FirnNAbVc5CwE1DGOk4hS0AVby8wFXtEeIxX4+X0MjdN2eodxwI0NgPWi+llb//wBe/+wFlAeXAiYA6wAAAAcBiAH8AXT//wBe/+wFlAeXAiYA6wAAAAcBkgE7AXT//wBe/+wFlAeYAiYA6wAAAAcBkQHsAXT//wBe/+wFlAeXAiYA6wAAAAcBkwE7AXQAAgCHAAAFaQXSABUAGQAAISERITI2NjU0JiYjIREhMgQSFRQCBAERIRECk/5+AXOQw2JjwY/+hAGO4AFDrq7+u/5C/s8BB2bWp6bVZgEHs/6z6On+srMF0vouBdIA//8AhwAABWkHlwImAPAAAAAHAZMAhgF0AAEAhwAABG4F0gALAAAzESEVIREhFSERIRWHA+X9TAKA/YACtgXS/f6Y+f6J/f//AIcAAARuB10CJgDyAAAABwGJALoBdP//AIcAAARuB5MCJgDyAAAABwGUAMYBdP//AIcAAARuB5gCJgDyAAAABwGRAVYBdP//AIf+UQSgBdICJgDyAAAABwGXAoQAAP//AIcAAARuB5cCJgDyAAAABwGTAKUBdAABAF7/7AWeBeYAJwAABSIkAjU0EiQzMh4CFyEuAyMiBgYVFBYWMzI2NjUXITUhFRQCBAMb0f7FsbgBOsR+2alrEP7KEDlRaD5zsGJhsHhsmlNA/nwCbKb+3hS5AVfr8gFXtkmGt282VTwfc9yent10TpFhCei6xP7nlwD//wBe/+wFngeXAiYA+AAAAAcBkgE3AXT//wBe/+wFngeTAiYA+AAAAAcBlAFYAXT//wBe/+wFngeYAiYA+AAAAAcBkQHoAXT//wBe/iIFngXmAiYA+AAAAAcBhwHwAAAAAQCHAAAFcwXSAAsAADMRIREhESERIREhEYcBMQKJATL+zv13BdL9pgJa+i4Ce/2FAP//AIcAAAVzB5cCJgD9AAAABwGSASUBdAACAEsAAAYpBdIAAwAPAAABFSE1ExEhESERIREhESERBin6InoBMgKJATL+zv13BMqurvs2BdL9pgJa+i4Ce/2FAAABAIcAAAG4BdIAAwAAAREhEQG4/s8F0vouBdL////FAAACfAeFAiYBAAAAAAcBiv8eAXT/////AAACQgddAiYBAAAAAAcBif9fAXT////HAAACeQeTAiYBAAAAAAcBlP9qAXT//wAP/lEB6gXSAiYBAAAAAAYBl84A//8AfQAAAcYHmAImAQAAAAAHAZH/+wF0AAEARP/sBCYF0gARAAAFIiQ1NSEVFBYzMjY1ESERFAQCN+j+9QExaVlZaAEu/vgU8+FXXGtubmwEFvvv4vP//wBE/+wFIgeXAiYBBgAAAAcBkgG3AXQAAwCHAAAFjgXSAAkAEAAUAAABET4CNwEhAScBESERAxcRIQE3AQFoLlhqRAFtAXX9ixn9lwExBQUCbf5GwQJiAVEBFlOMjVMBrP0oCfz9BdL+af6Elf3WAqDk/HwA//8Ah/4iBY4F0gImAQgAAAAHAYcBvwAAAAEAhwAABDsF0gAFAAAzESERIRWHATECgwXS+yv9//8AhwAABDsHlwImAQoAAAAHAYgABwF0//8Ah/4iBDsF0gImAQoAAAAHAYcBRgAA//8AhwAABDsGHQImAQoAAAAHAZkB+wAA//8AFwAABI0F0gAmAQpSAAAGAaIX3gABAIcAAAWSBdIAGwAAMxEhAR4CFyMuAjURIREhAS4CJzMeAhURhwFUAdckSk0mHwcLCAE4/qv+VC9QVzwnBgwHBdL9DjqIpmhTvKw8Asv6LgKsTZGvemzGoTP9UwD//wCHAAAFkgeXAiYBDwAAAAcBiAH3AXT//wCH/iIFkgXSAiYBDwAAAAcBhwHyAAD//wCHAAAFkgeXAiYBDwAAAAcBkwE2AXQAAgCH/k0FlwXSAA8AKwAAATUWFjMyNjU1IRUUBiMiJgERIQEeAhcjLgI1ESERIQEuAiczHgIVEQOSGCwVRjUBMbe0LFD81wFUAdckSk0mHwcLCAE4/qv+VC9QVzwnBgwH/l/pAwQpMeX2nKEJAaoF0v0OOoimaFO8rDwCy/ouAqxNka96bMahM/1TAAACAF7/7AXMBeYADwAfAAAFIiQCNTQSJDMyBBIVFAIEAzI2NjU0JiYjIgYGFRQWFgMVxf7Ft7cBO8XGATq3t/7GxnStYGCtdHOuYGCuFLQBVvLzAVe0tP6p8/L+qrQBD3Hdn6HdcXLdoJ/ccv//AF7/7AXMB10CJgEUAAAABwGJAVQBdP//AF7/7AXMB5MCJgEUAAAABwGUAV8BdP//AF7/7AXMB5cCJgEUAAAABwGGAQcBdAACAIcAAAUWBdIAFwAbAAAzESEyFhYVFAYGIyE1ITI2NjU0JiYjIxEhASEBhwJFqu59f/Gs/nYBWV54PDx5XtsCDP6VAUsBcgXSeNqTk9Vx9zNlSkxnNvsqAqb9WgD//wCHAAAFFgeXAiYBGAAAAAcBiAGCAXT//wCH/iIFFgXSAiYBGAAAAAcBhwGWAAD//wCHAAAFFgeXAiYBGAAAAAcBkwDAAXQAAQBV/+oE6AXmADIAAAUiJCYnIR4CMzI2NjU0JiYnJyYmNTQ2NjMyFhYXISYmIyIGBhUUFhYXFx4DFRQGBAKps/73lAQBKQZOglJSeUQ9clKkvdaR/aKl9ooC/tkIiXJNbjlCbj6HXqJ6Q4j+/hZu2J5LZTIvVjkzRTITKS7FoofKcHHJg1piLE4yN0ktDyEVSGmQXofJbv//AFX/6gToB5cCJgEcAAAABwGIAYkBdP//AFX/6gToB5cCJgEcAAAABwGSAMgBdP//AFX+XgToBeYCJgEcAAAABwGWATUAAP//AFX/6gToB5cCJgEcAAAABwGTAMgBdAABAEsAAAUMBdIABwAAEzUhFSERIRFLBMH+Of7OBNX9/fsrBNUA//8AS/5eBQwF0gImASEAAAAHAZYBQQAA//8ASwAABQwHlwImASEAAAAHAZMA1QF0AAEAh//rBVUF0gAVAAAFIiQmNREhERQWFjMyNjY1ESERFAYEAu24/uuZATFNi11ei00BMpr+6xWJ9KMDx/xSV4dNTYdXA678OaP0if//AIf/6wVVB4UCJgEkAAAABwGKAOsBdP//AIf/6wVVB10CJgEkAAAABwGJASwBdP//AIf/6wVVB5MCJgEkAAAABwGUATcBdP//AIf/6wVVB/ICJgEkAAAABwGYAXgAAP//AIf/6wVVB5cCJgEkAAAABwGGAN8BdP//AIf+UQVVBdICJgEkAAAABwGbAewAAAABADEAAAgcBdIAJQAAIQEhEx4CFyM+AjcTIRMeAhcjPgI3EyEBIQMmAiczBgIHAwHB/nABTa0VIyIQNhIkJhe2AT21FyYlEjgRISUUrQFO/m/+pMYgLRxMHycjxQXS/SNc0dNhYdPRXALd/SNc0dNhYdPRXALd+i4C+n8BKJ2Z/tyH/QYA//8AMQAACBwHlwImASsAAAAHAZICTwF0AAEAMQAABagF0gAPAAAhEQEhExYWFyM2NjcTIQERAln92AFl/Cc8IEMfOiX0AWT94QIwA6L+MEaKYGGKRQHQ/F790AD//wAxAAAFqAeXAiYBLQAAAAcBkgEVAXT//wAxAAAFqAePAiYBLQAAAAcBkABvAXQAAQBwAAAE4AXSABcAADM1ATY2NxcGBiMhNSEVAQYGByc2NjMhFXMCXDiGRBdkyWT+GQRt/a87i0cXadFoAda3A1VOnU1jCQP9uPy6UqNRYwkD/QD//wBwAAAE4AeXAiYBMAAAAAcBiAGVAXT//wBwAAAE4AeYAiYBMAAAAAcBkQGFAXT//wBwAAAE4AeXAiYBMAAAAAcBkwDUAXQAAgBE/+oEJQRsACcAOQAABSImJjU0PgI3PgI1NTQmJiMiBgYHJT4CMzIeAhURITUjDgI3MjY2NTUOAwcOAhUUFhYBuGqpYUV3l1NhdzcoTzg6VjYN/u0dhsd9WqqHT/7kChtafwJHazwNNkJAGTdULixMFkuVb11+TCgIChElJAUwQiMjOiQtYohIK1qRZf0PmzRPLtM4YDt5ChAMCgMIJDsuKzse//8ARP/qBCUGHwImATQAAAAHAZQAlwAA//8ARP/qBCUF6QImATQAAAAHAYkAjAAA//8ARP5WBFcEbAImATQAAAAHAZwCOwAAAAEAUf/qBGcEbAAlAAAFIiYCNTQSNjMyHgIXBS4DIyIGBhUUFhYzMj4CNwUOAwJ0qfWFhfWpY6iCVBD+6QkmNkcrUG03N21QK0g4JggBFxBUgqkWkQEDrK4BA5E0YIpWNCxFMRpWmmVjmlgbM0gtM1mLZDT//wBR/+oEZwYjAiYBOAAAAAcBiAFeAAD//wBR/+oEZwYjAiYBOAAAAAcBkgCdAAD//wBR/+oEZwYkAiYBOAAAAAcBkQFOAAD//wBR/+oEZwYjAiYBOAAAAAcBkwCdAAAAAgBR/+0EiwXSABYAJgAABSImAjU0EjYzMhYWFzMRIREhNSMOAjcyNjY1NCYmIyIGBhUUFhYCGIDPeHzOfF9+ThMKASz+2Q8UT34BTGw4N2xNT2s2N2sThQEBur8BAIBAXiwCMPousy1bPvFUl2VmlVNWlmJimFb//wBR/+0FCQXSAiYBPQAAAAcBngG0Ai///wBR/+0F7wYdACYBPQAAAAcBmQRqAAAAAQBR/+oEdwRsACcAAAUiJgI1NBI2MzIeAhUVITUhBzQmJiMiBgYVFRQWFjMyNjY3BQ4CAnmr+IWE8qNuvpBR/FUDGIw1aU1ObThBdU41Vj0QARAbhskWjAECsa0BBJJGjdSQVLwyV4FHSHtPhWGEQh47KzNci0z//wBR/+oEdwXpAiYBQAAAAAcBiQCkAAD//wBR/+oEdwYfAiYBQAAAAAcBlACvAAD//wBR/+oEdwYkAiYBQAAAAAcBkQE/AAD//wBR/lEEdwRsAiYBQAAAAAcBnQJWAAD//wBR/+oEdwYjAiYBQAAAAAcBkwCOAAAAAQDOAAADEAYYABAAADMRNDY2MzIWFwcmJiMiBhURzl+kZ0d1HDYTMx5FOAS0d55PFwjiBQpBO/tW//8AgAAAAsIGGAAGAUayAAACAFH+RgSOBGwAJQA1AAABIiYmJyUeAjMyNjU1Iw4CIyImJjU0NjYzMhYWFzM1IREUBgYDMjY2NTQmJiMiBgYVFBYWAnGM0IIZAQIOO2JIc4MXFEx7W37Oe33PfF6ATxQNASeL9JlNazg4a01Pazc3bP5GR3xPSB87Jmlvzi1UNXbyub3+gD9fLLz7q5fIZAKuTI9kY5RSVZRgYo9O//8AUf5GBI4GIwImAUgAAAAHAZIAnwAA//8AUf5GBI4GHwImAUgAAAAHAZQAwAAA//8AUf5GBI4GJAImAUgAAAAHAZEBUAAA//8AUf5GBI4GlwImAUgAAAAHAaMBaQAAAAEAgAAABHwF0gAWAAABESERIREjNjYzMhYWFREhETQmIyIGBgGs/tQBJhgss450rWD+02tfP2M3Aof9eQXS/XWMmWW9g/05ApNodjdo////+AAABHwF0gImAU0AAAAHAZ7/cgIv////fQAABHwHlwImAU0AAAAHAZL/OgF0AAEAgAAAAawEXgADAAAzESERgAEsBF77ogD///+6AAACcQYRAiYBUAAAAAcBiv8TAAD////0AAACNwXpAiYBUAAAAAcBif9UAAD///+8AAACbgYfAiYBUAAAAAcBlP9fAAD//wAD/lEB3gYkAiYBUAAAACYBl8IAAAYBkfAAAAH/zv5eAawEXgAMAAATIREUBgYjIzUzMjY1fwEtZLuCPShMPQRe+2mAn0rsQUAA//8Acv5eA+YGJAAmAVAAAAAmAZHwAAAnAVUCKwAAAAcBkQIbAAD///+C/l4CqgYjAiYBVQAAAAcBkv8/AAAAAwCAAAAEmwXSAAYACgAOAAABETMBIQEjAREhESEBNwEBkC0BbgFb/h1H/iQBLAGO/rDJAegBRwFpAa79z/3TBdL6LgHq1f1BAP//AID+IgSbBdICJgFYAAAABwGHAUQAAAABAIAAAAGsBdIAAwAAAREhEQGs/tQF0vouBdL////uAAACPAXSAiYBWgAAAAYBoe4A//8AgAAAA4YF0gAmAVoAAAAHAYUBgwJQ//8AgAAAAkoHlwImAVoAAAAHAYgAAAF0//8AMf4iAawF0gImAVoAAAAGAYf6AP//AIAAAAMSBh0AJgFaAAAABwGZAY0AAAABAIAAAAR7BGwAFgAAAREhESETIzY2MzIWFhURIRE0JiMiBgYBrP7UARsFEiyzjnStX/7Ua18/YzcCh/15BF7+6YyZZb2D/TkCk2h2N2gAAAIAgP5NBHwEbAAPACYAAAE1FhYzMjY1NSEVFAYjIiYDESERIRMjNjYzMhYWFREhETQmIyIGBgJ2GDEURzUBLbizLU/p/tQBGwUSLLOOdK1f/tRrXz9jN/5f6QMEKTFldpyhCQQx/XkEXv7pjJllvYP9OQKTaHY3aAD//wCAAAAEewYjAiYBYAAAAAcBiAFnAAD//wCA/iIEewRsAiYBYAAAAAcBhwFjAAD//wCAAAAEewYjAiYBYAAAAAcBkwCmAAAAAgBR/+oElwRsAA8AHwAABSImAjU0EjYzMhYSFRQCBicyNjY1NCYmIyIGBhUUFhYCdKj2hYX2qKn1hYX1qVBsNjZsUFBrNjZrFpEBA6yuAQORkf79rqz+/ZHsWZthY5pYWJpjYZtZAP//AFH/6gSXBekCJgFlAAAABwGJALIAAP//AFH/6gSXBh8CJgFlAAAABwGUAL0AAP//AFH/6gSXBiMCJgFlAAAABgGGZQAAAQCAAAADHQRtABMAADMRIRUzNjYzMhYXESYmIyIGBhURgAEiDB+RXhc2FBRMIkRuPQRew2hqBQX+9AcIO2lG/YT//wCAAAADHQYjAiYBaQAAAAcBiACzAAD//wA0/iIDHQRtAiYBaQAAAAYBh/0A//8ANQAAA10GIwImAWkAAAAGAZPyAAABAE7/6gQwBGwAKwAABSImJiclFhYzMjY1NCYnJyYmNTQ2NjMyFhYXBSYmIyIGFRQWFxcWFhUUBgYCPIfQhBMBFxZuXFZjR0nBoqB20o6EwngU/vYRYVJKZEFPyaKegOEWTZNoME5OQTIsOA8oIZ99bJtUSYZbLzlJPjQqOhAoIZV4bqVc//8ATv/qBDAGIwImAW0AAAAHAYgBKwAA//8ATv/qBDAGIwImAW0AAAAGAZJqAP//AE7+XgQwBGwCJgFtAAAABwGWANkAAP//AE7/6gQwBiMCJgFtAAAABgGTagAAAgAU//ACygVoAAMAEwAAARUhNRMhERQWMzI2NxcGBiMiJjUCq/1pmgEsLzcRPhArMmMtqLIEXuXlAQr73zUzCQThDwykmQAAAwAU//ACygVoAAMABwAXAAABFSE1ARUhNRMhERQWMzI2NxcGBiMiJjUCq/1pApf9aZoBLC83ET4QKzJjLaiyAta+vgGI5eUBCvvfNTMJBOEPDKSZAP//ABT+XgLMBWgCJgFyAAAABgGWZQD//wAU//ADOwZlACYBcgAAAAcBmQG2AEgAAQCA//IEfAReABYAAAUiJiY1ESERFBYzMjY2NREhESEDMwYGAgF0rl8BLGxeQGI3AS3+5AQRLLUOZb2DAsf9bWh2N2lKAof7ogEXjZj//wCA//IEfAYRAiYBdgAAAAYBinwA//8AgP/yBHwF6QImAXYAAAAHAYkAvAAA//8AgP/yBHwGHwImAXYAAAAHAZQAyAAA//8AgP/yBHwGrQImAXYAAAAHAZUBCAAA//8AgP/yBHwGIwImAXYAAAAGAYZvAP//AID+UQSuBF4CJgF2AAAABwGXApIAAAABAB8AAAauBF4AIwAAIQEhExYSFyM2EjcTIRMWEhcjNhI3EyEBIQMuAiczDgIHAwFp/rYBO2EZOhgiGj4bZgEUZBk+GyIYNxphAT/+tP7PfBIkIhI1ESMkEnwEXv5jb/77npoBB3EBnf5jcf77nJsBBXIBnfuiAa9BnaNHR6OeQP5RAP//AB8AAAauBiMCJgF9AAAABwGSAY4AAAABAB/+VgSxBF4AGgAAEzcXFjY2NzcBIRMWFhcjNjY3EyEBDgIjIiZ4RSU8XjkGCP5cAT+8IiscRhs2JMQBO/4lImqecDxo/nTiCRAOPjg8BGH9vG7ceHjdbQJE+x5ahEgR//8AH/5WBLEGIwImAX8AAAAHAZIAlAAAAAEAeAAABB0EXgALAAAzNQE1ITUhFQEVIRV4Aif96gOB/fgCG7YCrgjyx/1jCPIA//8AeAAABB0GIwImAYEAAAAHAYgBMQAA//8AeAAABB0GJAImAYEAAAAHAZEBIQAA//8AeAAABB0GIwImAYEAAAAGAZNvAAABAKn/7QIDAUUACwAABSImNTQ2MzIWFRQGAVZJZGRJSWRkE2NJSWNjSUljAAIAqgTsA8wGIwADAAcAAAEjEyETIxMhAXzSawEMutepAR8E7AE3/skBNwAAAQA3/iIBp/+KAAMAABMTIQM3WQEXnv4iAWj+mAAAAQCpBOwCSgYjAAMAABMTIQOpiwEWzwTsATf+yQAAAQCgBSsC4wXpAAMAAAEVITUC4/29Bem+vgABAKcFAgNeBhEAFwAAASIuAiMiBgcjNjYzMh4CMzI2NzMGBgKOL0w7MxgfIQKkA3FcMEo6MxoiHwOiAnQFAh8pHzYrf4ofKR8yL36LAP//ABQAAAW2BdIAJgDwTQAABgGg4gD//wCH/+wGZQXSACYBAAAAAAcBBgI/AAD//wCLAAAEPwXSACYBCgQAAAcBkQHI/fj//wBLAAAFDAXSAiYBIQAAAAcBnwDH/94AAwCAAAAEqQReAAMACQANAAABESERIQEhNTMBAwE3AQGs/tQEKf4G/rCqATUN/tDkAbcEXvuiBF79YtgBxvuiAcqT/aMAAAIBCgT4A/EGGwALABcAAAEiJjU0NjMyFhUUBiEiJjU0NjMyFhUUBgNbPlhYPj5YWP4HPlhYPj5XVwT4Vjw8VVU8PVVWPDxVVTw9VQABAIIE8AHLBiQACwAAASImNTQ2MzIWFRQGASZEYGBERGFhBPBaQEBaWUFAWgAAAQBDBPQDawYjAAgAAAEhNQEzARUhJwFI/vsBIeYBIf76jgT0BwEo/tgHqgABAEME9ANrBiMACAAAARc3IRUBIwE1AUiPjgEG/t/m/t8GI6qqB/7YASgHAAEAXQToAw8GHwAPAAABIiYmNTMUFjMyNjUzFAYGAbZim1yvYUlIYbBbnAToU41XP1RUP1eNUwAAAgBjBKoCiAatAA8AGwAAASImJjU0NjYzMhYWFRQGBicyNjU0JiMiBhUUFgF2TH1KSn1MTHxKSnxMMkZGMzFGRgSqRnVHR3RGRnRHR3VGikYyMkVFMjJGAAEA7P5eAmcALAATAAATNTMyNjU0JiMjNzMVBzYWFRQGI+x/MCgoMFwlcwVeZ3J9/l53HSEhG90sWARRUFxRAAABAEH+UQIcABYAEwAAASImNTQ2NwUGBhUUFjMyNjcXBgYBSXSUTEABHVBUJCUWJhFAJXD+UW9lRn4tFiRUNSIoDgmcFR4AAgBjBgkCiAfyAA8AGwAAASImJjU0NjYzMhYWFRQGBicyNjU0JiMiBhUUFgF2UXxGRnxRUXtGRntRNEJCNDRCQgYJQW9FRW9AQG9FRW9BhEAxMUBAMTFAAAEAnwSeAYUGHQADAAATETMDn+Y1BJ4Bf/6BAAABACz+UQIdABAAEwAAASImNTQ2NwUGBhUUFjMyNjcXBgYBQXShSzwBN1BTJCQWJhFBJXn+UXRkRHgrECZTNCIoDgmcFR4AAQBA/lEDaQILABwAAAEiJjU0PgU1MxQOBBUUFjMyNjcXBgYBSHWTToGbmoFOVk99jH1PJCQWJhFBJXD+UW9lSGdNRk1ljmSBsXlTREYwIigOCZwVHgABAEH+VgIcABAAEwAAASImNTQ2NwUGBhUUFjMyNjcXBgYBSXSUTEABHVBUJCUWJxBAJXD+Vm9kRnQtECVPNSInDgmcFR4AAQAx/lECEAEdABcAAAEiJjU0PgI3JQ4DFRQWMzI2NxcGBgE4dJMSIy8cAV8XSUkxJCQWJRJBJnD+UW9lI0E+PyH2T4dwXSciKA0KnBUeAAABAIYCjwNVA0MAAwAAEzUhFYYCzwKPtLQAAAEAMgKDA5kDTwADAAATNSEVMgNnAoPMzAAAAQAyAoMDYANPAAMAABM1IRUyAy4Cg8zMAAABAAACLgJOBGgAAwAAETUBFQJOAi7lAVXlAAEAAAHDA1AEtAADAAAREQERA1ABwwEIAen++QABAKMEzwHFBpcACgAAEzU0NjY3FwYGFRWjJUAolRw0BM+KTHlcHUYshVN+AAIAMQAABcgF0gANABEAADMBIQEhAyYCJzMGAgcDAzUhFTEB/QGQAgr+re8rWTFDMFMp5hMDGwXS+i4Cz4sBS8TF/rOI/TEBWu/vAP//ADEAAAXIBdICBgGkAAAAAwCHAAAE/AXSABMAHQAnAAAzESEyFhYVFAYGBxUeAhUUBgYjJSEyNjU0JiYjITUzMjY2NTQmIyOHAk+k221GeU1UlV1046n+vAEIhnw9cE3+8PFBaDtza/cF0mOscFiDUxIPA1mfbna6a/toVT9hN9EvVzxRZgD//wCHAAAE/AXSAgYBpgAAAAEAXv/sBZQF5gAlAAAFIiQCNTQSJDMyHgIXIS4DIyIGBhUUFhYzMj4CNyEOAwMSxv7HtbYBOsR/26psEf7LCjlVbkB0r2FirnNAbVc5CwE1DGOk4hS0AVby8wFXtEeIxX4+X0MjdN2eodxwI0NgPWi+llYAAQCHAAAEbgXSAAsAADMRIRUhESEVIREhFYcD5f1MAoD9gAK2BdL9/pj5/on9//8AhwAABG4F0gIGAakAAP//AIcAAARuB5cCJgGpAAAABwIUAKYBdP//AIcAAARuB48CJgGpAAAABwIm//4BdAABAIcAAAVzBdIACwAAMxEhESERIREhESERhwExAokBMv7O/XcF0v2mAlr6LgJ7/YUA//8AhwAABXMF0gIGAa0AAAABAIcAAAG4BdIAAwAAAREhEQG4/s8F0vouBdL//wCHAAABuAXSAgYBrwAA////rQAAApQHjwImAa8AAAAHAib+owF0AAEARP/sBCYF0gARAAAFIiQ1NSEVFBYzMjY1ESERFAQCN+j+9QExaVlZaAEu/vgU8+FXXGtubmwEFvvv4vP//wBE/+wEJgXSAgYBsgAAAAEAhwAABu4F0gAtAAAzESETHgMXIz4DNxMhESERND4CNzMOAwcDIQMuAyczHgMVEYcB1PIPJygjCzsLIygnD+4B1v7NAwUEARMTLi8qD/f+//sPKi8wFRcBBAUDBdL9VDCYsKY9PKWwmjACrPouAr4xkqmrTFOxposu/UICvi6JprFVSKqrkzP9QgD//wCHAAAG7gXSAgYBtAAAAAEAhwAABZIF0gAbAAAhIRE0NjY3Mw4CBwEhESERFAYGByM+AjcBIQWS/sgHDAYnPFhOMf5V/qsBOAgLByAnTUsjAdcBVAKtM6HGbHqvkU39VAXS/TU8rLxTaKaIOgLy//8AhwAABZIHlwImAbYAAAAHAhQBHQF0//8AhwAABZIHkwImAbYAAAAHAigBPQF0AAIAXv/sBcwF5gAPAB8AAAUiJAI1NBIkMzIEEhUUAgQDMjY2NTQmJiMiBgYVFBYWAxXF/sW3twE7xcYBOre3/sbGdK1gYK10c65gYK4UtAFW8vMBV7S0/qnz8v6qtAEPcd2fod1xct2gn9xy//8AXv/sBcwF5gIGAbkAAAABAIcAAAThBdIAFwAAMxEhMhYWFRQGBiMhNSEyNjY1NCYmIyMRhwJFqu59f/Gs/ooBRV55Ozt6XtsF0oHjk5Thf/ZBcktLcT/7KgAAAQBV/+oE6AXmADIAAAUiJCYnIR4CMzI2NjU0JiYnJyYmNTQ2NjMyFhYXISYmIyIGBhUUFhYXFx4DFRQGBAKps/73lAQBKQZOglJSeUQ9clKkvdaR/aKl9ooC/tkIiXJNbjlCbj6HXqJ6Q4j+/hZu2J5LZTIvVjkzRTITKS7FoofKcHHJg1piLE4yN0ktDyEVSGmQXofJbv//AFX/6gToBeYCBgG8AAAAAQBLAAAFDAXSAAcAABM1IRUhESERSwTB/jn+zgTV/f37KwTVAAABADMAAAW1BdIAHwAAMwEVASEXHgIXIz4CNzchATUBIQMuAiczDgIHAzMCZ/3JAWKjLjsxHlEeMjwupgFa/dMCWf6WzykzKRswGio0KtYDa+gDT/pHcWk4OGhyR/r8wt38jwE4P1hPMTBPWT/+yAAAAgBE/+oEJQRsACcAOQAABSImJjU0PgI3PgI1NTQmJiMiBgYHJT4CMzIeAhURITUjDgI3MjY2NTUOAwcOAhUUFhYBuGqpYUV3l1NhdzcoTzg6VjYN/u0dhsd9WqqHT/7kChtafwJHazwNNkJAGTdULixMFkuVb11+TCgIChElJAUwQiMjOiQtYohIK1qRZf0PmzRPLtM4YDt5ChAMCgMIJDsuKzse//8ARP/qBCUEbAIGAcAAAAABAFH/6gRnBGwAJQAABSImAjU0EjYzMh4CFwUuAyMiBgYVFBYWMzI+AjcFDgMCdKn1hYX1qWOoglQQ/ukJJjZHK1BtNzdtUCtIOCYIARcQVIKpFpEBA6yuAQORNGCKVjQsRTEaVpplY5pYGzNILTNZi2Q0//8AUf/qBGcEbAIGAcIAAAABAFH/6gR3BGwAJwAABSImAjU0EjYzMh4CFRUhNSEHNCYmIyIGBhUVFBYWMzI2NjcFDgICeav4hYTyo26+kFH8VQMYjDVpTU5tOEF1TjVWPRABEBuGyRaMAQKxrQEEkkaN1JBUvDJXgUdIe0+FYYRCHjsrM1yLTP//AFH/6gR3BGwCBgHEAAD//wBR/+oEdwYjAiYBxAAAAAcCFACPAAD//wBR/+oEdwYbAiYBxAAAAAYCJugAAAEAgAAABHwF0gAWAAABESERIREjNjYzMhYWFREhETQmIyIGBgGs/tQBJhgss450rWD+02tfP2M3Aof9eQXS/XWMmWW9g/05ApNodjdo////+AAABHwF0gImAcgAAAAHAi7/cgIvAAP/9/5NBHwF0gAPACYAKgAAASImJzUWFjMyNjU1IRUUBgERIREhESM2NjMyFhYVESERNCYjIgYGATUhFQMULVIeFy0VRjkBLLT95f7UASYYLLOOdK1g/tNrXz9jN/5LAtD+TQkJ2AMEKjB2dpyhBDr9eQXS/XWMmWW9g/05ApNodjdoAey0tAABAIAAAAGsBF4AAwAAMxEhEYABLARe+6IAAAH/zv5eAawEXgAMAAATIREUBgYjIzUzMjY1fwEtZLuCPShMPQRe+2mAn0rsQUAA//8AcgAAAbsGJAImAcsAAAAGAifwAP///6IAAAKJBhsCJgHLAAAABwIm/pgAAP///87+XgG7BiQCJgHMAAAABgIn8AAAAgBR/+oElwRsAA8AHwAABSImAjU0EjYzMhYSFRQCBicyNjY1NCYmIyIGBhUUFhYCdKj2hYX2qKn1hYX1qVBsNjZsUFBrNjZrFpEBA6yuAQORkf79rqz+/ZHsWZthY5pYWJpjYZtZAP//AFH/6gSXBGwCBgHQAAAAAgCA/l4EuQRsABYAJgAAExEhFTM+AjMyFhIVFAIGIyImJicjERMyNjY1NCYmIyIGBhUUFhaAAScOFU1+X3zOe3jOgVt+TxUJ6k5rNzdqT01sODls/l4GALwsXkCA/wC/uv7/hT5bLf2rAoBWmGJillZTlWZll1T//wCA/l4EuQRsAgYB0gAAAAEATv/qBDAEbAArAAAFIiYmJyUWFjMyNjU0JicnJiY1NDY2MzIWFhcFJiYjIgYVFBYXFxYWFRQGBgI8h9CEEwEXFm5cVmNHScGioHbSjoTCeBT+9hFhUkpkQU/Jop6A4RZNk2gwTk5BMiw4Dyghn31sm1RJhlsvOUk+NCo6ECghlXhupVz//wBO/+oEMARsAgYB1AAAAAEAKgAABHoEXgAbAAAzAQcBIRcWFhcjNjY3NyEBNQEhJyYmJzMGBgcHKgGxAf5mAURlME0ocilMMmkBPv5eAbL+vnwxTylzJ0swfAKz6gKVsFepUE+qV7D9aOf9U9JWqk5OqlbS//8AKgAABHoEXgIGAdYAAAABAB/+VgSxBF4AGgAAEzcXFjY2NzcBIRMWFhcjNjY3EyEBDgIjIiZ4RSU8XjkGCP5cAT+8IiscRhs2JMQBO/4lImqecDxo/nTiCRAOPjg8BGH9vG7ceHjdbQJE+x5ahEgR//8AH/5WBLEEXgIGAdgAAP//AB/+VgSxBh8CJgHYAAAABwIoALUAAAABAIcAAAVzBdIABwAAAREhESERIREFc/7O/Xf+zwXS+i4E1fsrBdIAAgCHAAAE3QXSAA4AFwAAMxEhFSERITIWFhUUBgYjJSEyNjU0JiMhhwPT/V4BPpbbdnbal/7CARJvfn5v/u4F0vr+mWO9iIzNcPFzYl1vAAACAIcAAAReBv4AAwAJAAABESERNxUhESERAzsBIAP9Wv7PBNgCJv3a+v37KwXSAAACAEv+wAanBdIAEAAYAAATETM+AzcTIREzESERIRETIREhAw4CS4wmQjcoDDIED7z+0/v9vgKH/jofDC5A/sACPRxXic+UAnb7K/3DAUD+wAI9A9j+h5LorQACADMAAAhZBdIAAwARAAABESERCQIhASEBIQEBIQEhAQTe/tD8hQHU/kABeQFSAnABSQF3/kwBy/6U/r79Ov62BdL6LgXS+i4DEQLB/YgCeP1B/O0CXf2jAP//AGP/7ATMBeYCBgISAAAAAQCHAAAFjgXSAAwAADMRIREzASEBASEBIxGHATGsAacBav3uAiv+lv4/qwXS/aMCXf0r/QMCfP2EAAEASwAABXkF0gASAAAzNTMyNjY3EyERIREhAw4DI0soS1IrDkED7/7O/lc1EEh4rHP9UMKtAxb6LgTV/Yiw6ok6//8Ah/7ABUsF0gImAi0AAAAHAioB0AAAAAEAMQAABV0F0gAYAAAhETMyNjc3ASETHgIXIzYSNxMhAQ4CIwENe01QDhH97QFipjhHLxNXIl5MlQFZ/e4rbZtvAQwqLzYEN/6PfODGVHYBQb8BcftPXoFCAAMAXv+oBlEGKgARACMAJwAAJSIkAjU0EiQzMzIEEhUUAgQjJzMyNjY1NCYmIyMiBgYVFBYWExEhEQMX3P7IpaUBONyC2wE4paX+yNt6coqyWFiyinKKs1hYsysBL2WdASHGxgEhnp7+38bG/t+d+lewg4SvV1evhIOwV/5JBoL5fv//AIf+wAXqBdIAJgItAAAABwIpBDEAAAACAIAAAAUiBdIAEAAUAAABIiYmNREhERQWMzI2NxUGBhMRIRECkJ7uhAExipFutkRbyN8BMgIPZ92wAc/+R4eIQC/HWEv98QXS+i4AAwBLAAAGqAXSABEAFQAZAAABMhYWFREhETQmJiMiBgc1NjYDESERBTUhFQSgnuqA/s86eWFssUVZw9n+z/44BPMDnWbcsf5WAZRaeD0/MMdXSwFy+vEFDzr9/QABAIcAAAdjBdIACwAAEyERIREhESERIREhhwExAagBKgGnATL5JAXS+ysE1fsrBNX6LgD//wCH/sAIAgXSACYB6QAAAAcCKQZJAAAAAgBLAAAGUwXSAAMAGgAAEzUhFRMhMhYWFRQGBiMhESERITI2NTQmJiMhSwIVRAF2r/+Li/+v/cQBMQELfYw/d1P+igTY+vr+73TWk5bceAXS+yaCc0hmOAD//wCHAAAG0wXSACYB7QAAAAcBrwUbAAAAAQCHAAAE/AXSABYAAAEhMhYWFRQGBiMhESERITI2NTQmJiMhAU0Bdq/+jIv/r/3EATEBC32MP3dT/ooDx3TWk5bceAXS+yaCc0hmOAAAAgBLAAAInwXSABAAJwAAMzUzMjY2NxMhFSEDDgMjASEyFhYVFAYGIyERIREhMjY1NCYmIyFLKEtSKw5BAr/+UjYPSHeqcgR1AXav/4uK/7D9xAEyAQp9jUB2VP6K+k/BqwMd+v2Cr+iJOgPHdNaTltx4BdL7JoJzSGY4AAIAhwAACLIF0gAHAB4AADMRIREhFSERASEyFhYVFAYGIyERIREhMjY1NCYmIyGHAS0DBvz6A08Bdq//i4v/r/3EATEBC32MP3dT/ooF0v3y8f0tA8d01pOW3HgF0vsmgnNIZjgAAAIAV//sBY0F5gAlACkAAAUiLgInIR4DMzI2NjU0JiYjIg4CByE+AzMyBBIVFAIEATUhFQLajuKlYQ0BNA05WHFDc6pdXKp1Q3FXOQv+yxBtqtuAxAE5trX+yP6gAlMUV5W+aEJiQSBu26aj3XEgQWFDfsWIR7T+qfPx/qq1Aoz5+QAEAIf/7Af5BeYAAwAHABcAJwAAARUhNRMRIREBIiQCNTQSJDMyBBIVFAIEAzI2NjU0JiYjIgYGFRQWFgL0/jmL/s8EvMb+xbe3ATvGxQE6t7f+xsVzrWFhrXN0rWFhrQNp7e0CafouBdL6GrQBVvLzAVe0tP6p8/L+qrQBD3Hdn6HdcXLdoJ/ccgACACsAAAS6BdIAFwAbAAAhIREjIgYGFRQWFjMhFSEiJiY1NDY2MyEBIQEhBLr+z9tdejw8eV0BWf52q/J/fe6qAkX8w/6uAXIBSwTWNmdMSmUz93HVk5PaePouAqYAAgBe/+wFlAXmACUAKQAABSIkAjU0EiQzMh4CFyEuAyMiBgYVFBYWMzI+AjchDgMBNSEVAxLG/se1tgE6xH/bqmwR/ssLOVdwRHSrXF2qc0RwWDkMATUMY6Ti/bkCUxS0AVby8wFXtEeIxX5DYUEgcd2jpttuIEFiQmi+llYCjPn5//8AS/+OBowF0gAmAb4AAAAHAiwCbAAAAAIAUf/oBI8F0gAkADQAAAUiJgI1NTQ+Azc+AjczFAYGBw4CBzM+AjMyFhYVFAYGJzI2NjU0JiYjIgYGFRQWFgJynvaNJFOQ2phIRxYB60+ph4ewXQ4HHXurZHe/cYrzn05uOzltTE5zPzxwGIoBCLwhg+S6i1QLBRkuJHOJQgoKS6ucSIBQf+CUoPuQ6UiLY2OKSEyMYV2KSwADAIAAAARSBF4AEAAZACIAADMRITIWFRQGBx4CFRQGBiMlITI2NTQmIyE1MzI2NTQmIyOAAdnO7oR4YoxLZcCK/vQBDEJLS0L+9MlIUVVLwgRenpBaehUHTXhLXolJ5D82Pka0PjU1PAAAAQCAAAADewReAAUAAAEVIREhEQN7/jH+1ARe7vyQBF4AAAIAgAAAA3sFfAADAAkAAAERIRExFSERIRECawEQ/jH+1AReAR7+4u78kAReAAACACj+uQUhBF4AEAAXAAATETM+AzcTIREzESERIRETIREhBwYGKFckLx4RBx4DT6z+4v1KXwGu/soLDC/+uQI2GWOJolQBdPyR/coBR/65AjYChYq0+AAAAQAqAAAGvwReABUAADMBASEBMxEhETMBIQEBIQEjESERIwEqAYz+dwFXASkzASsyASgBWP54AYr+of7bMP7VMP7aAkQCGv5HAbn+RwG5/eb9vAG4/kgBuP5IAAABAEr/8QPgBGwALQAABSImJichFhYzMjY1NCYjIzUzMjY1NCYjIgYHIT4CMzIWFhUUBgcVFhYVFAYGAhCMy24BASYBWUNHVl1SWVlIWUs/P1YB/uQBcMWAfbxpgWKFhnXRD16gYzVBSDY+RrJDPDZFPjVjmlhTkFxhegsFD49mYZZWAAABAIAAAAR8BF4ACwAAISERIwEjESERMwEhBHz+0wn+OP4BLAgBxQEDApL9bgRe/XECjwAAAQCAAAAEogReAAwAADMRIREzASEBASEBIxGAASxVATwBYf5xAZP+m/7icwRe/jgByP3V/c0BqP5YAAEAFAAABFUEXgASAAAzNTMyPgI3EyERIREhAw4CIxQkKDknFgQTA2j+1P7iDghfqHfvJFKNaQID+6IDcP65yfNt//8AgAAABf8EXgIGAhcAAP//AIAAAAR5BF4CBgIWAAAAAQCAAAAEaAReAAcAAAERIREhESERBGj+1P5w/tQEXvuiA3D8kARe//8AFAAABAEEXgIGAhgAAAADAFH+XgXmBdIAEQAjACcAAAUiJgI1NBI2MyEyFhIVFAIGIyUhMjY2NTQmJiMhIgYGFRQWFhMRIREChaj+jo7+qAEtqP6Ojv6o/tMBLVZ4Pz94Vv7TVng/P3hWAS0WkQEDrK4BA5GR/v2urP79kdtfomVmo2Fho2Zlol/9mQd0+Iz//wCA/sAFBgReACYCKwAAAAcCKQNNAAD//wCA/sAEaAReAiYCKwAAAAcCKgFcAAAAAgCAAAAETwReABAAFAAAASIkNREhERQWMzI2NxUOAhMRIRECfvj++gEsZmxNllYlaXVvASwBQ8/RAXv+hWJQIR3uEB0R/r0EXvuiAAEAgAAABmEEXgALAAATIREhESERIREhESGAASwBNQEfATUBLPofBF78kANw/JADcPuiAP//AID+wAcABF4AJgIHAAAABwIpBUcAAAABAIAAAARmBF4AFQAAASEyFhYVFAYGIyERIREzMjY1NCYjIQFDAU2U029w0pT98AEs5FFgYFH+swMBYK10ca1iBF78kE5BRVEAAAIAFAAABRwEXgADABkAABM1IRUXITIWFhUUBgYjIREhETMyNjU0JiMhFAGLWgFNlNJwcNKU/e8BLOVRYGBR/rMDfeHhfGCtdHGtYgRe/JBOQUVR//8AgAAABfQEXgAmAgkAAAAHAcsESAAA//8AJAAABzsEXgAmAf4QAAAHAgkC1QAAAAQAgAAABxQEXgARABUAGQAdAAAhNSEyNjU0JiMhNSEyFhUUBiMhESERAzUhFQMRIREENgETU1NTU/6zAU3W9fXW+zcBLFQCP1MBLO46Ojw+7r+npr4EXvuiAcbv7/46BF77ogACAFD/6gRlBGwAJQApAAAFIi4CJyUeAzMyNjY1NCYmIyIOAgclPgMzMhYSFRQCBhMhNSECQ2SpglQQAQkJKDxPMFdxODhxVy9OOygJ/vYQVIGpY6j2hIT2Z/6IAXgWNGSLWTAsSTQbWZ1jZJxZGjJFKzBWimA0kf79rqz+/ZEB7LUABACA/+oGngRsAAMABwAXACcAADMRIREDNSEVASImAjU0EjYzMhYSFRQCBicyNjY1NCYmIyIGBhUUFhaAASdTAWAByKn1hYX1qaj2hIT2qFBrNjZrUFBsNTVsBF77ogG66+v+MJEBA6yuAQORkf79rqz+/ZHsWZthY5pYWJpjYZtZAAIAIAAABB8EXgATABcAACEhESMiBhUUFjMhFSEiJjU0NjMhASEBIQQf/uTBaWJjawE1/qri8+/eAgP9SP65ATwBPwN0TEdGStXEpKvP+6ICAAACAFH/6gRnBGwAJQApAAAFIiYCNTQSNjMyHgIXBS4DIyIGBhUUFhYzMj4CNwUOAwE1IRUCdKn1hYX1qWOoglQQ/vYJKDtOMFZxODhxVjFPPCgIAQoQVIKp/o0BeBaRAQOsrgEDkTRgilYwK0UyGlmcZGOdWRs0SSwwWYtkNAHstbUAAQBj/+wEzAXmADQAAAUiJiYnIR4CMzI2NjU0JiYjIzUzMjY2NTQmJiMiBgYHIT4CMzIWFhUUBgcVHgIVFAYEApOi+5ECATMDQ3JGSnBAQ3xXiopJbj82YUFBbEIB/toCjfKXmeZ/m3xslUyS/v8Ub8aBOFMuM1w9Pl414zNZPDpWMS9UOn/EbnC+dH2oGAsOXpJdfsZxAAABAKkE7AJKBiMAAwAAExMhA6mLARbPBOwBN/7JAAABAKEE7AJCBiMAAwAAAQMhEwFvzgEWiwTsATf+yQAEAIcAAAhQBeUACwAPACEALwAAMxEzATMRMxEjASMRATUhFQEiJiY1NTQ2NjMyFhYVFRQGBicyNjU1NCYjIgYVFRQWh/sCWwz+9/2kDgQnAoP+vm2hV1egbW6fVlWgbUZNTUdJS00F0vv3BAn6LgQF+/sBs6ioASJdomdDZ6JeXqNmQ2ajXbFjUkNSYGBSQ1NiAAMAgAAABHkEXgADAAcACwAAARUhNRMRIREhESERA6D9uFT+1AP5/tQCt+/vAaf7ogRe+6IEXgAAAQCAAAAF/wReACsAADMRIRMeAxcjPgM3EyERIRE0PgI1Mw4CBwMjAy4CJzMeAxURgAHKmxIiHBcIJwcYHiERlwHM/twEAwQUFDQ4G6L8pRs5MxQWAQQEAwRe/kg4j5uUOzqSnJE4Abj7ogG5MIaYmkRmyLRK/kcBuU22xmNAmJqJMf5HAAABABQAAAQBBF4ABwAAIREhNSEVIREBdf6fA+3+oANy7Oz8jgABAIcAAAReBdIABQAAARUhESERBF79Wv7PBdL9+ysF0gD//wCHAAAEXgeXAiYCGQAAAAcCEwFnAXT//wCHAAAFjgeXAiYB4QAAAAcCEwGmAXT//wCHAAAFcwXSAgYB2wAA//8AhwAABOEF0gIGAbsAAP//AF7/7AWUBeYCBgGoAAD//wBLAAAFDAXSAgYBvgAA//8AMQAABV0HkwImAeQAAAAHAigBEgF0//8AMwAABbUF0gIGAb8AAP//AIAAAAN7BiMCJgH3AAAABwITAOkAAP//AIAAAAR8Bh8CJgH8AAAABwIoAMcAAP//AIAAAAR8BiMCJgH8AAAABwIUAKcAAP//AIAAAASiBiMCJgH9AAAABwITAT8AAAACAQoE+APxBhsACwAXAAABIiY1NDYzMhYVFAYhIiY1NDYzMhYVFAYDWz5YWD4+WFj+Bz5YWD4+V1cE+FY8PFVVPD1VVjw8VVU8PVUAAQCCBPABywYkAAsAAAEiJjU0NjMyFhUUBgEmRGBgRERhYQTwWkBAWllBQFoAAAEAXQToAw8GHwAPAAABIiYmNTMUFjMyNjUzFAYGAbZim1yvYUlIYbBbnAToU41XP1RUP1eNUwAAAQAy/sABuQDuAAUAABMRIzUhA4hWAYcN/sABQO790gABAID+wAGxAEAAAwAAEwMhA4QEATEF/sABgP6AAAABAIAAAARoBF4ABwAAMxEhESERIRGAASwBkAEsBF78kANw+6IAAAEAQP+OBCADmAAYAAAFETMyNjU0JiMiBhUjNDY2MzIWFhUUBgQjAXRreY6PeHqOl2bJlJj1kJP++6lyAQ+DcHCEiXak74CE65mZ6IEAAAEAhwAABUsF0gAHAAAhIREhESERIQVL+zwBMQJhATIF0vsrBNUAAQCGAo8DVQNDAAMAABM1IRWGAs8Cj7S0AP//AIf+wAXlBdIAJgI2AAAABwI/BCwAAAADAF7/7AXMBeYAAwATACMAAAEVITUBIiQCNTQSJDMyBBIVFAIEAzI2NjU0JiYjIgYGFRQWFgUB/DwB2MX+xbe3ATvFxgE6t7f+xsZ0rWBgrXRzrmBgrgNNyMj8n7QBVvLzAVe0tP6p8/L+qrQBD3Hdn6HdcXLdoJ/ccgD//wBe/+wFzAXmAgYCMAAAAAEAMwAABbUF0gAfAAAzARUBIRceAhcjPgI3NyEBNQEhAy4CJzMOAgcDMwJn/ckBYqMuOzEeUR4yPC6mAVr90wJZ/pbPKTMpGzAaKjQq1gNr6ANP+kdxaTg4aHJH+vzC3fyPATg/WE8xME9ZP/7IAP//ADP+wAYJBdIAJgIyAAAABwI/BFAAAAACAFH/6gSXBGwADwAfAAAFIiYCNTQSNjMyFhIVFAIGJzI2NjU0JiYjIgYGFRQWFgJ0qPaFhfaoqfWFhfWpUGw2NmxQUGs2NmsWkQEDrK4BA5GR/v2urP79kexZm2FjmlhYmmNhm1kAAAEAKgAABHoEXgAbAAAzAQcBIRcWFhcjNjY3NyEBNQEhJyYmJzMGBgcHKgGxAf5mAURlME0ocilMMmkBPv5eAbL+vnwxTylzJ0swfAKz6gKVsFepUE+qV7D9aOf9U9JWqk5OqlbSAAEAhwAABY4F0gAMAAAzESERMwEhAQEhASMRhwExrAGnAWr97gIr/pb+P6sF0v2jAl39K/0DAnz9hAABAIAAAAN7BF4ABQAAARUhESERA3v+Mf7UBF7u/JAEXgAAAQCAAAAEogReAAwAADMRIREzASEBASEBIxGAASxVATwBYf5xAZP+m/7icwRe/jgByP3V/c0BqP5Y//8AgP7ABO4EXgAmAjgAAAAHAj8DNQAA//8AKv7ABOAEXgAmAjUAAAAHAj8DJwAAAAEAhwAABF4F0gAFAAABFSERIREEXv1a/s8F0v37KwXSAP///8cAAAReBdICJgI7AAAABgJClQD////5AAADewReAiYCNwAAAAcCQf9z/0b//wBR/+oElwRsAiYCNAAAAAYCQAEAAAEAMv7AAbkA7gAFAAATESM1IQOIVgGHDf7AAUDu/dIAAQDyAZ0D8wLAABUAAAEnNjYzMhYWMzI2NxcGBiMiJiYjIgYBTFpHfUQ2WkscLFAsWkN8TDZYRx4pUwGdRVxdJCMrQT1jWyQkNgABAIYCjwNVA0MAAwAAEzUhFYYCzwKPtLQAAAEAMgKDA5kDTwADAAATNSEVMgNnAoPMzAAAAAAAAAQANgADAAEECQABAAoAAAADAAEECQACAA4ACgADAAEECQAEABoAGAADAAEECQAGABoAMgBJAG4AdABlAHIAUgBlAGcAdQBsAGEAcgBJAG4AdABlAHIAIABSAGUAZwB1AGwAYQByAEkAbgB0AGUAcgAtAFIAZQBnAHUAbABhAHIAAAADAAAAAAAA/r0AvgAAAAAAAAAAAAAAAAAAAAAAAAAA","w":[656,747,747,747,747,747,747,747,1022,662,740,740,722,607,607,607,607,607,587,750,747,281,281,281,281,281,584,719,565,932,762,762,771,771,771,771,771,771,771,1018,648,777,657,655,667,732,732,732,732,732,747,1038,738,731,731,664,581,581,581,581,581,581,581,910,630,630,588,588,630,596,596,596,596,596,398,632,623,271,271,271,271,271,271,271,271,580,271,913,623,623,613,613,613,613,613,613,613,988,630,630,407,560,657,366,623,623,628,623,623,623,600,850,580,602,602,602,573,669,599,655,588,570,639,685,674,431,630,646,676,622,649,582,651,649,672,338,338,560,560,377,377,377,377,469,469,1016,649,762,388,372,339,388,468,500,1000,474,311,311,339,552,540,532,510,289,274,547,334,334,1002,334,343,334,431,431,660,660,679,679,679,679,679,679,679,679,679,679,476,487,559,662,914,640,459,464,490,599,568,333,460,472,210,272,372,387,399,881,846,920,1016,365,365,623,439,364,0,0,0,0,237,237,760,0,0,0,0,0,0,293,616,613,446,747,747,747,747,740,740,740,740,740,722,722,607,607,607,607,607,607,750,750,750,750,750,747,747,807,281,281,281,281,281,281,584,584,719,719,565,565,565,565,605,762,762,762,762,762,771,771,771,771,657,657,657,657,655,655,655,655,655,667,667,667,732,732,732,732,732,732,732,1038,1038,731,731,731,664,664,664,664,581,581,581,581,588,588,588,588,588,630,630,754,596,596,596,596,596,596,389,345,632,632,632,632,632,623,623,623,271,271,271,271,271,271,542,271,580,580,271,271,449,271,271,395,623,623,623,623,623,613,613,613,613,407,407,407,407,560,560,560,560,560,366,366,366,441,623,623,623,623,623,623,623,850,850,602,602,573,573,573,573,334,553,0,0,0,0,760,865,578,667,586,0,0,0,0,0,0,0,0,0,258,264,426,264,292,481,474,446,288,414,295,747,747,662,662,740,607,607,607,607,747,747,281,281,281,584,584,932,932,762,762,762,771,771,648,655,655,667,738,581,581,588,588,596,596,596,596,623,623,623,271,271,271,271,271,613,613,630,630,560,560,580,580,602,602,602,747,647,583,868,1068,646,719,750,727,694,835,767,708,895,989,1017,830,918,663,1118,1126,740,1042,657,740,858,609,577,453,453,661,864,519,623,583,604,812,622,613,510,777,656,613,601,860,888,590,678,807,944,924,589,867,578,589,646,0,0,1102,622,812,510,583,583,719,747,648,740,667,694,738,453,623,623,583,0,0,0,240,274,613,547,727,481,761,771,771,738,773,613,580,719,453,583,616,613,583,583,453,613,240,610,481,474],"u":["","A","\u00c4","\u00c3","\u00c0","\u00c1","\u00c2","\u00c5","\u00c6","B","C","\u00c7","D","E","\u00c8","\u00c9","\u00ca","\u00cb","F","G","H","I","\u00cf","\u00cc","\u00cd","\u00ce","J","K","L","M","N","\u00d1","O","\u00d6","\u00d5","\u00d8","\u00d2","\u00d3","\u00d4","\u0152","P","Q","R","S","T","U","\u00d9","\u00da","\u00db","\u00dc","V","W","X","Y","\u00dd","Z","a","\u00e1","\u00e2","\u00e4","\u00e0","\u00e5","\u00e3","\u00e6","b","\u00fe","c","\u00e7","d","e","\u00eb","\u00e8","\u00e9","\u00ea","f","g","h","i","\u0131","\u00ef","\u00ec","\u00ed","\u00ee","","j","k","l","m","n","\u00f1","o","\u00f6","\u00f5","\u00f8","\u00f2","\u00f3","\u00f4","\u0153","p","q","r","s","\u00df","t","u","\u00fc","\u00b5","\u00f9","\u00fa","\u00fb","v","w","x","y","\u00ff","\u00fd","z","\u00de","\u00f0","$","\u00a2","\u00a5","\u00a3","\u20ac","0","1","2","3","4","5","6","7","8","9","&","!","\u00a1","?","\u00bf","(",")","[","]","{","}","@","#","\u00a4","/","|","\u00a6","\\","-","\u2013","\u2014","\u2022","\u2018","\u02bc\u2019","'","\"","\u201c","\u201d","\u201e","\u201a","\u2032","\u2033",",",".","\u2026",":",";","\u00b7","","","\u00ab","\u00bb","<",">","=","+","\u2212","\u00d7","\u00f7","\u00b1","~","\u00ac","_","^","*","\u00ae","\u00a9","\u2122","\u00b0","\u00aa","\u00ba","\u00b6","\u00a7","\u00b9","\u00b2","\u00b3","","","","","","\u00bd","\u00bc","\u00be","%","\u00b4","`","\u00a8","\u00af","\u00b8","","","",""," ","\u00a0","\u00d0","","","","","","","\u02bb","","","","","\u0100","\u0102","\u0104","","\u0106","\u0108","\u010a","\u010c","","\u010e","","\u0112","\u0114","\u0116","\u0118","\u011a","","\u011c","\u011e","\u0120","\u0122","","\u0124","\u0126","","\u0128","\u012a","\u012c","\u012e","\u0130","","\u0134","","\u0136","","\u0139","\u013b","\u013d","\u0141","","\u0143","\u0145","\u0147","\u014a","","\u014c","\u014e","\u0150","","\u0154","\u0156","\u0158","","\u015a","\u015c","\u015e","\u0160","","\u0162","\u0164","","\u0168","\u016a","\u016c","\u016e","\u0170","\u0172","","\u0174","","\u0176","\u0178","","\u0179","\u017b","\u017d","","\u0103","\u0101","\u0105","","\u0107","\u0109","\u010b","\u010d","","\u0111","\u010f","","\u0113","\u0115","\u0117","\u0119","\u011b","","\u017f","","\u011d","\u011f","\u0121","\u0123","","\u0127","\u0125","","\u0129","\u012b","\u012d","\u012f","","\u0133","\u0135","","\u0137","","\u0142","\u0140","\u013a","\u013c","\u013e","","\u014b","\u0144","\u0146","\u0148","","\u014d","\u014f","\u0151","","\u0155","\u0157","\u0159","","\u015b","\u015d","\u015f","\u0161","","\u0167","\u0163","\u0165","","\u0169","\u016b","\u016d","\u016f","\u0171","\u0173","","\u0175","","\u0177","","\u017a","\u017c","\u017e","","","","","","","\u0110","\u0132","\u013f","\u0166","\u0138","","","","","","","","","","","","","","","","","","","","","","\u0410","","\u0412","","","\u0415","\u0400","\u0401","","\u041d","","\u0406","\u0407","","\u0408","","\u041c","\u0418","\u040d","\u0419","","\u041e","","","\u0405","","","","\u0430","","\u0441","","\u0435","\u0450","\u0451","","\u045b","\u0452","","","\u0456","\u0457","\u0458","","\u043e","","\u0440","","\u0455","","\u0445","","\u0443","\u045e","","\u0411","\u0490","\u0414","\u0416","\u0417","\u041a","\u041b","\u040f","\u0423","\u0424","\u0426","\u0427","\u040b","\u0428","\u0429","\u042a","\u042b","\u042c","\u0409","\u040a","\u042d","\u042e","\u042f","\u0404","\u0402","\u0431","\u0432","\u0433","\u0491","\u0434","\u0436","\u0437","\u0438","\u043a","\u043b","\u043c","\u043d","\u043f","\u0442","\u0444","\u0446","\u045f","\u0447","\u0448","\u0449","\u044c","\u044a","\u044b","\u0459","\u045a","\u044d","\u044e","\u044f","\u0454","","","","\u2116","","","","\u0413","\u0403","\u040c","\u041f","\u0420","\u0421","\u0422","\u040e","\u0425","\u0453","\u0439","\u045d","\u045c","","","","","","","","","","\u049a","","\u04e8","","\u04b2","","","","","","\u049b","\u04b3","","\u0492","\u0493","\u04e9","","","",""],"a":969,"d":-241,"c":728,"q":[-195,-234,1087,993]}};
+/*qo-shrift:end*/
+
+/*qo-hujjat:begin v1 — chek va roʻyxatni varaqqa joylash: bitta hujjatdan rasm (JPEG), PDF va matn chiqadi. Ekransiz ishlaydi (Node da ham), oynasi — mijoz/qo-yubor.js
+  Hujjat V: {dokon, joy: [], sar, tag: [], bek, ust: [], ung: [], L: [{n, k, v, iz} | {c: []} | {g}], jami: [[nomi, qiymati, 1 — asosiysi]], oxir: [], rahmat}
+    dokon — doʻkon nomi, joy — manzil va telefon, sar — hujjat nomi, tag — sana, mijoz, sotuvchi, bek — qizil band («Bekor qilingan»)
+    L qatori: n — nomi (tn: 1 — u ham tarjima qilinadi), k — soni va narxi, v — summasi, iz — izoh; g — guruh nomi. Jadvalda (ust — ustun nomlari) qator {c: kataklar}, ung — qaysi ustunlar oʻngga taqaladi (berilmasa, sonlar oʻzi taqaladi)
+  QOHujjat.til(V, T) — tarjima qilingan nusxasi · tuz(V, {tur: 'rasm' | 'pdf', olch}) → [{w, h, ops}] · chiz(ctx, bet, k, shrift) — kanvasga · pdf(betlar, {nom}) → Uint8Array · matn(V)
+  Shrift — qo-shrift.js (Inter). Kenglik shu shriftning jadvalidan olinadi, shuning uchun rasm va PDF bir xil chiqadi.*/
+(function (W) {
+  'use strict';
+  if (W.QOHujjat) return;
+  const R = { qora: '#141A2E', kul: '#4A5463', och: '#6F7A8C', chiziq: '#DDE2EC', yashil: '#02372A', qizil: '#A8261F', qizilT: '#FDECEC', sariq: '#92400A', bosh: '#F2F5F3' };
+  const ATA = 1.28;          // qator balandligi
+
+  // ---------------------------------------------------------------- shrift va kenglik
+  let F = null;
+  function shrift() {
+    if (F) return F;
+    const S = W.QOShrift; F = {};
+    ['R', 'B'].forEach((k) => { const m = new Map(); S[k].u.forEach((h, i) => { for (const c of h || '') if (!m.has(c)) m.set(c, i); }); F[k] = { m, w: S[k].w, a: S[k].a, d: S[k].d, c: S[k].c, q: S[k].q, b: S[k].b }; });
+    return F;
+  }
+  const ALM = { '\u202f': '\u00a0', '\u2007': '\u00a0', '\u2009': '\u00a0', '\u200a': '', '\u200b': '', '\u200d': '', '\u2060': '', '\ufeff': '', '\u00ad': '', '\t': ' ', '\u2192': '\u203a', '\u2190': '\u2039', '\u2248': '~', '\u2264': '<=', '\u2265': '>=', '\u2260': '!=', '\u2030': '%', '\u25cf': '\u2022', '\u2011': '-', '\u2018': '\u02bb' };
+  const toza = (s) => { let r = ''; for (const c of String(s === undefined || s === null ? '' : s).normalize('NFC').replace(/\r\n?/g, '\n')) r += ALM[c] !== undefined ? ALM[c] : c; return r.replace(/(\d) (?=\d{3}(?!\d))/g, '$1\u00a0'); };          // «195 000» ikki qatorga boʻlinmaydi
+  const bormi = (c, q) => shrift()[q ? 'B' : 'R'].m.has(c);
+  // shriftda yoʻq harf: PDF yozuvida asosiy harfi (ǵ → g), u ham boʻlmasa «?»; rasmda telefon yoki kompyuterning oʻz shrifti bilan chiqadi
+  const almas = (c) => { const a = c.normalize('NFKD').replace(/[\u0300-\u036f]/g, ''); return a && a !== c && [...a].every((x) => bormi(x)) ? a : '?'; };
+  function olchov(boshqa) {
+    return (s, n, q) => {
+      const f = shrift()[q ? 'B' : 'R']; let w = 0, yoq = '';
+      for (const c of s) { const i = f.m.get(c); if (i === undefined) yoq += c; else w += f.w[i]; }
+      return w * n / 1000 + (yoq ? (boshqa ? boshqa(yoq, n, q) : [...yoq].reduce((a, c) => a + [...almas(c)].reduce((b, x) => b + f.w[f.m.get(x)], 0), 0) * n / 1000) : 0);
+    };
+  }
+  /* matnni qatorlarga boʻladi; sigʻmagan uzun soʻz harfidan boʻlinadi, max dan oshgan qator «…» bilan tugaydi */
+  function bol(s, n, q, eni, ol, max) {
+    const L = [];
+    toza(s).split('\n').forEach((g) => {
+      let q0 = '';
+      const qoy = () => { L.push(q0.replace(/ +$/, '')); q0 = ''; };
+      g.replace(/ +/g, ' ').trim().split(' ').forEach((z) => {
+        if (q0 && ol(q0 + z, n, q) > eni) qoy();
+        while (ol(z, n, q) > eni) { let i = 1; const H = [...z]; while (i < H.length && ol(H.slice(0, i + 1).join(''), n, q) <= eni) i++; if (i >= H.length) break; L.push(H.slice(0, i).join('')); z = H.slice(i).join(''); }
+        q0 += z + ' ';
+      });
+      if (q0.trim() || !g.trim()) qoy();
+    });
+    if (max && L.length > max) { L.length = max; let o = L[max - 1]; while (o && ol(o + '…', n, q) > eni) o = [...o].slice(0, -1).join(''); L[max - 1] = o.replace(/[ ,.;:]+$/, '') + '…'; }
+    return L.length ? L : [''];
+  }
+  const SONMI = /^[~≈+−–-]?\s*\d[\d\s\u00a0\u202f.,]*(?:\s*(?:%|soʻm|[a-zA-Zа-яА-Яʻʼ²³.]{1,7}))?$/;
+
+  // ---------------------------------------------------------------- tarjima: nomlar oʻz holicha qoladi
+  const AYN = { t: (s) => s, nom: (s) => s };
+  function til(V, T) {
+    const X = T && T.t && T.nom ? T : AYN, t = (s) => (typeof s === 'string' && s ? (/\n/.test(s) ? s.split('\n').map(X.t).join('\n') : X.t(s)) : s), nomU = (V.nomU || [0]);
+    // qatorning boshidagi tartib raqami («12. ») nomga kirmaydi; tn — qator nomi odam yozgan nom emas (sana, toʻlov turi, kategoriya, «Chek №12»), u ham tarjima qilinadi
+    const nomi = (r) => { const m = /^(\d+\. )([\s\S]+)$/.exec(r.n || ''), s = m ? m[2] : r.n, v = r.tn ? t(s) : X.nom(s); return m ? m[1] + v : v; };
+    return Object.assign({}, V, {
+      sar: t(V.sar), bek: V.bek ? t(V.bek === 1 || V.bek === true ? 'BEKOR QILINGAN' : V.bek) : '', tag: (V.tag || []).filter(Boolean).map(t), ust: V.ust ? V.ust.map((u) => (X.tk ? X.tk('fayl', u) : t(u))) : null,
+      L: (V.L || []).map((r) => (r.g !== undefined ? { g: t(r.g) } : r.c ? Object.assign({}, r, { c: r.c.map((v, i) => (nomU.indexOf(i) >= 0 ? X.nom(v) : t(v))) }) : { n: nomi(r), k: t(r.k), v: t(r.v), iz: t(r.iz) })),
+      jami: (V.jami || []).filter(Boolean).map((j) => [t(j[0]), t(j[1]), j[2]]), oxir: (V.oxir || []).filter(Boolean).map(t), rahmat: V.rahmat ? t(V.rahmat === 1 || V.rahmat === true ? 'Xaridingiz uchun rahmat!' : V.rahmat) : ''
+    });
+  }
+
+  // ---------------------------------------------------------------- matn
+  function matn(V) {
+    const L = [[V.dokon, ...(V.joy || [])].filter(Boolean).join(', '), V.sar, V.bek, ...(V.tag || [])].filter(Boolean);
+    (V.L || []).forEach((r) => {
+      if (r.g !== undefined) { L.push('', r.g + ':'); return; }
+      if (r.c) { const c = r.c.map((v) => toza(v)).filter((v) => v !== ''); L.push(c.length > 1 ? c[0] + ': ' + c.slice(1).join(' · ') : c[0] || ''); return; }
+      L.push(r.n + (r.k || r.v ? ': ' : '') + [r.k, r.v].filter(Boolean).join(' = ') + (r.iz ? ' (' + r.iz + ')' : ''));
+    });
+    (V.jami || []).forEach((j) => L.push(j[0] + ': ' + j[1]));
+    return L.concat(V.oxir || []).filter((x, i) => x || (i && x === '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  // ---------------------------------------------------------------- joylash
+  /* bitta qism: {h — balandligi, f(y) → chizish amallari, g — keyingisidan ajralmaydi}
+     amal: ['t', x, y (asos chizigʻi), matn, oʻlcham, qalin, rang] · ['r', x, y, eni, boʻyi, rang, burchak] · ['l', x1, y, x2, rang, qalinligi] */
+  function qatorlar(L, x, n, q, rang, o) {          // koʻp qatorli yozuv
+    const lh = n * ((o && o.ata) || ATA); let eni = (o && o.eni) || 0;
+    return { h: L.length * lh, f: (y) => L.map((s, i) => ['t', o && o.ung ? x + eni - o.ung(s) : o && o.ort ? x + (eni - o.ort(s)) / 2 : x, y + i * lh + n * 0.98, s, n, q ? 1 : 0, rang]) };
+  }
+  function boshi(V, G, kichik) {          // doʻkon nomi, hujjat nomi, sana
+    const { ol, m, w, b } = G, Q = [], eni = w - 2 * m; let h = 0;
+    const qo = (z, oldin) => { h += oldin || 0; const y = h; Q.push((y0) => z.f(y0 + y)); h += z.h; };
+    const ch = (oldin, keyin) => { h += oldin; const y = h; Q.push((y0) => [['l', m, y0 + y, w - m, R.chiziq, 1]]); h += keyin; };
+    if (kichik) {
+      qo(qatorlar(bol([V.dokon, V.sar].filter(Boolean).join(' · '), b - 1, 1, eni, ol, 2), m, b - 1, 1, R.kul), 16); ch(8, 0);
+      return { h: h + 2, f: (y) => [['r', 0, y, w, 4, R.yashil, 0]].concat(...Q.map((f) => f(y))) };
+    }
+    if (V.dokon) qo(qatorlar(bol(V.dokon, b * 1.42, 1, eni, ol, 3), m, b * 1.42, 1, R.yashil, { ata: 1.2 }), 20); else h += 12;
+    const joy = (V.joy || []).filter(Boolean); if (joy.length) qo(qatorlar(bol(joy.join(' · '), b - 1.5, 0, eni, ol, 3), m, b - 1.5, 0, R.kul), 3);
+    if (V.dokon || joy.length) ch(11, 12); else h += 10;
+    if (V.bek) { const L = bol(V.bek, b, 1, eni - 24, ol, 3), q = qatorlar(L, m + 12, b, 1, R.qizil, { eni: eni - 24, ort: (s) => ol(s, b, 1) }), y = h; Q.push((y0) => [['r', m, y0 + y, eni, q.h + 14, R.qizilT, 8]].concat(q.f(y0 + y + 7))); h += q.h + 14 + 10; }
+    if (V.sar) qo(qatorlar(bol(V.sar, b * 1.24, 1, eni, ol, 4), m, b * 1.24, 1, R.qora, { ata: 1.22 }));
+    (V.tag || []).forEach((t, i) => qo(qatorlar(bol(t, b - 1, 0, eni, ol, 4), m, b - 1, 0, R.kul), i ? 1 : 4));
+    h += 10;
+    return { h, f: (y) => [['r', 0, y, w, 6, R.yashil, 0]].concat(...Q.map((f) => f(y))) };
+  }
+  const chizigi = (G, y, q, r) => ['l', G.m, y, G.w - G.m, r || R.chiziq, q || 0.8];
+  function guruhQ(g, G) { const n = G.b - 0.5, q = qatorlar(bol(g, n, 1, G.w - 2 * G.m, G.ol, 3), G.m, n, 1, R.yashil); return { h: q.h + 15, f: (y) => q.f(y + 10), g: 1 }; }
+  function torQ(r, G) {          // tor varaq (telefon ekrani): nomi, ostida soni × narxi, oʻngda summasi
+    const { ol, m, w, b } = G, eni = w - 2 * m, n = b + 0.5, v = toza(r.v), vw = v ? ol(v, n, 1) : 0, A = []; let h = 8;
+    const k = toza(r.k), yon = !k && v, N = qatorlar(bol(r.n, n, 1, yon ? eni - vw - 12 : eni, ol), m, n, 1, R.qora);
+    if (yon) A.push((y) => [['t', w - m - vw, y + 8 + n * 0.98, v, n, 1, R.qora]]);
+    A.push((y) => N.f(y + 8)); h += N.h;
+    if (k) { const y1 = h + 1, K = qatorlar(bol(k, b - 0.5, 0, v ? eni - vw - 12 : eni, ol), m, b - 0.5, 0, R.kul); A.push((y) => K.f(y + y1)); if (v) A.push((y) => [['t', w - m - vw, y + y1 + K.h - (b - 0.5) * ATA + n * 0.98, v, n, 1, R.qora]]); h += K.h + 1; }
+    if (r.iz) { const y2 = h + 1, I = qatorlar(bol(r.iz, b - 1, 0, eni, ol), m, b - 1, 0, R.sariq); A.push((y) => I.f(y + y2)); h += I.h + 1; }
+    h += 8;
+    return { h, f: (y) => [chizigi(G, y)].concat(...A.map((f) => f(y))) };
+  }
+  /* keng varaq va jadval: ustunlar. U: [{e — eni, ung, q — qalin, r — rang}] */
+  function katakQ(C, U, G, o) {
+    const { ol, m, b } = G; let x = m; const n = b - ((o && o.kam) || 0), p = o && o.p !== undefined ? o.p : 5;
+    const Z = U.map((u, i) => { const q = (o && o.bosh) || u.q, s = toza(C[i]), L = s ? bol(s, n, q, u.e - 8, ol, o && o.bosh ? 3 : 0) : [], x0 = x; x += u.e; return L.length ? qatorlar(L, x0 + 4, n, q, (o && o.bosh) ? R.kul : u.r || R.qora, { eni: u.e - 8, ung: u.ung ? (t) => ol(t, n, q) : null }) : { h: 0, f: () => [] }; });
+    const izoh = o && o.iz ? qatorlar(bol(o.iz, n - 0.5, 0, G.w - 2 * m - 8, ol), m + 4, n - 0.5, 0, R.sariq) : null, ic = Math.max(...Z.map((z) => z.h), n * ATA), h = ic + 2 * p + (izoh ? izoh.h : 0);
+    return { h, f: (y) => (o && o.bosh ? [['r', m, y, G.w - 2 * m, h, R.bosh, 4]] : [chizigi(G, y)]).concat(...Z.map((z) => z.f(y + p)), izoh ? izoh.f(y + p + ic) : []) };
+  }
+  function jamiQ(V, G) {          // yakunlar, izohlar, rahmat: bir boʻlak, varaqlarga boʻlinmaydi
+    const { ol, m, w, b } = G, eni = w - 2 * m, A = []; let h = 0;
+    const J = V.jami || [];
+    if (J.length || (V.L || []).length) { A.push((y) => [chizigi(G, y, 1.4, R.qora)]); h += J.length ? 9 : 6; }
+    J.forEach((j) => {
+      const q = j[2] ? 1 : 0, n = q ? b * 1.3 : b, y1 = h, s = toza(j[1]), vw = ol(s, n, 1), sig = vw <= eni * 0.72, L = bol(j[0], q ? b * 1.12 : b, q, sig ? eni - vw - 12 : eni, ol), K = qatorlar(L, m, q ? b * 1.12 : b, q, q ? R.qora : R.kul);
+      const H1 = Math.max(K.h, n * ATA); A.push((y) => K.f(y + y1 + (sig && L.length === 1 ? (n * 0.98 - (q ? b * 1.12 : b) * 0.98) : 0)));
+      if (sig) { A.push((y) => [['t', w - m - vw, y + y1 + n * 0.98, s, n, 1, R.qora]]); h += H1 + 4; } else { const V1 = qatorlar(bol(s, n, 1, eni, ol), m, n, 1, R.qora, { eni, ung: (t) => ol(t, n, 1) }); A.push((y) => V1.f(y + y1 + K.h)); h += K.h + V1.h + 4; }
+    });
+    (V.oxir || []).forEach((t, i) => { h += i ? 2 : 7; const y1 = h, K = qatorlar(bol(t, b - 0.5, 0, eni, ol), m, b - 0.5, 0, R.kul); A.push((y) => K.f(y + y1)); h += K.h; });
+    if (V.rahmat) { h += 14; const y1 = h, K = qatorlar(bol(V.rahmat, b, 1, eni, ol), m, b, 1, R.yashil, { eni, ort: (s) => ol(s, b, 1) }); A.push((y) => K.f(y + y1)); h += K.h; }
+    return { h: h + 4, f: (y) => [].concat(...A.map((f) => f(y))) };
+  }
+  // ustun enlari: nomi boʻsh joyni oladi, qolgani oʻz yozuviga yarasha
+  function ustunlar(V, G, eni0) {
+    const { ol, b } = G, S = (V.L || []).filter((r) => r.c), n = Math.max(V.ust ? V.ust.length : 0, ...S.map((r) => r.c.length)), nomU = V.nomU || [0], U = [];
+    for (let i = 0; i < n; i++) {
+      const K = S.map((r) => toza(r.c[i])).filter(Boolean), ung = V.ung ? V.ung.indexOf(i) >= 0 : nomU.indexOf(i) < 0 && K.length > 0 && K.filter((s) => SONMI.test(s)).length > K.length * 0.6, bosh = toza(V.ust && V.ust[i]);
+      const uz = K.map((s) => Math.max(...s.split('\n').map((z) => ol(z, b, 0)))).sort((a, c) => a - c), tabiiy = uz.length ? uz[uz.length - 1] : 0, soz = Math.max(0, ...bosh.split(' ').map((z) => ol(z, b - 0.5, 1)));
+      U.push({ ung, tab: Math.max(tabiiy, Math.min(ol(bosh, b - 0.5, 1), Math.max(soz, 70))) + 10, kam: Math.max(soz, ung ? tabiiy : Math.min(tabiiy, 70)) + 10, q: 0 });
+    }
+    if (!U.length) return U;
+    const J = (k) => U.reduce((a, u) => a + u[k], 0);
+    U.forEach((u, i) => { if (nomU.indexOf(i) >= 0) { u.tab = Math.min(u.tab, 250); u.kam = Math.min(u.tab, 120); u.q = i === nomU[0] && U.length > 1 ? 1 : 0; if (u.q) u.tab *= 1.06; } else u.tab = Math.min(u.tab, 190); });
+    const eni = eni0 || Math.min(900, Math.max(336, J('tab')));
+    const T = J('tab'), K = J('kam'); let ort = eni - T;
+    if (ort >= 0) { U[nomU[0] || 0].tab += ort; U.forEach((u) => { u.e = u.tab; }); } else if (K >= eni) U.forEach((u) => { u.e = u.kam * eni / K; }); else U.forEach((u) => { u.e = u.kam + (u.tab - u.kam) * (eni - K) / (T - K); });
+    U.eni = eni; return U;
+  }
+  /* betlarga boʻlish. H — bet boʻyi (Infinity — bitta uzun bet), pas — pastda bet raqami uchun joy */
+  function varaqla(V, G, Q, jadval, H, toliq) {
+    const P = []; let ops = [], y = 0;
+    const B1 = boshi(V, G), B2 = boshi(V, G, 1), pas = H === Infinity ? 0 : 20;
+    const ol = () => { P.push({ ops, y }); ops = B2.f(0); y = B2.h; if (jadval) { ops.push(...jadval.f(y)); y += jadval.h; } };
+    ops = B1.f(0); y = B1.h; if (jadval) { ops.push(...jadval.f(y)); y += jadval.h; }
+    Q.forEach((z, i) => {
+      const k = Q[i + 1], kerak = z.h + (k && (z.g || (i === Q.length - 2 && !z.g)) ? k.h : 0);          // guruh nomi birinchi qatoridan, yakun oxirgi qatoridan ajralmaydi
+      if (y + kerak > H - G.m * 0.7 - pas && y > B2.h + (jadval ? jadval.h : 0) + 1) ol();
+      ops.push(...z.f(y)); y += z.h;
+    });
+    P.push({ ops, y });
+    return P.map((p, i) => {
+      const n = P.length > 1 ? (i + 1) + '/' + P.length : '', h = toliq ? H : Math.ceil(p.y + G.m * 0.7 + (n ? pas : 0)), s = G.b - 2;
+      return { w: G.w, h, ops: n ? p.ops.concat([['t', G.w - G.m - G.ol(n, s, 1), h - G.m * 0.6, n, s, 1, R.och]]) : p.ops };
+    });
+  }
+  /* V — tayyor (tarjima qilingan) hujjat. tur: 'rasm' — telefon ekraniga mos tor varaq, 'pdf' — qisqa chek oʻz boʻyidagi bitta bet, uzun roʻyxat va jadval A4 */
+  function tuz(V, o) {
+    o = o || {};
+    const ol = olchov(o.olch), jad = !!V.ust, L = V.L || [], rasm = o.tur !== 'pdf';
+    const qism = (G, keng) => {
+      let bosh = null, Q;
+      if (jad) { const U = G.U; bosh = katakQ(V.ust, U, G, { bosh: 1, kam: 0.5, p: 6 }); Q = L.map((r) => (r.g !== undefined ? guruhQ(r.g, G) : katakQ(r.c || [r.n, r.k, r.v], U, G, { iz: r.iz }))); } else if (keng) {
+        const e = G.w - 2 * G.m, nn = 22 + String(L.length).length * 6, vw = Math.max(70, ...L.map((r) => (r.v ? ol(toza(r.v), G.b, 1) + 12 : 0))), kw = Math.min(e * 0.4, Math.max(60, ...L.map((r) => (r.k ? ol(toza(r.k), G.b, 0) + 12 : 0)))), bv = L.some((r) => r.v), U = [{ e: nn, r: R.och }, { e: e - nn - kw - (bv ? vw : 0), q: 1 }, { e: kw, ung: 1, r: R.kul }].concat(bv ? [{ e: vw, ung: 1, q: 1 }] : []); let t = 0;
+        Q = L.map((r) => (r.g !== undefined ? guruhQ(r.g, G) : katakQ([String(++t), r.n, r.k, r.v], U, G, { iz: r.iz })));
+      } else Q = L.map((r) => (r.g !== undefined ? guruhQ(r.g, G) : torQ(r, G)));
+      if ((V.jami || []).length || (V.oxir || []).length || V.rahmat || L.length) Q.push(jamiQ(V, G));
+      return { Q, bosh };
+    };
+    if (!rasm && (jad || L.length > 14 || o.a4)) {          // A4
+      const G = { ol, m: 40, w: 595, b: 10.5 }; if (jad) G.U = ustunlar(V, G, 515);
+      const { Q, bosh } = qism(G, 1); return varaqla(V, G, Q, bosh, 842, true);
+    }
+    const G = { ol, m: 22, w: 380, b: 13 };
+    if (jad) { G.b = 12.5; G.U = ustunlar(V, G); G.w = Math.round(G.U.eni ? G.U.eni + 2 * G.m : 380); }
+    const { Q, bosh } = qism(G), bir = varaqla(V, G, Q, bosh, Infinity), H = Math.max(780, G.w), jami = bir[0].h;
+    if (jami <= H * 1.18) return bir;
+    // Telegram rasmni uzun tomoni boʻyicha kichraytiradi: uzun roʻyxat bir nechta rasmga boʻlinadi, betlar teng boʻlishiga harakat qilinadi
+    const n = Math.ceil(jami / (H - 40)), teng = Math.max(H * 0.6, Math.min(H, jami / n + 70)), P = varaqla(V, G, Q, bosh, teng);
+    return P.length > n ? varaqla(V, G, Q, bosh, H) : P;
+  }
+
+  // ---------------------------------------------------------------- kanvas
+  function chiz(c, bet, k, nomi) {
+    c.setTransform(k, 0, 0, k, 0, 0); c.fillStyle = '#FFFFFF'; c.fillRect(0, 0, bet.w, bet.h); c.textBaseline = 'alphabetic'; c.textAlign = 'left';
+    bet.ops.forEach((z) => {
+      if (z[0] === 't') { c.fillStyle = z[6]; c.font = (z[5] ? '700 ' : '400 ') + z[4] + 'px ' + (nomi || 'Inter') + ', Inter, system-ui, sans-serif'; c.fillText(z[3], z[1], z[2]); } else if (z[0] === 'l') { c.fillStyle = z[4]; c.fillRect(z[1], z[2] - z[5] / 2, z[3] - z[1], z[5]); } else if (z[0] === 'r') {
+        const [, x, y, w, h, r, b] = z; c.fillStyle = r;
+        if (!b) { c.fillRect(x, y, w, h); return; }
+        c.beginPath(); c.moveTo(x + b, y); c.arcTo(x + w, y, x + w, y + h, b); c.arcTo(x + w, y + h, x, y + h, b); c.arcTo(x, y + h, x, y, b); c.arcTo(x, y, x + w, y, b); c.closePath(); c.fill();
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------- PDF
+  const lat = (s) => { const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 255; return b; };
+  const b64 = (s) => (W.atob ? lat(W.atob(s)) : new Uint8Array(Buffer.from(s, 'base64')));
+  const s2 = (n) => String(Math.round(n * 100) / 100), h4 = (n) => ('000' + n.toString(16).toUpperCase()).slice(-4);
+  const u16 = (s) => { let r = ''; for (let i = 0; i < s.length; i++) r += h4(s.charCodeAt(i)); return r; };
+  const rgb = (h) => [1, 3, 5].map((i) => s2(parseInt(h.slice(i, i + 2), 16) / 255)).join(' ');
+  async function siq(b) {          // FlateDecode: eski WebView da siqish yoʻq, unda siqilmagan holicha yoziladi
+    if (typeof W.CompressionStream !== 'function' || b.length < 200) return null;
+    try { const z = new Uint8Array(await new W.Response(new W.Blob([b]).stream().pipeThrough(new W.CompressionStream('deflate'))).arrayBuffer()); return z.length < b.length ? z : null; } catch (x) { return null; }
+  }
+  /* betlar: {w, h, ops} — haqiqiy yozuv (nusxa olsa va izlasa boʻladi) yoki {w, h, jpg, pw, ph} — rasm (pw × ph piksel) */
+  async function pdf(P, o) {
+    o = o || {};
+    const C = [], X = []; let n = 0;
+    const yoz = (x) => { const b = typeof x === 'string' ? lat(x) : x; C.push(b); n += b.length; };
+    const ob = (i, ...q) => { X[i] = n; yoz(i + ' 0 obj\n'); q.forEach(yoz); yoz('\nendobj\n'); };
+    const oqim = async (i, lug, b, xom) => { const z = xom ? null : await siq(b), d = z || b; ob(i, '<<' + lug + (z ? ' /Filter /FlateDecode' : '') + ' /Length ' + d.length + '>>\nstream\n', d, '\nendstream'); };
+    yoz('%PDF-1.5\n%\u00e2\u00e3\u00cf\u00d3\n');
+    const yozuvli = P.some((p) => !p.jpg), SH = { R: { i: 4, k: new Map() }, B: { i: 9, k: new Map() } }; let id = yozuvli ? 14 : 4;
+    const K = P.map((p) => { const z = { bet: id++, oqim: id++ }; if (p.jpg) z.ras = id++; return z; });
+    for (let j = 0; j < P.length; j++) {
+      const p = P[j], z = K[j];
+      if (p.jpg) {
+        ob(z.bet, '<</Type /Page /Parent 2 0 R /MediaBox [0 0 ' + s2(p.w) + ' ' + s2(p.h) + '] /Contents ' + z.oqim + ' 0 R /Resources <</XObject <</R ' + z.ras + ' 0 R>>>>>>');
+        await oqim(z.oqim, '', lat('q ' + s2(p.w) + ' 0 0 ' + s2(p.h) + ' 0 0 cm /R Do Q'));
+        await oqim(z.ras, '/Type /XObject /Subtype /Image /Width ' + p.pw + ' /Height ' + p.ph + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode', p.jpg, 1);
+        continue;
+      }
+      let s = '1 1 1 rg 0 0 ' + s2(p.w) + ' ' + s2(p.h) + ' re f\n', rang = '';
+      const ran = (h) => { const r = rgb(h) + ' rg\n'; if (r !== rang) { rang = r; s += r; } };
+      p.ops.forEach((q) => {
+        if (q[0] === 't') {
+          const k = q[5] ? 'B' : 'R', f = shrift()[k]; let g = '';
+          const qo = (c, asl) => { const i = f.m.get(c); g += h4(i); if (!SH[k].k.has(i)) SH[k].k.set(i, asl || c); };
+          for (const c of q[3]) { if (f.m.has(c)) qo(c); else for (const a of almas(c)) qo(a); }
+          if (!g) return;
+          ran(q[6]); s += 'BT /' + k + ' ' + s2(q[4]) + ' Tf ' + s2(q[1]) + ' ' + s2(p.h - q[2]) + ' Td <' + g + '> Tj ET\n';
+        } else if (q[0] === 'l') { ran(q[4]); s += s2(q[1]) + ' ' + s2(p.h - q[2] - q[5] / 2) + ' ' + s2(q[3] - q[1]) + ' ' + s2(q[5]) + ' re f\n'; } else if (q[0] === 'r') {
+          const [, x, y0, w, h, r, b] = q, y = p.h - y0 - h; ran(r);
+          if (!b) { s += s2(x) + ' ' + s2(y) + ' ' + s2(w) + ' ' + s2(h) + ' re f\n'; return; }
+          const k = b * 0.4477, e = (...a) => a.map(s2).join(' ');
+          s += e(x + b, y) + ' m ' + e(x + w - b, y) + ' l ' + e(x + w - k, y, x + w, y + k, x + w, y + b) + ' c ' + e(x + w, y + h - b) + ' l ' + e(x + w, y + h - k, x + w - k, y + h, x + w - b, y + h) + ' c ' + e(x + b, y + h) + ' l ' + e(x + k, y + h, x, y + h - k, x, y + h - b) + ' c ' + e(x, y + b) + ' l ' + e(x, y + k, x + k, y, x + b, y) + ' c f\n';
+        }
+      });
+      ob(z.bet, '<</Type /Page /Parent 2 0 R /MediaBox [0 0 ' + s2(p.w) + ' ' + s2(p.h) + '] /Contents ' + z.oqim + ' 0 R /Resources <</Font <</R 4 0 R /B 9 0 R>>>>>>');
+      await oqim(z.oqim, '', lat(s));
+    }
+    if (yozuvli) for (const k of ['R', 'B']) {
+      const f = shrift()[k], i = SH[k].i, nom = k === 'R' ? 'QOINTR+Inter-Regular' : 'QOINTB+Inter-Bold', G = [...SH[k].k.keys()].sort((a, b) => a - b), tt = b64(f.b);
+      ob(i, '<</Type /Font /Subtype /Type0 /BaseFont /' + nom + ' /Encoding /Identity-H /DescendantFonts [' + (i + 1) + ' 0 R] /ToUnicode ' + (i + 4) + ' 0 R>>');
+      ob(i + 1, '<</Type /Font /Subtype /CIDFontType2 /BaseFont /' + nom + ' /CIDSystemInfo <</Registry (Adobe) /Ordering (Identity) /Supplement 0>> /FontDescriptor ' + (i + 2) + ' 0 R /DW 600 /CIDToGIDMap /Identity /W [' + G.map((g) => g + ' [' + f.w[g] + ']').join(' ') + ']>>');
+      ob(i + 2, '<</Type /FontDescriptor /FontName /' + nom + ' /Flags 4 /FontBBox [' + f.q.join(' ') + '] /ItalicAngle 0 /Ascent ' + f.a + ' /Descent ' + f.d + ' /CapHeight ' + f.c + ' /StemV ' + (k === 'B' ? 140 : 80) + ' /FontFile2 ' + (i + 3) + ' 0 R>>');
+      await oqim(i + 3, '/Length1 ' + tt.length, tt);
+      let m = '/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo <</Registry (Adobe) /Ordering (UCS) /Supplement 0>> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n';
+      for (let j = 0; j < G.length; j += 100) { const B = G.slice(j, j + 100); m += B.length + ' beginbfchar\n' + B.map((g) => '<' + h4(g) + '> <' + u16(SH[k].k.get(g)) + '>').join('\n') + '\nendbfchar\n'; }
+      await oqim(i + 4, '', lat(m + 'endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend'));
+    }
+    const d = new Date((o.vaqt || Date.now()) + 5 * 3600e3), p2 = (v) => String(v).padStart(2, '0');          // Toshkent vaqti
+    ob(3, '<</Title <FEFF' + u16(toza(o.nom || '')) + '> /Creator (Raqamli ombor) /Producer (Raqamli ombor) /CreationDate (D:' + d.getUTCFullYear() + p2(d.getUTCMonth() + 1) + p2(d.getUTCDate()) + p2(d.getUTCHours()) + p2(d.getUTCMinutes()) + p2(d.getUTCSeconds()) + "+05'00')>>");
+    ob(2, '<</Type /Pages /Count ' + P.length + ' /Kids [' + K.map((z) => z.bet + ' 0 R').join(' ') + ']>>');
+    ob(1, '<</Type /Catalog /Pages 2 0 R /ViewerPreferences <</DisplayDocTitle true>>>>');
+    const bosh = n; yoz('xref\n0 ' + id + '\n0000000000 65535 f \n');
+    for (let i = 1; i < id; i++) yoz(String(X[i]).padStart(10, '0') + ' 00000 n \n');
+    yoz('trailer\n<</Size ' + id + ' /Root 1 0 R /Info 3 0 R>>\nstartxref\n' + bosh + '\n%%EOF\n');
+    const B = new Uint8Array(n); let i = 0; C.forEach((c) => { B.set(c, i); i += c.length; });
+    return B;
+  }
+
+  W.QOHujjat = { v: 1, til, matn, tuz, chiz, pdf, toza, bol, olchov, shriftB: (k) => b64(shrift()[k].b), RANG: R };
+  if (typeof module !== 'undefined' && module.exports) module.exports = W.QOHujjat;
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-hujjat:end*/
+
+/*qo-yubor:begin v1 — chek, roʻyxat va hisobotni messenjerga yuborish: rasm (JPEG, odatdagisi), PDF yoki matn. Kompyuter, planshet va telefonda bir xil oyna.
+  QOIsh.yubor({nom, V, tel, matn}) — «Yuborish» oynasi. V — hujjat (qo-hujjat.js) yoki uni qaytaradigan funksiya; nom — fayl nomi; tel — mijoz yoki taʼminotchi raqami; matn — tayyor matni (berilmasa, hujjatdan yasaladi)
+  Faqat tugma bosilganda ochiladi (dastur egasi, 2-yanvar 2027). Odatdagi turi «Mening sozlamalarim» da: yub — jpg | pdf | matn, yubich — PDF ichida rasm yoki yozuv (rasmni tasodifan ham oʻzgartirib boʻlmaydi, yozuvdan esa nusxa olsa boʻladi).
+  Telefon: window.QOYubor koʻprigi (android/Yubor.java) tizimning «Ulashish» oynasini ochadi: Telegram, WhatsApp, pochta … Koʻprigi yoʻq eski APK da avvalgidek matn yuboriladi.
+  Kompyuter: window.qoHost.yubor (pc/yubor-host.js): rasm nusxasi (Ctrl+V), faylga saqlash, sichqoncha bilan Telegram oynasiga tashlash.*/
+(function (W) {
+  'use strict';
+  const Q = W.QSync, O = Q && Q.oyna, S = W.QOIsh, H = W.QOHujjat, D = W.document;
+  if (!O || !S || !H || S.yubor) return;
+  const { KOR, AM, e, ic, btn } = O, B = () => W.qoDB, T = W.QOTil, til = (s) => (T ? T.matn(s) : s);
+  const kopr = () => { const K = W.QOYubor; try { return K && K.bormi() ? K : null; } catch (x) { return null; } };
+  const pcK = () => (W.qoHost && W.qoHost.yubor) || null, telda = () => !!W.QOSinx;
+  const soz = (k, d) => { const P = W.QOShaxsiy, v = P && P.ol(k); return v === undefined || v === null || v === '' ? d : v; };
+  const faol = (x) => { const V = O.holat(); return !!V && V.n === 'iyub' && V.x === x; };
+  const ENKOP = 10;          // bir joʻnatmadagi rasm soni: Telegram albomi ham 10 tagacha
+
+  Object.assign(O.I, { varaq: 'M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z', rasm: 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z', fpdf: 'M20 2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8.5 7.5c0 .83-.67 1.5-1.5 1.5H9v2H7.5V7H10c.83 0 1.5.67 1.5 1.5v1zm5 2c0 .83-.67 1.5-1.5 1.5h-2.5V7H15c.83 0 1.5.67 1.5 1.5v3zm4-3H19v1h1.5V11H19v2h-1.5V7h3v1.5zM9 9.5h1v-1H9v1zM4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm10 5.5h1v-3h-1v3z',
+    ulash: 'M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92 1.61 0 2.92-1.31 2.92-2.92s-1.31-2.92-2.92-2.92z',
+    nusx: 'M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z', saqf: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z' });
+  O.css(`.yb-k{flex:none;max-height:min(46vh,430px);min-height:150px;overflow:auto;overscroll-behavior:contain;border-radius:16px;background:var(--line);padding:12px;display:flex;flex-direction:column;align-items:center;gap:12px}.yb-k img{display:block;width:min(100%,330px);height:auto;border-radius:6px;box-shadow:0 1px 6px rgba(12,18,34,.22);background:rgb(255,255,255)}.yb-k.kn img{width:100%}.yb-k[data-sur] img{cursor:grab}.yb-k pre{align-self:stretch;margin:0;padding:12px 14px;border-radius:10px;background:var(--card);color:var(--ink);font:500 14px/20px Inter,system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}.yb-b{position:relative;display:flex;justify-content:center;width:100%}.yb-b button{position:absolute;right:max(8px,calc(50% - 157px));top:8px;min-height:40px;padding:0 12px;border-radius:11px;background:var(--pri);color:var(--priF);font-weight:700;font-size:13.5px;display:flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(12,18,34,.3)}.kn .yb-b button{right:8px}
+.yb-t{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.yb-t button{min-height:50px;padding:4px 8px;border-radius:14px;background:var(--card);border:1.5px solid var(--line);font-weight:700;font-size:14.5px;line-height:18px;text-align:center;display:flex;align-items:center;justify-content:center;gap:7px}.yb-t button svg{flex:none;color:var(--mut)}.yb-t button[aria-pressed=true]{border-color:var(--pri);background:var(--priT);color:var(--priI)}.yb-t button[aria-pressed=true] svg{color:inherit}.yb-i{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;font-weight:600;color:var(--soft)}.yb-i button{min-height:42px;padding:0 14px;border-radius:12px;background:var(--card);border:1.5px solid var(--line);font-weight:700;color:var(--ink)}.yb-i button[aria-pressed=true]{border-color:var(--pri);background:var(--priT);color:var(--priI)}
+.yb-h{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:24px}.yb-h .hv{flex:none}@media (max-width:430px){.yb-t button svg{display:none}}`);
+
+  // ---------------------------------------------------------------- hujjatni tayyorlash
+  const faylN = (s) => (String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Raqamli ombor');
+  function hujjat(x) {
+    if (x.H) return x.H;
+    const V = typeof x.o.V === 'function' ? x.o.V() : x.o.V, d = B().dokon(B().load()) || {};
+    return (x.H = H.til(Object.assign({ dokon: d.nom || 'Raqamli ombor', joy: [d.manzil, O.telK ? O.telK(d.tel) : d.tel] }, V), T));
+  }
+  const matni = (x) => (x.o.matn ? til(typeof x.o.matn === 'function' ? x.o.matn() : x.o.matn) : H.matn(hujjat(x)));
+  let SH = null;
+  // rasmga oʻzimizning shrift bilan yoziladi: kengligi PDF dagi bilan bir xil, Oʻzbekcha kirill harflari ham bor
+  const shrift = () => SH || (SH = (async () => {
+    try { for (const [k, w] of [['R', '400'], ['B', '700']]) { const f = new W.FontFace('QOYozuv', H.shriftB(k).buffer, { weight: w }); await f.load(); D.fonts.add(f); } return 'QOYozuv'; } catch (x) { return 'Inter'; }
+  })());
+  async function rasmga(bet, k, sifat) {
+    const c = D.createElement('canvas'), sh = await shrift(); c.width = Math.round(bet.w * k); c.height = Math.round(bet.h * k);
+    H.chiz(c.getContext('2d', { alpha: false }), bet, k, sh);
+    const b = await new Promise((ha) => c.toBlob(ha, 'image/jpeg', sifat)), r = { b, pw: c.width, ph: c.height }; c.width = c.height = 0;          // eski telefonda xotira darhol boʻshasin
+    if (!b) throw new Error('rasm chiqmadi');
+    return r;
+  }
+  const baytlar = async (b) => new Uint8Array(await b.arrayBuffer());
+  async function hosil(x, f, ich) {
+    const V = hujjat(x), nom = faylN(til(x.o.nom || V.sar)), sh = await shrift();
+    let cx = null; const olch = (s, n, q) => { if (!cx) cx = D.createElement('canvas').getContext('2d'); cx.font = (q ? '700 ' : '400 ') + n + 'px ' + sh + ', Inter, system-ui, sans-serif'; return cx.measureText(s).width; };
+    if (f === 'jpg') {
+      const P = H.tuz(V, { tur: 'rasm', olch });
+      if (P.length > ENKOP) return { kop: P.length };
+      const F = []; for (let i = 0; i < P.length; i++) { const r = await rasmga(P[i], Math.min(3, 1700 / P[i].w), 0.9); F.push({ nom: nom + (P.length > 1 ? ' (' + (i + 1) + ')' : '') + '.jpg', b: r.b }); }
+      return { F, K: F.map((z) => z.b), keng: P[0].w > 400, tur: 'image/jpeg' };
+    }
+    const P = H.tuz(V, { tur: 'pdf', olch: ich === 'rasm' ? olch : null }), K = []; let B1;
+    if (ich === 'rasm') {
+      const Z = []; for (const p of P) { const r = await rasmga(p, p.w > 400 ? 2.6 : 3, 0.86); if (K.length < 4) K.push(r.b); Z.push({ w: p.w, h: p.h, jpg: await baytlar(r.b), pw: r.pw, ph: r.ph }); }
+      B1 = await H.pdf(Z, { nom: V.sar || nom });
+    } else { B1 = await H.pdf(P, { nom: V.sar || nom }); for (const p of P.slice(0, 4)) K.push((await rasmga(p, 2, 0.85)).b); }
+    return { F: [{ nom: nom + '.pdf', b: new W.Blob([B1], { type: 'application/pdf' }) }], K, bet: P.length, keng: P[0].w > 400, tur: 'application/pdf' };
+  }
+  async function tayyorla(x) {
+    const f = x.f, ich = x.ich, k = f + (f === 'pdf' ? ich : '');
+    if (f === 'matn' || x.T[k]) return;
+    x.T[k] = { kut: 1 };
+    let z; try { z = await hosil(x, f, ich); z.U = (z.K || []).map((b) => W.URL.createObjectURL(b)); } catch (er) { try { W.console.error('[yubor]', er); } catch (q) { /* yoʻq */ } z = { xato: 1 }; }
+    x.T[k] = z;
+    if (faol(x)) { O.chiz(); if (!z.xato && !z.kop) tashlash(x, z); }
+  }
+  const hozir = (x) => (x.f === 'matn' ? { matn: matni(x) } : x.T[x.f + (x.f === 'pdf' ? x.ich : '')] || { kut: 1 });
+  const hajm = (F) => { const n = F.reduce((a, z) => a + z.b.size, 0) / 1024; return n < 1000 ? Math.max(1, Math.round(n)) + ' KB' : (n / 1024).toFixed(1).replace('.', ',') + ' MB'; };
+  const fayllar = async (F) => { const L = []; for (const z of F) L.push({ nom: z.nom, b: await baytlar(z.b) }); return L; };
+  // kompyuter: fayl vaqtinchalik papkaga yoziladi, shunda rasmni ushlab Telegram oynasiga tashlasa boʻladi
+  async function tashlash(x, z) { const K = pcK(); if (!K || !K.tayyor || z.sur) return; try { z.sur = await K.tayyor(await fayllar(z.F)); } catch (er) { z.sur = null; } if (z.sur && faol(x) && hozir(x) === z) O.chiz(); }
+
+  // ---------------------------------------------------------------- oyna
+  const TUR = [['jpg', 'Rasm (JPEG)', 'rasm'], ['pdf', 'PDF', 'fpdf'], ['matn', 'Matn', 'varaq']];
+  function korinish(x, z) {
+    if (z.kut) return '<div class="yb-k"><div class="w"><span class="sp"></span>Tayyorlanmoqda…</div></div>';
+    if (z.kop) return '<div class="st wr">' + ic('ogoh', 24) + '<div><b>Roʻyxat juda uzun</b><span>' + z.kop + ' ta rasm chiqadi. PDF bitta fayl boʻladi, uni yuborish qulayroq.</span></div></div>';
+    if (z.xato) return '<div class="st bad">' + ic('ogoh', 24) + '<div><b>Tayyorlab boʻlmadi</b><span>Matn qilib yuborsa boʻladi.</span></div></div>';
+    if (z.matn !== undefined) return '<div class="yb-k"><pre data-til="yoq" tabindex="0">' + e(H.toza(z.matn)) + '</pre></div>';
+    const alohida = x.f === 'jpg' && z.F.length > 1 && !telda();
+    return '<div class="yb-k' + (z.keng ? ' kn' : '') + '"' + (z.sur ? ' data-sur="1"' : '') + '>' + z.U.map((u, i) => '<div class="yb-b"><img src="' + u + '" alt="' + e(hujjat(x).sar || '') + '" data-til="yoq"' + (z.sur ? ' draggable="true"' : ' draggable="false"') + '>' + (alohida ? '<button type="button" data-a="iyubn" data-v="' + i + '">' + ic('nusx', 18) + 'Nusxalash</button>' : '') + '</div>').join('') + (z.bet > z.U.length ? '<p class="x">Yana ' + (z.bet - z.U.length) + ' ta bet bor</p>' : '') + '</div>';
+  }
+  function tugma(x, z) {
+    if (z.kut) return '';
+    if (z.kop) return btn('iyubt', 'PDF qilish', { v: 'pdf', i: 'fpdf' });
+    if (z.xato) return btn('iyubt', 'Matn qilish', { v: 'matn' });
+    const tel = String(x.o.tel || '').replace(/\D/g, '').length >= 9;
+    if (telda()) return (x.f === 'matn' && tel ? btn('iyubt2', 'Telegramda ochish', { i: 'tg' }) + btn('iyubk', 'Boshqa ilovada yuborish', { c: 'k q', i: 'ulash' }) : btn('iyubk', 'Yuborish', { i: 'ulash' })) + (x.f !== 'matn' && saqlaBor() ? btn('iyubs', 'Telefonga saqlash', { c: 'k q', i: 'saqf' }) : '');
+    const bitta = x.f === 'matn' || (x.f === 'jpg' && z.F.length === 1);
+    return (tel ? btn('iyubk', 'Telegramda ochish', { i: 'tg' }) : bitta ? btn('iyubn', 'Nusxalash', { v: '0', i: 'nusx' }) : btn('iyubs', 'Faylga saqlash', { i: 'saqf' }))
+      + '<div class="v">' + (tel ? btn('iyubw', 'WhatsApp', { c: 'k q' }) + (bitta ? btn('iyubn', 'Nusxalash', { v: '0', c: 'k q', i: 'nusx' }) : '') : '') + (x.f !== 'matn' && (tel || bitta) ? btn('iyubs', 'Faylga saqlash', { c: 'k q', i: 'saqf' }) : '') + '</div>';
+  }
+  const saqlaBor = () => { const K = kopr(); try { return !!(K && K.saqlaBormi()); } catch (x) { return false; } };
+  KOR.iyub = (x) => {
+    const z = hozir(x), boshqa = x.f !== soz('yub', 'jpg') || (x.f === 'pdf' && x.ich !== soz('yubich', 'rasm'));
+    const izoh = !z.F ? '' : x.f === 'pdf' && z.bet > 1 ? z.bet + ' bet, ' + hajm(z.F) : x.f !== 'pdf' && z.F.length > 1 ? z.F.length + ' ta rasm, ' + hajm(z.F) : hajm(z.F);
+    return { t: 'Yuborish', h: korinish(x, z)
+      + '<div class="yb-t" role="group" aria-label="Turi">' + TUR.map((t) => '<button type="button" data-a="iyubt" data-v="' + t[0] + '" aria-pressed="' + (x.f === t[0]) + '">' + ic(t[2], 20) + '<span>' + t[1] + '</span></button>').join('') + '</div>'
+      + (x.f === 'pdf' ? '<div class="yb-i" role="group"><span>PDF ichida</span>' + [['rasm', 'Rasm'], ['yozuv', 'Yozuv']].map((t) => '<button type="button" data-a="iyubi" data-v="' + t[0] + '" aria-pressed="' + (x.ich === t[0]) + '">' + t[1] + '</button>').join('') + '</div><p class="x">' + (x.ich === 'rasm' ? 'Rasm: yozuvini oson oʻzgartirib boʻlmaydi.' : 'Yozuv: ichidan izlasa va nusxa olsa boʻladi, hajmi kichik.') + '</p>' : '')
+      + (izoh || boshqa ? '<div class="yb-h"><small style="color:var(--mut)">' + e(izoh) + '</small>' + (boshqa && W.QOShaxsiy ? '<button type="button" class="hv" data-a="iyubd">Doim shunday boʻlsin</button>' : '') + '</div>' : '')
+      + tugma(x, z) + (z.sur ? '<p class="x">Rasmni sichqoncha bilan ushlab, Telegram oynasiga tashlasa ham boʻladi.</p>' : ''),
+      keyin: (el) => { const b = el.querySelector('.m>.p'); if (b && !z.kut && x.fok !== x.f + x.ich) { x.fok = x.f + x.ich; setTimeout(() => { if (faol(x) && b.isConnected) b.focus({ preventScroll: true }); }, 0); } } };
+  };
+  function yubor(o) {
+    if (!o || (!o.V && !o.matn)) return;
+    if (telda() && !kopr()) { S.telegram(o.matn ? (typeof o.matn === 'function' ? o.matn() : o.matn) : H.matn(hujjat({ o })), o.tel || ''); return; }          // eski APK: avvalgidek matn
+    const x = { o, f: o.V ? soz('yub', 'jpg') : 'matn', ich: soz('yubich', 'rasm'), T: {} };
+    O.och('iyub', x); tayyorla(x);
+  }
+  AM.iyubt = (v, x) => { x.f = v; tayyorla(x); };
+  AM.iyubi = (v, x) => { x.ich = v; tayyorla(x); };
+  AM.iyubd = (v, x) => { W.QOShaxsiy.qoy('yub', x.f); if (x.f === 'pdf') W.QOShaxsiy.qoy('yubich', x.ich); O.toast('Eslab qolindi. Mening sozlamalarim boʻlimida oʻzgartirsa boʻladi'); };
+  const yopil = (x) => { if (faol(x)) O.orqa(); };
+
+  // ---------------------------------------------------------------- telefon: tizimning «Ulashish» oynasi
+  async function telgaQoy(z) { const K = kopr(); K.yangi(); for (const q of z.F) { const b = await new Promise((ha, yoq) => { const r = new W.FileReader(); r.onload = () => ha(String(r.result).replace(/^[^,]*,/, '')); r.onerror = yoq; r.readAsDataURL(q.b); }); if (!K.fayl(q.nom, b)) throw new Error('fayl yozilmadi'); } return K; }
+
+  // ---------------------------------------------------------------- kompyuter: nusxa va fayl
+  const CTRL = () => (W.qoHost ? ' (Ctrl+V)' : '');
+  async function rasmNusxa(b) {
+    const K = pcK(); if (K) { try { if (await K.nusxa(await baytlar(b))) return true; } catch (er) { /* quyida brauzer usuli */ } }
+    try {          // brauzer faqat PNG nusxasini biladi
+      const r = await W.createImageBitmap(b), c = D.createElement('canvas'); c.width = r.width; c.height = r.height; c.getContext('2d').drawImage(r, 0, 0);
+      await W.navigator.clipboard.write([new W.ClipboardItem({ 'image/png': await new Promise((ha) => c.toBlob(ha, 'image/png')) })]); return true;
+    } catch (er) { return false; }
+  }
+  async function faylga(x, z) {
+    const K = pcK();
+    if (K) { const r = await K.saqla(await fayllar(z.F)); if (r && r.ok) return r; return null; }
+    z.F.forEach((q, i) => setTimeout(() => { const a = D.createElement('a'), u = W.URL.createObjectURL(q.b); a.href = u; a.download = q.nom; D.body.appendChild(a); a.click(); a.remove(); setTimeout(() => W.URL.revokeObjectURL(u), 60000); }, i * 350));
+    return { ok: true };
+  }
+  const raqam = (x) => { let d = String(x.o.tel || '').replace(/\D/g, ''); if (d.length === 9) d = '998' + d; return d; };
+  /* suhbat ochiladi, rasm nusxada tayyor turadi; PDF va bir nechta rasm esa papkada belgilab koʻrsatiladi */
+  async function suhbat(x, manzil, nomi) {
+    const z = hozir(x);
+    if (z.F.length === 1 && x.f === 'jpg') {
+      if (!await rasmNusxa(z.F[0].b)) { O.toast('Nusxa olib boʻlmadi. Faylga saqlab yuboring', '', null, 7000); return; }
+      W.open(manzil, '_blank'); yopil(x); O.toast(nomi + ' ochilmoqda. Rasm nusxalandi, suhbatga joylang' + CTRL(), '', null, 9000); return;
+    }
+    const r = await faylga(x, z); if (!r) { O.toast('Faylni saqlab boʻlmadi'); return; }
+    W.open(manzil, '_blank'); yopil(x); O.toast(nomi + ' ochilmoqda. Fayl papkada belgilangan, uni suhbatga tashlang', '', null, 9000);
+  }
+  AM.iyubk = async (v, x) => {
+    const z = hozir(x);
+    if (x.f === 'matn') { const m = z.matn; yopil(x); return S.telegram(m, telda() ? '' : x.o.tel || ''); }
+    if (telda()) { try { const K = await telgaQoy(z); K.ulash(z.tur); yopil(x); } catch (er) { O.toast('Yuborib boʻlmadi. Telefon xotirasida joy borligini tekshiring', '', null, 7000); } return 'joyida'; }
+    await suhbat(x, 'https://t.me/+' + raqam(x), 'Telegram'); return 'joyida';
+  };
+  AM.iyubt2 = (v, x) => { const m = hozir(x).matn; yopil(x); return S.telegram(m, x.o.tel); };          // telefonda: mijozning suhbati tayyor matn bilan ochiladi
+  AM.iyubw = async (v, x) => {
+    if (x.f === 'matn') { W.open('https://wa.me/' + raqam(x) + '?text=' + encodeURIComponent(hozir(x).matn).slice(0, 1800), '_blank'); yopil(x); O.toast('WhatsApp ochilmoqda, matn tayyor turadi'); return 'joyida'; }
+    await suhbat(x, 'https://wa.me/' + raqam(x), 'WhatsApp'); return 'joyida';
+  };
+  AM.iyubn = async (v, x) => {
+    const z = hozir(x);
+    if (x.f === 'matn') { const ok = await S.nusxa(z.matn); yopil(x); O.toast(ok ? 'Nusxa olindi. Kerakli suhbatga joylang' + CTRL() : 'Nusxa olib boʻlmadi', '', null, 7000); return 'joyida'; }
+    const ok = await rasmNusxa(z.F[+v || 0].b);
+    if (ok && z.F.length === 1) yopil(x);
+    O.toast(ok ? 'Rasm nusxalandi. Kerakli suhbatga joylang' + CTRL() : 'Nusxa olib boʻlmadi. Faylga saqlab yuboring', '', null, 7000); return 'joyida';
+  };
+  AM.iyubs = async (v, x) => {
+    const z = hozir(x);
+    if (telda()) { let ok = false; try { ok = !!(await telgaQoy(z)).saqla(z.tur); } catch (er) { ok = false; } O.toast(ok ? (x.f === 'jpg' ? 'Rasm saqlandi: Galereya, «Raqamli ombor» papkasi' : 'PDF saqlandi: Yuklamalar, «Raqamli ombor» papkasi') : 'Telefonga saqlab boʻlmadi. Yuborish oynasidan saqlab koʻring', '', null, 6000); return 'joyida'; }
+    const r = await faylga(x, z); if (r) yopil(x);
+    O.toast(r ? (r.papka ? 'Saqlandi: ' + r.papka : 'Fayl saqlanmoqda') : 'Faylni saqlab boʻlmadi', '', null, 7000); return 'joyida';
+  };
+  // rasmni oynadan sudrab olib chiqish
+  O.ildiz().addEventListener('dragstart', (s) => { const k = s.target.closest && s.target.closest('[data-sur]'), V = O.holat(); if (!k || !V || V.n !== 'iyub') return; s.preventDefault(); const z = hozir(V.x), K = pcK(); if (z.sur && K) K.sur(z.sur); });
+
+  // ---------------------------------------------------------------- ilovadagi hujjatlar
+  /* chek: qo-chop.js dagi chekM() natijasi */
+  function chekV(r) {
+    const d = B().dokon(B().load()) || {};
+    return { joy: [r.joy && r.joy !== d.nom ? r.joy : '', d.manzil, O.telK(d.tel)], sar: 'Chek №' + r.no, bek: r.bek ? 'BEKOR QILINGAN' : '', tag: [r.at ? S.sanaT(r.at) : '', r.mijoz ? 'Mijoz: ' + r.mijoz : '', r.who],
+      L: r.items.map((x) => ({ n: x.name, k: x.qty, v: x.sum, iz: x.iz })), jami: [['Jami', r.total, 1]], oxir: [r.pay].concat(r.notes.map((n) => n.txt)), rahmat: r.bek ? 0 : 1 };
+  }
+  Object.assign(S, { yubor, chekV, yuborBor: () => !telda() || !!kopr(), yubTur: !telda() || !!kopr() });
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-yubor:end*/
+
+/*qo-yubor-hujjat:begin v1 — ilovadagi roʻyxat va hisobotlarni yuboriladigan hujjatga aylantiradi, qolganini «Yuborish» oynasi qiladi (qo-yubor.js). Chekning oʻzi — qo-chop.js chekYubor()
+  QOIsh.yub: narx({nom, cu, L, pay, nd, ndOk, tel}) — xaridor roʻyxatining narxi, sotuvdan oldin · buyurtma(g, matn) — taʼminotchiga (g — qo-ish2.js bolak()) · mijoz(id) — mijozning qarzi, xaridlari va toʻlovlari ·
+    sahifa(nom, s, E) — Mijozlar, Roʻyxatlar, Taʼminot, Qidiruv sahifasidagi qatorlar (QOPc.hrM) · taminot(V, X) — tuzilayotgan xarid roʻyxati (QOPc.xarid) · kunlik({br, staff?, kun}, X) — smenasiz ishlangan kun («Bugungi hisob») · hisobot(per, X) · royxat(tur, X) — narxlar, qoldiq, kam qolganlar, qarzdorlar, bugungi cheklar · soragan(X, oy) — mijozlar soʻragan tovarlar, oy — 30 kunlik yoʻqotilgan sotuv
+    oyna(X) — «Nimani yuboramiz?» · mumkin(X) — butun roʻyxatni yuborish huquqi (Excel faylidagi bilan bitta: «Maʼlumotni faylga chiqarish»)
+  Hujjat odamga ketadi: «bugun», «kecha» oʻrniga sanasi yoziladi, tannarx hech qaysi hujjatga chiqmaydi.*/
+(function (W) {
+  'use strict';
+  const O = W.QSync && W.QSync.oyna, S = W.QOIsh, A = W.QOAmal;
+  if (!O || !S || !A || !S.yubor || S.yub) return;
+  const { KOR, AM, e, ic } = O, B = () => W.qoDB, H = () => W.QOHis, PC = () => W.QOPc || (W.QOMobIsh && W.QOMobIsh.P), pul = A.pul, son = A.son, KUN = 864e5;
+  const som = (n) => pul(n) + ' soʻm', hozir = () => S.sanaT(Date.now()), kun = (t) => S.sanaT(t).replace(/,.*$/, ''), mumkin = (X) => !!X && (X.owner() || X.has('eksport'));
+  const nomsiz = (s) => !s || /^Xaridor(\s\d+)?$/.test(s), yoq = (t) => { O.toast(t || 'Roʻyxat boʻsh'); }, joylar = (X, db) => { const c = X.ctx(db); return c.owner ? db.br.map((b) => b.id) : c.places.filter((p) => p.open).map((p) => p.br); };
+
+  // ---------------------------------------------------------------- xaridor roʻyxati: narxini aytib yuborish (hali sotilmagan)
+  function narx(o) {
+    const db = B().load(), L = (o.L || []).map((l) => (Array.isArray(l) ? Object.assign({ k: l[0], q: l[1], pr: l[2] || null }, l[3]) : l)).filter((l) => db.p[l.k] && l.q > 0);
+    if (!L.length) return yoq();
+    const m = o.cu ? A.mijozi(o.cu) : null, z = A.hisob(L, { cust: o.cu || '', pay: o.pay || 'naqd', nd: o.nd, ndOk: o.ndOk }), nom = m ? m.name : nomsiz(o.nom) ? '' : o.nom, yozilmagan = z.L.filter((x) => !x.pr).length;
+    return S.yubor({ nom: 'Narx hisobi' + (nom ? ' ' + nom : ''), tel: o.tel || (m && m.tel) || '', V: {
+      sar: 'Narx hisobi', tag: [hozir(), nom ? 'Xaridor: ' + nom : ''], L: L.map((l, i) => { const p = db.p[l.k], x = z.L[i]; return { n: p.name, k: son(l.q) + ' ' + p.unit + (x.pr ? ' × ' + pul(x.pr) : ''), v: x.pr ? pul(x.sum) : '', iz: x.pr ? (x.asl > x.pr ? 'Odatdagi narxi ' + pul(x.asl) : '') : 'Narxi aytilmagan' }; }),
+      jami: [['Jami', som(z.sum), 1]], oxir: [z.pay === 'nasiya' ? 'Nasiyaga sotish narxi.' : z.pay === 'karta' ? 'Karta bilan toʻlash narxi.' : '', yozilmagan ? 'Narxi aytilmagan mahsulot jamiga kirmagan.' : '', 'Bu chek emas: narxlar ' + kun(Date.now()) + ' holatiga koʻra.']
+    } });
+  }
+
+  // ---------------------------------------------------------------- taʼminotchiga buyurtma: narxsiz, kerakli miqdor; bir necha filial boʻlsa, har biriga alohida ustun
+  function buyurtma(g, matn) {
+    const kop = g.br.length > 1, V = { sar: 'Buyurtma', tag: [kun(g.at), 'Kimga: ' + g.nom, !kop && B().load().br.length > 1 ? 'Qayerga: ' + A.brNom(g.br[0]) : ''], oxir: ['Narxi va qachon olib kelishingizni yozib yuborsangiz.'] };
+    if (kop) Object.assign(V, { ust: ['№', 'Mahsulot'].concat(g.br.map((b) => A.brNom(b)), 'Jami'), nomU: [1], ung: g.br.map((b, i) => i + 2).concat(g.br.length + 2), L: g.L.map((l, i) => ({ c: [String(i + 1), l.nom].concat(g.br.map((b) => (l.br[b] ? son(l.br[b]) : '')), son(l.q) + ' ' + l.u) })) });
+    else V.L = g.L.map((l, i) => ({ n: i + 1 + '. ' + l.nom, v: son(l.q) + ' ' + l.u }));
+    return S.yubor({ nom: 'Buyurtma ' + g.nom + ' ' + kun(g.at), tel: g.tel, matn, V });
+  }
+
+  // ---------------------------------------------------------------- mijozning hisobi: toʻlanmagan nasiyalari, oxirgi xarid va toʻlovlari
+  function mijoz(id) {
+    const c = A.mijozi(id), r = (B().load().cu || {})[id] || {}, L = [], PAY = { naqd: 'naqd', karta: 'karta', nasiya: 'nasiya', aralash: 'yarmi nasiya' }; if (!c) return yoq('Mijoz topilmadi');
+    if (c.debt) { L.push({ g: 'Toʻlanmagan nasiyalar' }); (r.ns || []).forEach((z) => L.push({ n: kun(z[0]), tn: 1, k: 'toʻlash muddati ' + kun(z[0] + 30 * KUN), v: pul(z[1]), iz: z[0] + 30 * KUN < Date.now() ? 'Muddati oʻtgan' : '' })); }
+    const X = A.tarix(id, 15, 'xarid').filter((y) => !y.bk), T = A.tarix(id, 8, 'tolov');
+    if (X.length) { L.push({ g: 'Oxirgi xaridlar' }); X.forEach((y) => L.push({ n: y.chek ? kun(y.at) + ', chek №' + y.chek : kun(y.at), tn: 1, k: y.n + ' ta mahsulot, ' + (PAY[y.pay] || y.pay), v: pul(y.sum), iz: y.qs ? 'Shundan qaytarilgani ' + pul(y.qs) : '' })); }
+    if (T.length) { L.push({ g: 'Oxirgi toʻlovlar' }); T.forEach((y) => L.push({ n: kun(y.at), tn: 1, k: PAY[y.pay] || y.pay || '', v: pul(y.sum) })); }
+    return S.yubor({ nom: 'Hisob ' + c.name, tel: c.tel, V: { sar: 'Mijoz hisobi', tag: [hozir(), 'Mijoz: ' + c.name], L, jami: [c.debt ? ['Qarzi', som(c.debt), 1] : c.av ? ['Oldindan toʻlagan', som(c.av), 1] : ['Qarzi yoʻq', '0 soʻm', 1]] } });
+  }
+
+  // ---------------------------------------------------------------- sahifadagi roʻyxat: ekranda turgan saralash va qidiruv bilan, lekin hamma qatori. Mijozga qoʻyilgan status (yz) oʻzimiz uchun, u chiqmaydi
+  function sahifa(nom, s, E) {
+    const M = PC().hrM[nom], m = M({ state: { hrS: Object.assign({}, s, { n: 5000 }) }, setState() {} }, E), f = (m.f || []).find((x) => x[1]), fn = f && s && s.f ? String(f[0]).replace(/\s\d+$/, '') : '', R = m.r;
+    if (!R.length) return yoq();
+    const qarz = nom === 'mijozlar' ? A.mijozlar(s && s.q ? s.q : '').filter((c) => R.some((r) => r.t === c.name)).reduce((a, c) => a + c.debt, 0) : 0;
+    return S.yubor({ nom: m.t + (fn ? ' ' + fn : ''), V: { sar: m.t, tag: [hozir(), [fn, s && s.q ? '«' + s.q + '»' : '', R.length + ' ta'].filter(Boolean).join(' · ')], L: R.map((r, i) => ({ n: i + 1 + '. ' + r.t, k: [r.s, r.izoh, r.vs].filter(Boolean).join(' · '), v: String(r.v || '').replace(/ soʻm$/, ''), iz: (r.tg || []).filter((z) => !z.yz).map((z) => z.t).join(' · ') })), jami: qarz ? [['Jami qarz', som(qarz), 1]] : [] } });
+  }
+
+  // ---------------------------------------------------------------- tuzilayotgan xarid roʻyxati: taʼminotchilar boʻyicha, belgilanganlari (hech biri belgilanmagan boʻlsa, hammasi)
+  function taminot(V, X) {
+    const G = V.groups.filter((g) => g.has), tan = G.some((g) => g.rows.some((r) => r.on === 'true')), L = [], tel = {}; let n = 0; A.taminotchilar().forEach((t) => { tel[t.id] = t.tel; });
+    G.forEach((g) => { const R = g.rows.filter((r) => !tan || r.on === 'true'); if (!R.length) return; L.push({ g: g.name + (tel[g.id] ? ', ' + tel[g.id] : '') }); R.forEach((r) => { n++; L.push({ n: r.name, k: r.split && / · /.test(r.split) ? r.split : '', v: r.qTxt }); }); });
+    if (!n) return yoq();
+    return S.yubor({ nom: 'Xarid roʻyxati ' + kun(Date.now()), V: { sar: 'Xarid roʻyxati', tag: [hozir(), n + ' ta mahsulot'], L } });
+  }
+
+  // ---------------------------------------------------------------- smenasiz ishlangan kunning hisobi: o = {br, staff?, kun} — butun filial (kim qancha sotgani bilan) yoki bitta odam
+  function kunlik(o, X) {
+    const Z = W.QOSmenasiz, db = B().load(), k = Z.kun(X, o), s = k.sanoq, hm = B().hm, kim = o.staff && (db.staff[o.staff] || {}).name, fil = db.br.length > 1 ? A.brNom(o.br) : '', P = o.staff ? [] : Z.odamlar(X, o.br, o.kun), f = s ? s.bor - s.need : 0;
+    const L = Z.qator(k).slice(1).map((q) => ({ n: q[0], tn: 1, v: q[1].replace(/ soʻm$/, '') }));
+    L.push({ g: 'Kassa' }, { n: 'Kassaga tushgan naqd pul', tn: 1, v: pul(k.tushum) }); if (k.bosh) L.push({ n: 'Kun boshida kassada', tn: 1, v: pul(k.bosh) });
+    if (s) L.push({ n: 'Sanalgan pul', tn: 1, k: hm(s.at), v: pul(s.bor) }, { n: f < 0 ? 'Kam chiqdi' : f ? 'Ortiq chiqdi' : 'Farqi yoʻq', tn: 1, v: pul(Math.abs(f)) });
+    if (P.length) { L.push({ g: 'Kim qancha sotdi' }); P.forEach((p) => L.push({ n: p.nom, k: p.k.n + ' ta chek', v: pul(p.k.sum) })); }
+    const sana = kun(W.qoYadro.kunB(o.kun) + KUN / 2);
+    return S.yubor({ nom: 'Kunlik hisob ' + (kim || fil) + ' ' + sana, V: { sar: 'Kunlik hisob', tag: [sana + (k.ilk ? ', ' + hm(k.ilk) + ' – ' + hm(k.oxir) : ''), fil ? 'Filial: ' + fil : '', kim ? 'Xodim: ' + kim : ''], L, jami: [['Cheklar', k.n + ' ta'], ['Jami', som(k.sum + (k.ij || 0) + (k.ijk || 0)), 1]] } });
+  }
+
+  // ---------------------------------------------------------------- hisobot: tanlangan davr savdosi, toʻlov turlari, kategoriyalar, koʻp sotilgan tovarlar
+  const PER = { kun: 'Bugun', hafta: 'Oxirgi 7 kun', oy: 'Oxirgi 30 kun', yil: 'Oxirgi 12 oy' };
+  function hisobot(per, X) {
+    const h = H(), db = B().load(), D = h.davr(per, '*'), BR = db.br.length > 1 ? db.br.filter((b) => X.owner() || X.has('hisobot', b.id)) : [], L = [], qat = (g, Q) => { if (Q.length) { L.push({ g }); Q.forEach((q) => L.push(q)); } }, foiz = (x) => String(x).replace('.', ',') + '%';
+    qat('Savdo', D.L.filter((x) => x.n || x.s).map((x) => ({ n: per === 'kun' ? ('0' + x.l).slice(-2) + ':00' : x.k ? h.kunNomi(x.k) : String(x.l), tn: 1, k: x.n + ' ta chek', v: pul(x.s) })));
+    if (BR.length > 1) qat('Filiallar', BR.map((b) => { const z = h.davr(per, b.id).cur; return { n: b.name, k: z.n + ' ta chek', v: pul(z.s) }; }));
+    qat('Toʻlov turlari', h.tolov(per, '*').L.map((x) => ({ n: x.nom, tn: 1, k: foiz(x.ulush), v: pul(x.sum) })));
+    qat('Kategoriyalar', h.kat(per, '*').L.map((x) => ({ n: x.nom, tn: 1, k: foiz(x.ulush), v: pul(x.sum) })));
+    qat('Koʻp sotilgan tovarlar', h.top(per, '*', 20).L.map((x) => ({ n: x.nom, k: son(x.q) + ' ' + x.u, v: pul(x.sum) })));
+    if (!L.length) return yoq('Bu davrda savdo yoʻq');
+    return S.yubor({ nom: 'Hisobot ' + PER[per] + ' ' + kun(Date.now()), V: { sar: 'Savdo hisoboti: ' + PER[per].toLowerCase(), tag: [hozir()], L, jami: [['Cheklar', D.cur.n + ' ta'], ['Jami savdo', som(D.cur.s), 1]] } });
+  }
+
+  // ---------------------------------------------------------------- tayyor roʻyxatlar
+  const guruhla = (L, f) => { const G = {}, K = []; L.forEach((x) => { const k = f(x); if (!G[k]) { G[k] = []; K.push(k); } G[k].push(x); }); return K.map((k) => [k, G[k]]); };
+  const ROY = {
+    narx(X, db) {
+      const CA = B().CA || [], L = B().list(db).filter((p) => +p.price > 0), G = guruhla(L.sort((a, b) => a.cat - b.cat || a.name.localeCompare(b.name)), (p) => (CA[p.cat] || CA[0] || ['Boshqa'])[0]);
+      return { nom: 'Narxlar roʻyxati', sar: 'Narxlar roʻyxati', n: L.length, ust: ['Mahsulot', 'Birligi', 'Narxi, soʻm'], ung: [2], tarU: [1], L: [].concat(...G.map((g) => [{ g: g[0] }].concat(g[1].map((p) => ({ c: [p.name, p.unit, pul(p.price)] }))))), oxir: ['Narxlar ' + kun(Date.now()) + ' holatiga koʻra.'] };
+    },
+    tovar(X, db) {
+      const BR = joylar(X, db), L = B().list(db).filter((p) => BR.some((b) => +((p.s[b] || {}).q) || 0)).sort((a, b) => a.cat - b.cat || a.name.localeCompare(b.name));
+      return { nom: 'Tovarlar qoldigʻi', sar: 'Tovarlar qoldigʻi', n: L.length, ust: ['Mahsulot', 'Birligi', 'Narxi'].concat(BR.map((b) => (BR.length > 1 ? H().qisqa(b) : 'Qoldigʻi'))), ung: [2].concat(BR.map((b, i) => i + 3)), tarU: [1], L: L.map((p) => ({ c: [p.name, p.unit, +p.price ? pul(p.price) : ''].concat(BR.map((b) => son(+((p.s[b] || {}).q) || 0))) })) };
+    },
+    kam(X, db) {
+      const J = joylar(X, db), L = H().kamlar().filter((x) => J.indexOf(x.br) >= 0 && db.p[x.k]), kop = J.length > 1;
+      return { nom: 'Kam qolgan tovarlar', sar: 'Kam qolgan tovarlar', n: L.length, L: [].concat(...guruhla(L, (x) => (B().SUP[db.p[x.k].sup] || ['Taʼminotchisi yozilmagan'])[0]).map((g) => [{ g: g[0] }].concat(g[1].map((x) => { const p = db.p[x.k]; return { n: p.name, k: kop ? H().nomi(x.br) : '', v: son(+((p.s[x.br] || {}).q) || 0) + ' ' + p.unit }; })))) };
+    },
+    qarz(X, db) {
+      const L = A.mijozlar('').filter((c) => c.debt > 0).sort((a, b) => b.debt - a.debt), t = Date.now();
+      return { nom: 'Qarzdorlar roʻyxati', sar: 'Qarzdorlar roʻyxati', n: L.length, soz: 'ta mijoz', L: L.map((c, i) => { const m = c.eng ? c.eng + 30 * KUN : 0; return { n: i + 1 + '. ' + c.name, k: [c.tel || 'telefoni yozilmagan', m ? 'muddati ' + kun(m) : ''].filter(Boolean).join(' · '), v: pul(c.debt), iz: m && m < t ? Math.max(1, Math.floor((t - m) / KUN)) + ' kun oʻtib ketdi' : '' }; }), jami: [['Jami qarz', som(L.reduce((a, c) => a + c.debt, 0)), 1]] };
+    },
+    chek(X, db) {
+      const h = H(), bug = h.kn(h.hozir()), J = joylar(X, db), hamma = X.owner() || X.has('hisobot'), me = X.meId(db), G = {}, K = [], PAY = { naqd: 'naqd', karta: 'karta', nasiya: 'nasiya', aralash: 'yarmi nasiya' };
+      db.ev.forEach((x) => { if (x.t !== 'sale' || !x.chek || J.indexOf(x.b) < 0 || h.kn(x.at) !== bug || (!hamma && x.sid !== me)) return; const g = G[x.chek] || (K.push(x.chek), G[x.chek] = { at: x.at, n: 0, sum: 0, pay: x.pay, cust: x.cust, br: x.b }); g.n++; g.sum += Math.round(x.q * (+x.price || 0)); });
+      const bek = {}; db.ev.forEach((x) => { if (x.t === 'ret' && x.chek && G[x.chek]) { if (x.bk) bek[x.chek] = 1; else G[x.chek].q = (G[x.chek].q || 0) + Math.round(x.q * (+x.price || 0)); } });
+      const jami = K.reduce((a, k) => a + (bek[k] ? 0 : G[k].sum - (G[k].q || 0)), 0);
+      return { nom: 'Bugungi cheklar', sar: 'Cheklar: ' + kun(Date.now()), n: K.length, soz: 'ta chek', L: K.map((k) => { const g = G[k], m = g.cust ? A.mijozi(g.cust) : null; return { n: m ? 'Chek №' + k + ' · ' + m.name : 'Chek №' + k, tn: 1, k: [S.sanaT(g.at).replace(/^.*, /, ''), g.n + ' ta mahsulot', PAY[g.pay] || g.pay, J.length > 1 ? H().qisqa(g.br) : ''].filter(Boolean).join(' · '), v: bek[k] ? '0' : pul(g.sum), iz: bek[k] ? 'Bekor qilingan' : g.q ? 'Shundan qaytarilgani ' + pul(g.q) : '' }; }), jami: [['Jami savdo', som(jami), 1]] };
+    }
+  };
+  // mijozlar soʻragan, lekin doʻkonda yoʻq yoki yetmagan tovarlar: mijozning ismi va telefoni bu hujjatga chiqmaydi
+  const SOR = () => (W.QOSor && W.QOSor.guruhlar && W.QOSor.oyna ? W.QOSor : null), birlik = (q, u) => son(q) + ' ' + (u || 'dona');
+  ROY.sor = (X, db) => {
+    const G = SOR().guruhlar(X.owner() ? undefined : { br: joylar(X, db) });
+    return { nom: 'Mijozlar soʻragan tovarlar', sar: 'Mijozlar soʻragan tovarlar', n: G.length, soz: 'ta tovar', L: G.map((g, i) => ({ n: i + 1 + '. ' + g.nom, k: [g.n + ' marta soʻralgan', g.k ? '' : 'katalogda yoʻq'].filter(Boolean).join(' · '), v: g.q > 0 ? birlik(g.q, g.u) : '', iz: g.buy === 'yolda' ? 'Boshqa filialdan yoʻlda' : g.buy ? 'Buyurtma qilingan' : '' })) };
+  };
+  ROY.sor30 = (X, db) => {
+    const J = SOR().hisob(30, X.owner() ? undefined : { br: joylar(X, db) });
+    return { nom: 'Yoʻqotilgan sotuv', sar: 'Yoʻqotilgan sotuv: oxirgi 30 kun', n: J.m, soz: 'xil tovar, ' + J.n + ' marta soʻralgan', L: J.L.map((g, i) => ({ n: i + 1 + '. ' + g.nom, k: g.n + ' marta' + (g.q > g.n ? ', ' + birlik(g.q, g.u) : ''), v: g.sum ? pul(g.sum) : '', iz: g.sum ? '' : 'Narxi nomaʼlum' })), jami: [['Taxminan jami', som(J.sum), 1]], oxir: ['Mijoz soʻragan, lekin doʻkonda yoʻq yoki yetmagan tovarlar. Hozirgi sotuv narxi bilan hisoblangan.'] };
+  };
+  const sorMumkin = (X) => !!SOR() && (mumkin(X) || ['buyurtma', 'buyurtmaok', 'taminot'].some((h) => X.has(h)));
+  function royxat(tur, X) {
+    const V = ROY[tur](X, B().load()), { nom, n, soz } = V; if (!n) return yoq(tur.indexOf('sor') === 0 ? 'Mijoz soʻragan yoʻq tovar yozilmagan' : tur === 'chek' ? 'Bugun hali chek yoʻq' : tur === 'qarz' ? 'Hech kim qarz emas' : tur === 'kam' ? 'Hamma tovar yetarli' : '');
+    V.tag = [hozir(), n + ' ' + (soz || 'ta mahsulot')]; delete V.nom; delete V.n; delete V.soz;
+    return S.yubor({ nom: nom + ' ' + kun(Date.now()), V });
+  }
+
+  // ---------------------------------------------------------------- «Nimani yuboramiz?»
+  Object.assign(O.I, { rnarx: 'M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41 0-.55-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z', rhis: 'M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z', rqut: 'M20 2H4c-1 0-2 .9-2 2v3.01c0 .72.43 1.34 1 1.69V20c0 1.1 1.1 2 2 2h14c.9 0 2-.9 2-2V8.7c.57-.35 1-.97 1-1.69V4c0-1.1-1-2-2-2zm-5 12H9v-2h6v2zm5-7H4V4h16v3z' });
+  const TANLA = [          // [kaliti, nomi, izohi, belgisi, kimga ochiq]
+    ['narx', 'Narxlar roʻyxati', 'Hamma mahsulot va sotuv narxi, qoldiqsiz', 'rnarx', () => true],
+    ['tovar', 'Tovarlar qoldigʻi', 'Narxi va har filialda nechta borligi', 'rqut', () => true],
+    ['kam', 'Kam qolgan tovarlar', 'Taʼminotchilar boʻyicha', 'ogoh', () => true],
+    ['sor', 'Mijozlar soʻragan tovarlar', 'Doʻkonda yoʻq yoki yetmagan, necha marta soʻralgani', 'sorov', (X) => sorMumkin(X) && SOR().mumkin(X)],
+    ['qarz', 'Qarzdorlar roʻyxati', 'Telefoni, qarzi va muddati', 'pul', (X) => X.owner() || X.has('mijoz')],
+    ['chek', 'Bugungi cheklar', 'Har chekning vaqti, xaridori va summasi', 'varaq', () => true],
+    ['h:kun', 'Bugungi savdo hisoboti', 'Savdo, toʻlov turlari, koʻp sotilganlar', 'rhis', (X) => X.owner() || X.has('hisobot')],
+    ['h:hafta', '7 kunlik savdo hisoboti', 'Kunlar, kategoriyalar, koʻp sotilganlar', 'rhis', (X) => X.owner() || X.has('hisobot')],
+    ['h:oy', '30 kunlik savdo hisoboti', 'Kunlar, kategoriyalar, koʻp sotilganlar', 'rhis', (X) => X.owner() || X.has('hisobot')]
+  ];
+  KOR.iyroy = (x) => ({ t: 'Nimani yuboramiz?', h: '<p class="x">Rasm, PDF yoki matn qilib yuborsa boʻladi.</p>' + TANLA.filter((z) => z[4](x.X)).map((z) => '<button type="button" class="o" data-a="iyroyt" data-v="' + z[0] + '">' + ic(z[3], 26) + '<span class="t"><b>' + e(z[1]) + '</b><small>' + e(z[2]) + '</small></span>' + ic('ong', 22) + '</button>').join('') });
+  AM.iyroyt = (v, x) => { if (v.indexOf('h:') === 0) hisobot(v.slice(2), x.X); else royxat(v, x.X); return 'joyida'; };
+  const oyna = (X) => { if (mumkin(X)) O.och('iyroy', { X }); else O.toast('Roʻyxatlarni yuborish uchun «Maʼlumotni faylga chiqarish» huquqi kerak'); };
+
+  S.yub = { narx, buyurtma, mijoz, sahifa, taminot, kunlik, hisobot, royxat, soragan: (X, oy) => royxat(oy ? 'sor30' : 'sor', X), sorMumkin, oyna, mumkin, tanla: TANLA };
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-yubor-hujjat:end*/
 
 /*qo-narx-oyna:begin v1 — narx turlari oynalari (PC, planshet va telefonda bir xil)
   QONarx.oyna.qoida({X}) — doʻkon qoidasi · QONarx.oyna.mahsulot({X, k}) — bitta mahsulotning narxlari
@@ -9494,6 +10702,801 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
 })(typeof window !== 'undefined' ? window : globalThis);
 /*qo-kommunal-oyna:end*/
 
+/*qo-soragan-oyna:begin v1 — «Mijoz soʻradi» oynalari va tugmasi (PC, planshet va telefonda bir xil). Hisob-kitobi: umumiy/qo-soragan.js
+  QOSor.sor(X, {k | n, q?, br?, tel?, m?, cu?}) — bir bosishda yozadi, pastda «Yozib qoʻyildi» va «Toʻldirish» chiqadi → {ok, id}
+  QOSor.sorK(X, [{k | n, q}], {br, …}) — bir nechtasini birdaniga → {ok, n, id} · QOSor.gapdan(matn) → [{n, q}] — yozilgan gapdagi topilmagan tovarlar
+  QOSor.qidiruv(matn, br?) → {b, t, go} — sahifa qidiruvida «hech narsa topilmadi» yonidagi tugma
+  QOSor.yozildi(k, n, br) — shu qurilmada hozirgina yozilganmi: tugma oʻrnida «Yozib qoʻyildi» turadi → yozuv id si yoki ''
+  QOSor.tug({k | n, q, br}, nom?) — QSync.oyna oynalari uchun tayyor tugma (HTML); nom — bir nechta tugma yonma-yon tursa
+  QOSor.blok(X, {G, hol, qosh, kop?}) — taʼminot roʻyxati tuzilayotgan sahifadagi «Mijozlar soʻragan» bloki: kompyuter, telefon va xodim telefoni bir xil matn va tugma oladi
+  QOSor.yoqotilgan() → {on, sum, s, yana, och, rows: [{nom, n, v, w}]} — hisobotdagi «Yoʻqotilgan sotuv» kartasi
+  QOSor.soni(X) — shu odam koʻradigan, hali ish kutayotgan soʻrovlar soni (buyurtma qilinmagan tovarlar va xabar kutayotgan mijozlar)
+  QOSor.oyna.yoz({X?, id? | k?, n?, q?, br?}) — yozish yoki toʻldirish oynasi · QOSor.oyna.och({X?, bol?, qosh?, hol?}) — roʻyxat. bol: '' — kutilmoqda, 'xab' — keldi, xabar bering, 'oy' — 30 kun;
+    qosh(guruhlar) — taʼminot sahifasi oʻz roʻyxatiga qoʻshadi; berilmasa, kunlik buyurtma roʻyxatiga yoziladi; hol(guruh) → 2 — sahifa roʻyxatida allaqachon bor*/
+(function (W) {
+  'use strict';
+  const Q = W.QSync, O = Q && Q.oyna, S = W.QOIsh, A = W.QOAmal, K = W.QOSor;
+  if (!O || !S || !A || !K || K.oyna) return;
+  const { KOR, AM, KI, e, ic, btn } = O, B = () => W.qoDB, H = () => W.QOHis, son = A.son, pul = A.pul, QX = () => (W.__qoX ? W.__qoX() : null);
+  const ildiz = (s) => O.ildiz().querySelector(s), nuqta = (t) => t + (/[.!?]$/.test(t) ? '' : '.');
+  Object.assign(O.I, {
+    sorov: 'M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 12h-2v-2h2v2zm0-4h-2V6h2v4z',
+    qongiroq: 'M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z'
+  });
+  O.css(`.sr-k{flex-shrink:0;display:flex;flex-direction:column;gap:10px;padding:12px 14px 14px;border-radius:18px;background:var(--card);border:1.5px solid var(--line)}.sr-b{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;text-align:left}.sr-b>svg{flex:none;color:var(--mut)}
+.sr-n{flex:1;min-width:0}.sr-n b{display:block;font-size:16px;line-height:21px;font-weight:800;overflow-wrap:anywhere}.sr-n small{display:block;margin-top:3px;font-size:13.5px;line-height:18px;color:var(--soft)}.sr-n small.g{color:var(--ok);font-weight:700}
+.sr-s{flex:none;min-width:48px;padding:5px 10px;border-radius:12px;background:var(--wrT);color:var(--wr);text-align:center}.sr-s b{display:block;font-size:18px;line-height:22px;font-weight:800}.sr-s span{display:block;font-size:12px;line-height:15px;font-weight:600}.sr-s.ok{background:var(--okT);color:var(--ok)}
+.sr-t{display:flex;gap:8px;flex-wrap:wrap}.sr-t .p{flex:1 1 130px;min-width:0;padding:4px 10px;line-height:19px}.sr-t .p.q0{flex:0 1 auto}.sr-h{margin:0;font-size:13.5px;line-height:19px;color:var(--mut)}.sr-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end}@media (max-width:560px){.sr-2{grid-template-columns:minmax(0,1fr)}}
+.sr-j{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 14px;border-radius:14px;background:var(--okT);color:var(--ok);font-weight:700;font-size:14.5px;line-height:19px}.sr-j svg{flex:none}.sr-j span{flex:1;min-width:0}.sr-f input::placeholder{color:var(--mut);font-weight:500}.sr-f [aria-invalid=true]{border-color:var(--bad)}`);
+
+  // ---------------------------------------------------------------- boʻlaklar
+  const katalogda = (k) => (k && B().load().p[k]) || null;
+  const qachon = (t) => { const X = QX(); return X && X.ago ? X.ago(t) : B().when(t); };
+  const miq = (q, u) => son(q) + ' ' + (u || 'dona');
+  const kop = (b) => B().load().br.length > 1 ? A.brNom(b) : '';
+  const kimY = (id) => { const s = (B().load().staff || {})[id]; return s ? s.name : ''; };
+  const sonT = (n, q, u) => n + ' marta soʻralgan' + (q > 0 ? ', ' + miq(q, u) + ' kerak' : '');
+  const xatoda = (x, r) => { x.err = nuqta(r.err); x.errM = r.maydon || ''; O.chiz(); setTimeout(() => { const i = x.errM && ildiz('[name="' + x.errM + '"]'); if (i) { i.focus({ preventScroll: true }); i.scrollIntoView({ block: 'center' }); } }, 0); return 'joyida'; };
+  const aib = (x, nom) => (x.err && x.errM === nom ? ' aria-invalid="true"' : '');
+
+  // ---------------------------------------------------------------- bir bosishda yozish
+  const YZ = {}, YM = 10 * 60e3, kal = (k, n, br) => (k ? 'k:' + k : 'n:' + B().norm(n)) + '|' + (br || '');
+  const yozildi = (k, n, br) => { const z = YZ[kal(k, n, br)]; if (!z || Date.now() - z.t > YM) return ''; const r = K.ol(z.id); return r && !r.st ? z.id : ''; };
+  function sor(X, o) {
+    const br = o.br || A.joy(X, B().load()), r = K.yoz(X, Object.assign({}, o, { br }));
+    if (!r.ok) { O.toast(r.err); return r; }
+    YZ[kal(o.k, o.n, br)] = { id: r.id, t: Date.now() };
+    O.toast((r.qayta ? 'Bu hozirgina yozilgan: ' : 'Yozib qoʻyildi: ') + r.nom, 'Toʻldirish', () => yozO({ X, id: r.id }), 8000);
+    return r;
+  }
+  // yozilgan gapdagi topilmagan tovarlar: «5 ta kafel yelimi» → [{n: 'kafel yelimi', q: 5}]. Gap tushunilmasa, yozilganining oʻzi
+  function gapdan(t) {
+    const q = String(t || '').replace(/\s+/g, ' ').trim(); if (!/[\p{L}]{2}/u.test(q)) return [];
+    const bir = /[,;+\n]|\s(?:va|и|and)\s/i.test(q) ? null : sonli(q); if (bir && (bir.q || OLCHAM.test(q))) return [bir];
+    let r = null; try { r = W.QOGap && W.QOGap.bor() ? W.QOGap.yoz([{ id: 'x', nom: 'Xaridor 1', cu: '', L: [] }], 0, q) : null; } catch (x) { r = null; }
+    const L = r && r.yoqL ? r.yoqL.filter((z) => z.n) : []; return L.length ? L.map((z) => ({ n: aslicha(z.n, q), q: z.q > 1 ? z.q : 0 })) : [bir || { n: q, q: 0 }];
+  }
+  // tahlilchi belgilarni tashlab yuboradi («boʻyoq» → «boyoq»): nomi odam yozganicha olinadi
+  function aslicha(n, q) {
+    const N = B().norm(n).split(' '), S0 = q.replace(/[,;+]/g, ' ').split(/\s+/).filter(Boolean), M = S0.map((w) => B().norm(w));
+    for (let i = 0; i + N.length <= M.length; i++) if (N.every((w, j) => M[i + j] === w)) return S0.slice(i, i + N.length).join(' ');
+    return n;
+  }
+  // gap tahlilchisi ajratmagan yozuv: boshidagi yoki oxiridagi son — nechta kerakligi. «20 lik truba», «12 mm fanera» dagi son oʻlchami, u nomida qoladi
+  const BIRLIK = '(?:ta|dona|qop|kg|kilo|metr|litr|quti|pachka|rulon|karobka|komplekt|juft|list|tonna|шт(?:ук[аи]?)?|кг|метр(?:а|ов)?|литр(?:а|ов)?|меш(?:ок|ка|ков)|рулон(?:а|ов)?|лист(?:а|ов)?|pcs?|bags?|meters?)';
+  const SON_BOSH = new RegExp('^(\\d{1,6}(?:[.,]\\d{1,3})?)\\s*' + BIRLIK + '\\s+(.*\\p{L}{2}.*)$', 'iu'), SON_OXIR = new RegExp('^(.*\\p{L}{2}.*?)[\\s,-]+(\\d{1,6}(?:[.,]\\d{1,3})?)\\s*' + BIRLIK + '$', 'iu'), SON_YALANG = /^(\d{1,3})\s+(\p{L}{3}.*)$/iu;
+  const OLCHAM = /^\d+(?:[.,]\d+)?\s*(?:mm|sm|lik|li|talik|vt|kvt|kv|dyuym|мм|см|вт|квт|ка|inch|watt)(?![\p{L}])/iu;
+  function sonli(q) { let m = SON_BOSH.exec(q) || (OLCHAM.test(q) ? null : SON_YALANG.exec(q)); if (m) return { n: m[2].trim(), q: K.miq(m[1]) }; m = SON_OXIR.exec(q); return m ? { n: m[1].trim(), q: K.miq(m[2]) } : { n: q, q: 0 }; }
+  // sahifadagi qidiruv hech narsa topmadi: {b — tugma chiqadimi, t — yozuvi, go}. Yozilgach oʻrnida «Yozib qoʻyildi · toʻldirish» turadi
+  function qidiruv(q, br) {
+    const t = String(q || '').trim(), yoq = { b: false, t: '', go: () => {} }; if (!t || /^\d+$/.test(t) || K.tosiq()) return yoq;
+    const X = QX(), L = gapdan(t), b = br || (X ? A.joy(X, B().load()) : ''), id = L.length === 1 ? yozildi('', L[0].n, b) : '';
+    return L.length ? { b: true, t: id ? 'Yozib qoʻyildi · toʻldirish' : 'Mijoz soʻradi: yozib qoʻyish', go: () => { if (id) yozO({ X: QX(), id }); else sorK(QX(), L, { br: b }); } } : yoq;
+  }
+  // bir nechtasini birdaniga: [{k | n, q}] → yozilganlari soni va oxirgisining id si
+  function sorK(X, L, o) {
+    let n = 0, id = ''; L.forEach((z) => { const r = sor(X, Object.assign({}, o, z)); if (r.ok) { n++; id = r.id; } });
+    if (n > 1) O.toast(n + ' ta tovar yozib qoʻyildi', 'Koʻrish', () => (K.mumkin(X) ? och({ X }) : 0), 8000);
+    return { ok: n > 0, n, id };
+  }
+  // oynalardagi tugma: bosilgach oʻrnida «Yozib qoʻyildi» turadi, yana bosilsa telefon va soni toʻldiriladi
+  function tug(o, nom) {
+    const X = o.br ? null : QX(), br = o.br || (X ? A.joy(X, B().load()) : ''), id = yozildi(o.k, o.n, br), v = JSON.stringify([o.k || '', o.n || '', +o.q || 0, br]), n = nom ? ': ' + nom : '';
+    return '<button type="button" class="p k q" data-a="' + (id ? 'sortol' : 'sorbir') + '" data-v="' + e(id || v) + '">' + ic(id ? 'ok' : 'sorov', 20) + '<span>' + (id ? 'Yozib qoʻyildi' + e(n) + ' · toʻldirish' : 'Mijoz soʻradi' + e(n)) + '</span></button>';
+  }
+  AM.sorbir = (v, x) => { const [k, n, q, br] = JSON.parse(v); sor((x && x.X) || QX(), { k, n, q, br }); };
+  AM.sortol = (id, x) => { yozO({ X: x && x.X, id }); return 'joyida'; };
+
+  // ---------------------------------------------------------------- yozish va toʻldirish oynasi
+  function yozO(o) {
+    const X = o.X || QX(), r = o.id ? K.ol(o.id) : null, t = K.tosiq(); if (t) { O.toast(t); return false; }
+    if (o.id && !r) { O.toast('Bu yozuv oʻchirilgan'); return false; }
+    O.och('isoryoz', r ? { X, id: o.id, br: r.b, k: katalogda(r.k) ? r.k : '', n: r.n, q: r.q ? son(r.q) : '', tel: r.tel || '', m: r.m || '', cu: r.cu || '' } : { X, id: '', br: o.br || A.joy(X, B().load()), k: katalogda(o.k) ? o.k : '', n: o.n || '', q: o.q ? son(o.q) : '', tel: '', m: '', cu: '' });
+    return true;
+  }
+  const topilgan = (x) => (x.k || String(x.n).trim().length < 2 ? [] : S.qidir(x.n, 4));
+  KOR.isoryoz = (x) => {
+    const p = katalogda(x.k), db = B().load(), L = topilgan(x), u = p ? p.unit : '', bor = p ? A.erkin(x.k, x.br) : 0;
+    let h = '<form class="m sr-f" style="padding:0">';
+    h += p ? '<div class="c" style="padding:4px 14px"><div class="d"><div><b>' + e(p.name) + '</b><small>' + e(bor > 0 ? 'Bu yerda ' + miq(bor, u) + ' bor' : 'Hozir bu yerda yoʻq') + '</small></div>' + btn('sorbosh', 'Boshqasi', { c: 'k q' }) + '</div></div>'
+      : '<label class="f">Mijoz nima soʻradi<input type="text" name="n"' + aib(x, 'n') + (x.id || x.n ? ' data-f0' : '') + ' maxlength="120" autocomplete="off" placeholder="Masalan: oq kafel yelimi" value="' + e(x.n) + '"></label>';
+    if (L.length) h += '<div class="c" style="padding:4px 14px;gap:0"><small class="sr-h" style="padding-top:8px">Katalogda oʻxshashi bor, shu boʻlsa bosing</small>' + L.map((z) => { const b = A.erkin(z.id, x.br); return '<button type="button" class="tv" data-a="sork" data-v="' + e(z.id) + '"><div><b>' + e(z.name) + '</b><small' + (b > 0 ? ' class="g"' : '') + '>' + e(b > 0 ? 'Bu yerda ' + miq(b, z.unit) + ' bor' : 'Hozir bu yerda yoʻq') + '</small></div></button>'; }).join('') + '</div>';
+    h += '<label class="f">Nechta kerak (shart emas)' + (u ? ', ' + e(u) : '') + '<input type="text" name="q"' + aib(x, 'q') + (W.qoHost && (x.id || x.n || p) ? '' : ' data-f0') + ' inputmode="decimal" maxlength="9" autocomplete="off" placeholder="Aytmagan boʻlsa, boʻsh qoldiring" value="' + e(x.q) + '"></label>';
+    h += '<h3>Kelganda xabar beramizmi?</h3><div class="sr-2"><label class="f">Telefoni (shart emas)<input type="tel" name="tel"' + aib(x, 'tel') + ' data-f0 maxlength="24" autocomplete="off" placeholder="90 123 45 67" value="' + e(x.tel) + '"></label><label class="f">Ismi (shart emas)<input type="text" name="m" data-f0 maxlength="60" autocomplete="off" data-til-v value="' + e(x.m) + '"></label></div>';
+    if (A.mumkin(x.X, 'mijoz', x.br).ok && Object.keys(db.cu || {}).length) h += btn('sormij', 'Doimiy mijozlardan tanlash', { c: 'k q', i: 'odam' });
+    h += '<p class="sr-h">Telefoni yozilsa, tovar kelganda «Xabar bering» deb eslatiladi.</p>';
+    if (x.err) h += '<div class="st bad" role="alert"><span>' + e(x.err) + '</span></div>';
+    const r = x.id ? K.ol(x.id) : null, men = r && (x.X.owner() || r.s === x.X.meId(db));
+    return { t: x.id ? 'Mijoz soʻrovi' : 'Mijoz soʻradi', h: h + '<div class="ft">' + btn('sorsaq', x.id ? 'Saqlash' : 'Yozib qoʻyish', { ok: 1 }) + (men ? btn('soroch', 'Bu yozuvni oʻchirish', { c: 'k y', i: 'chel' }) : '') + '</div></form>' };
+  };
+  let qT = 0;
+  KI.isoryoz = (x, nom) => { if (nom === 'n') x.n = String(x.n).slice(0, 120); if (x.err) { x.err = ''; const i = ildiz('[aria-invalid]'); if (i) i.removeAttribute('aria-invalid'); } if (nom === 'm' || nom === 'tel') x.cu = ''; if (nom !== 'n') return; clearTimeout(qT); qT = setTimeout(() => { const V = O.holat(); if (V && V.x === x) O.chiz(); }, 120); };
+  AM.sork = (k, x) => { x.k = k; x.err = ''; };
+  AM.sorbosh = (v, x) => { const p = katalogda(x.k); x.n = p ? p.name : x.n; x.k = ''; setTimeout(() => { const i = ildiz('input[name="n"]'); if (i) { i.focus(); i.select(); } }, 0); };
+  AM.sormij = (v, x) => S.mijozlar({ X: x.X, br: x.br, tanla: (c) => { const m = c && A.mijozi(c.id); x.cu = m ? m.id || c.id : ''; x.m = m ? m.name : ''; x.tel = m ? m.tel || '' : ''; const V = O.holat(); if (V && V.x === x) O.chiz(); } });
+  AM.sorsaq = (v, x) => {
+    const o = { q: x.q, tel: x.tel, m: x.m, cu: x.cu }, d = String(x.tel || '').replace(/\D/g, ''); if (x.k) o.k = x.k; else o.n = x.n;
+    if (String(x.q).trim() && !K.miq(x.q)) return xatoda(x, { err: 'Sonini raqam bilan yozing', maydon: 'q' });
+    if (d && d.length < 9) return xatoda(x, { err: 'Telefon raqami toʻliq emas', maydon: 'tel' });
+    const r = x.id ? K.tuzat(x.X, x.id, o) : K.yoz(x.X, Object.assign({ br: x.br }, o));
+    if (!r.ok) return xatoda(x, r);
+    YZ[kal(x.k, x.n, x.br)] = { id: r.id, t: Date.now() };
+    O.orqa(); O.toast(x.id ? 'Soʻrov saqlandi' : 'Yozib qoʻyildi: ' + r.nom);
+    return 'joyida';
+  };
+  AM.soroch = (v, x) => { const r = K.ochir(x.X, x.id); if (!r.ok) return xatoda(x, r); O.orqa(); O.toast('Yozuv oʻchirildi'); return 'joyida'; };
+
+  // ---------------------------------------------------------------- roʻyxat
+  const hamma = (X) => { const db = B().load(); return !X || X.owner() ? undefined : { br: db.br.map((b) => b.id).filter((b) => X.ctx(db).places.some((p) => p.br === '*' || p.br === b)) }; };
+  const buyBr = (X, g) => { const L = Object.keys(g.br).sort((a, b) => g.br[b].n - g.br[a].n); return L.find((b) => A.mumkin(X, 'buyurtma', b).ok) || ''; };
+  const hisobKor = (X) => !X || X.owner() || ['hisobot', 'natija', 'buyurtmaok', 'taminot'].some((k) => X.has(k));
+  // qancha buyurtma qilish kerak: soʻralgani, qadogʻi butun qolsin → {filial: son}
+  function taklif(g) { const pn = g.p ? H().qadoq(g.p) : 1, o = {}; Object.keys(g.br).forEach((b) => { const q = Math.max(g.br[b].q, pn > 1 ? 1 : g.br[b].n, 1); o[b] = pn > 1 ? Math.ceil(q / pn) * pn : Math.ceil(q); }); return o; }
+  const guruh = (x, k) => K.guruhlar(hamma(x.X)).find((g) => g.kal === k);
+  // katalogda yoʻq tovarga kartochka ochiladi, soʻrovlari darhol unga bogʻlanadi
+  const kartochka = (X, g) => W.QOQosh.och('qolda', { x: { nom: g.nom }, tugadi: (p) => { if (p && p.id) g.ids.forEach((i) => K.tuzat(X, i, { k: p.id })); } });
+  const yopM = (X, g, keyin) => { const r = K.yop(X, g.ids, 'yop'); if (!r.ok) { O.toast(r.err); return false; } O.toast('Roʻyxatdan olindi: ' + g.nom, 'Qaytarish', () => { K.och(X, g.ids); if (keyin) keyin(); }, 8000); return true; };
+  /* G — hali buyurtma qilinmagan guruhlar. hol(g): 2 — sahifa roʻyxatida, soni ham yetadi, 1 — roʻyxatda, lekin soni kam, 0 — roʻyxatda yoʻq. qosh(guruhlar) — sahifa roʻyxatiga qoʻshadi
+     → {on, s, allB, allT, all, och, ochT, yana, esl — buyurtma berish tugmasi yonidagi eslatma, tovar(k) — qatordagi izoh, rows: [{n, nom, s, bor, borT, goB, goT, go, goL, no, noL}]} */
+  function blok(X, o) {
+    const G = o.G || [], N = G.length, kop = o.kop || 4, Y = G.filter((g) => g.k && o.hol(g) < 2), karta = !!(W.QOQosh && W.QOQosh.mumkin());
+    return { on: N > 0, ochT: N > kop ? 'Hammasini koʻrish' : 'Batafsil', s: N + ' ta tovar doʻkonda topilmagan yoki yetmagan. Kerakligini roʻyxatga qoʻshing', allB: Y.length > 1, allT: 'Hammasini qoʻshish · ' + Y.length, all: () => o.qosh(Y), och: () => och({ X, qosh: o.qosh, hol: o.hol }), yana: N > kop ? 'va yana ' + (N - kop) + ' ta' : '',
+      esl: Y.length > 1 ? 'Mijozlar soʻragan ' + Y.length + ' ta tovar roʻyxatda yoʻq yoki soni kam' : Y.length ? Y[0].nom + ' soʻralgan, ' + (o.hol(Y[0]) ? 'lekin soni kam' : 'roʻyxatda yoʻq') : '',
+      tovar: (k) => { const g = k && G.find((z) => z.k === k); return g ? g.n + ' marta soʻralgan' + (g.q > 0 ? ', ' + miq(g.q, g.u) : '') : ''; },
+      rows: G.slice(0, kop).map((g) => { const d = o.hol(g); return { n: g.n + ' marta', nom: g.nom, s: [g.q > 0 ? miq(g.q, g.u) + ' kerak' : '', g.k ? '' : 'katalogda yoʻq', 'oxirgisi ' + qachon(g.oxir), g.tel ? (g.tel > 1 ? g.tel + ' ta mijoz kutmoqda' : 'mijoz kutmoqda') : ''].filter(Boolean).join(' · '),
+        bor: d === 2, borT: 'Roʻyxatda', goB: d < 2 && (!!g.k || karta), goT: !g.k ? 'Kartochka ochish' : d ? 'Sonini oshirish' : 'Qoʻshish', go: () => (g.k ? o.qosh([g]) : kartochka(X, g)), goL: g.nom + (g.k ? ': roʻyxatga qoʻshish' : ': kartochka ochish'), no: () => yopM(X, g), noL: g.nom + ': kerak emas' }; }) };
+  }
+  const tab = (x, v, t, n) => '<button type="button" data-a="sorbol" data-v="' + v + '" aria-pressed="' + (x.bol === v) + '">' + e(t + (n ? ' · ' + n : '')) + '</button>';
+  function guruhH(x, g) {
+    const jo = !g.k ? 'Katalogda yoʻq' : g.p ? (() => { const b = Object.keys(g.br)[0], n = A.erkin(g.k, b); return n > 0 ? 'Hozir ' + miq(n, g.u) + ' bor' : ''; })() : '', fl = Object.keys(g.br).map(kop).filter(Boolean), qo = (x.qb && x.qb[g.kal]) || (x.hol && x.hol(g) === 2);
+    const t = [jo, 'oxirgisi ' + qachon(g.oxir), g.tel ? (g.tel > 1 ? g.tel + ' ta mijoz' : 'mijoz') + ' telefonini qoldirgan' : '', fl.length ? fl.slice(0, 3).join(', ') : ''].filter(Boolean).join(' · ');
+    const h = '<section class="sr-k"><button type="button" class="sr-b" data-a="sorgur" data-v="' + e(g.kal) + '"><span class="sr-s' + (g.buy || qo ? ' ok' : '') + '"><b>' + g.n + '</b><span>marta</span></span><span class="sr-n"><b>' + e(g.nom) + '</b><small>' + e((g.q > 0 ? miq(g.q, g.u) + ' kerak · ' : '') + t) + '</small>' + (g.buy ? '<small class="g">' + (g.buy === 'kut' ? 'Buyurtma tasdiq kutmoqda' : g.buy === 'yolda' ? 'Boshqa filialdan yoʻlda' : 'Buyurtma qilingan, kelishi kutilmoqda') + '</small>' : '') + '</span>' + ic('ong') + '</button>';
+    return h + (g.buy ? '' : '<div class="sr-t">' + (qo ? '<span class="sr-j" style="flex:1 1 130px">' + ic('ok', 20) + '<span>Xarid roʻyxatida</span></span>' : tugma(x, g, 1)) + btn('soryoq', 'Kerak emas', { c: 'k q', v: g.kal }) + '</div>') + '</section>';
+  }
+  const tugma = (x, g, kich) => (g.k ? (x.qosh || buyBr(x.X, g) ? btn('sorbuy', 'Buyurtmaga qoʻshish', { c: kich ? 'k' : '', v: g.kal, i: 'plus' }) : '') : W.QOQosh && W.QOQosh.mumkin() ? btn('sorkar', 'Kartochka ochish', { c: kich ? 'k' : '', v: g.kal, i: 'plus' }) : '');
+  KOR.isor = (x) => {
+    const o = hamma(x.X), t = K.tosiq(), G = K.guruhlar(o), XB = K.xabarlar(o), hk = hisobKor(x.X);
+    if (t) return { t: 'Mijozlar soʻragan', h: '<div class="st wr">' + ic('ogoh', 26) + '<span>' + e(nuqta(t)) + '</span></div>' };
+    let h = '<div class="chs" role="group" aria-label="Boʻlimlar">' + tab(x, '', 'Kutilmoqda', G.length) + tab(x, 'xab', 'Keldi', XB.length) + (hk ? tab(x, 'oy', '30 kun', 0) : '') + '</div>';
+    if (x.bol === 'xab') {
+      h += XB.length ? XB.map((r) => '<section class="sr-k"><div class="sr-b"><span class="sr-n"><b>' + e(r.nom) + '</b><small class="g">' + e(r.bor > 0 ? 'Keldi, hozir ' + miq(r.bor, r.u) + ' bor' : 'Keldi, lekin yana tugagan') + '</small><small data-til="yoq">' + e([r.m, r.tel].filter(Boolean).join(', ')) + '</small><small>' + e((r.q ? miq(r.q, r.u) + ' soʻragan · ' : '') + qachon(r.at) + (kop(r.b) ? ' · ' + kop(r.b) : '')) + '</small></span></div><div class="sr-t">'
+        + btn('sortg', 'Telegram', { c: 'k q', v: r.id, i: 'tg' }) + btn('sorqon', 'Qoʻngʻiroq', { c: 'k q', v: r.id, i: 'qongiroq' }) + btn('sorxab', 'Xabar berdim', { c: 'k', v: r.id, i: 'ok' }) + '</div></section>').join('') + '<p class="sr-h">«Xabar berdim» bosilgach, soʻrov shu roʻyxatdan olinadi.</p>'
+        : '<div class="bosh">Telefonini qoldirgan mijozning tovari kelganda, shu yerda chiqadi.</div>';
+    } else if (x.bol === 'oy' && hk) {
+      const J = K.hisob(30, o);
+      h += J.n ? '<div class="ks"><div><small>Soʻralgan, lekin yoʻq edi</small><b>' + J.n + ' marta</b></div><div><small>Yoʻqotilgan sotuv, taxminan</small><b>' + e(pul(J.sum)) + ' soʻm</b></div></div><div class="c" style="padding:4px 14px;gap:0">' + J.L.slice(0, 30).map((g) => '<div class="tv"><div><b>' + e(g.nom) + '</b><small>' + e(g.n + ' marta' + (g.q > g.n ? ', ' + miq(g.q, g.u) : '')) + '</small></div><div class="sm"><b>' + (g.sum ? e(pul(g.sum)) : '<small>narxi yoʻq</small>') + '</b></div></div>').join('') + '</div>' + (J.L.length > 30 ? '<p class="sr-h">va yana ' + (J.L.length - 30) + ' ta tovar</p>' : '')
+        + '<p class="sr-h">Hisob: soʻralgan son hozirgi sotuv narxiga koʻpaytiriladi. Soni aytilmagan boʻlsa, bitta deb olinadi. Katalogda yoʻq tovarning narxi nomaʼlum.</p>' : '<div class="bosh">Oxirgi 30 kunda yozilgan soʻrov yoʻq.</div>';
+    } else {
+      const N = G.filter((g) => !g.buy), Y = G.filter((g) => g.buy);
+      h += N.map((g) => guruhH(x, g)).join('') + (Y.length ? '<h3>Buyurtma qilinganlari</h3>' + Y.map((g) => guruhH(x, g)).join('') : '')
+        + (G.length ? '' : '<div class="bosh">Mijoz doʻkonda yoʻq tovarni soʻrasa, shu yerga yozib qoʻying. Taʼminot roʻyxati tuzilayotganda eslatiladi, kelganda mijozga xabar berasiz.</div>');
+    }
+    const yub = S.yub && S.yub.soragan && S.yub.sorMumkin(x.X) && (x.bol === 'oy' ? hk && K.hisob(30, o).n : !x.bol && G.length);
+    return { t: 'Mijozlar soʻragan', h: h + '<div class="sr-t">' + btn('soryan', 'Soʻrov yozish', { c: 'q', i: 'plus' }) + (yub ? btn('soryub', 'Yuborish', { c: 'q', i: 'ulash' }) : '') + '</div>' };
+  };
+  AM.sorbol = (v, x) => { x.bol = v; };
+  AM.soryan = (v, x) => { yozO({ X: x.X }); return 'joyida'; };
+  AM.soryub = (v, x) => { S.yub.soragan(x.X, x.bol === 'oy'); return 'joyida'; };
+  AM.sorgur = (v, x) => { O.och('isorg', { X: x.X, kal: v, qosh: x.qosh, ota: x }); return 'joyida'; };
+  AM.sorbuy = (v, x) => {
+    const g = guruh(x, v); if (!g || !g.k) return undefined;
+    if (x.qosh) { x.qosh([g]); const o = x.ota || x; (o.qb = o.qb || {})[v] = 1; if (x.ota) { O.orqa(); return 'joyida'; } return undefined; }
+    const br = buyBr(x.X, g), n = taklif(g)[br] || 1; if (!br) return undefined;
+    S.son({ t: g.nom, s: 'Nechta buyurtma qilinadi' + (kop(br) ? ', ' + kop(br) : ''), v: n, u: g.u, ok: (z) => { if (!(z > 0)) return; const r = A.buyurtma(x.X, { br, lines: [[g.k, z]] }); O.toast(r.ok ? 'Buyurtma roʻyxatiga qoʻshildi: ' + g.nom : r.txt); const V = O.holat(); if (V && V.x === x) O.chiz(); } });
+    return 'joyida';
+  };
+  AM.sorkar = (v, x) => { const g = guruh(x, v); if (g) kartochka(x.X, g); return 'joyida'; };
+  AM.soryoq = (v, x) => { const g = guruh(x, v); if (!g || !yopM(x.X, g, () => { if (O.holat()) O.chiz(); })) return; if (x.ota) { O.orqa(); return 'joyida'; } };
+  const xabarM = (r) => { const d = B().load().dk || {}; return 'Assalomu alaykum' + (r.m ? ', ' + r.m : '') + '! Siz soʻragan tovar keldi: ' + r.nom + '.' + (d.nom ? ' ' + d.nom : ''); };
+  const xabarR = (x, id) => K.xabarlar(hamma(x.X)).find((r) => r.id === id);
+  AM.sortg = async (id, x) => { const r = xabarR(x, id); if (r) await S.telegram(xabarM(r), r.tel); return 'joyida'; };
+  AM.sorqon = async (id, x) => { const r = xabarR(x, id); if (!r) return undefined; if (W.qoHost) { O.toast((await S.nusxa(r.tel)) ? 'Raqam nusxalandi: ' + r.tel : r.tel); return 'joyida'; } W.open('tel:' + r.tel.replace(/[^\d+]/g, ''), '_blank'); return 'joyida'; };
+  AM.sorxab = (id, x) => { const r = K.yop(x.X, [id], 'xab'); O.toast(r.ok ? 'Belgilandi: mijozga xabar berildi' : r.err, r.ok ? 'Qaytarish' : '', () => { K.och(x.X, [id]); const V = O.holat(); if (V) O.chiz(); }, 7000); };
+
+  // bitta tovar: kim qachon soʻragani
+  KOR.isorg = (x) => {
+    const g = guruh(x, x.kal), me = x.X.meId(B().load()); if (!g) return { t: 'Mijozlar soʻragan', h: '<div class="bosh">Bu tovar boʻyicha ochiq soʻrov qolmadi.</div>' };
+    const L = g.ids.map(K.ol).filter(Boolean).sort((a, b) => b.at - a.at);
+    return { t: g.nom, h: '<div class="st in">' + ic('sorov', 26) + '<span><b>' + e(sonT(g.n, g.q, g.u)) + '</b><span>' + e(g.k ? 'Oxirgisi ' + qachon(g.oxir) : 'Katalogda bu nom bilan tovar yoʻq') + '</span></span></div>'
+      + '<div class="c" style="padding:4px 14px;gap:0">' + L.slice(0, 40).map((r) => '<button type="button" class="tv" data-a="sortol" data-v="' + e(r.id) + '"><div><b>' + e(r.q ? miq(r.q, g.u) : 'Soni aytilmagan') + '</b><small>' + e([qachon(r.at), kimY(r.s), kop(r.b)].filter(Boolean).join(' · ')) + '</small>' + (r.tel || r.m ? '<small class="g" data-til="yoq">' + e([r.m, r.tel].filter(Boolean).join(', ')) + '</small>' : '') + '</div>' + ic('ong') + '</button>').join('') + '</div>'
+      + '<div class="ft">' + (g.buy ? '' : tugma(x, g)) + btn('soryoq', 'Kerak emas', { c: 'q', v: g.kal }) + '</div>' };
+  };
+
+  // ---------------------------------------------------------------- ochish, qidiruv va yangilanish
+  const haq = () => !!(B() && B().load);
+  function och(o) {
+    const X = (o && o.X) || QX(); if (X && X.get) X.get();
+    if (!K.mumkin(X)) { O.toast('Mijozlar soʻrovini koʻrishga huquqingiz yoʻq'); return false; }
+    O.och('isor', { X, bol: (o && o.bol) || '', qosh: o && o.qosh, hol: o && o.hol }); return true;
+  }
+  // hisobot sahifasidagi «Yoʻqotilgan sotuv» kartasi: oxirgi 30 kunda soʻralgan, lekin doʻkonda boʻlmagani. Soʻrov yozilmagan doʻkonda karta chiqmaydi
+  function yoqotilgan() {
+    const X = QX(), yoq = { on: false, rows: [] }; try { if (!haq() || !K.mumkin(X) || !hisobKor(X)) return yoq; } catch (z) { return yoq; }
+    const J = K.hisob(30, hamma(X)), L = J.L.slice(0, 5), eng = Math.max(1, ...L.map((g) => g.sum)); if (!J.n) return yoq;
+    return { on: true, sum: pul(J.sum), s: J.n + ' marta soʻralgan · ' + J.m + ' xil tovar', yana: J.m > 5 ? 'va yana ' + (J.m - 5) + ' ta tovar' : '', och: () => och({ X: QX(), bol: 'oy' }),
+      rows: L.map((g) => ({ nom: g.nom, n: g.n + ' marta' + (g.q > g.n ? ', ' + miq(g.q, g.u) : ''), v: g.sum ? pul(g.sum) : '—', w: g.sum ? Math.max(3, Math.round(100 * g.sum / eng)) + '%' : '0%' })) };
+  }
+  K.yoqotilgan = yoqotilgan;
+  // Sozlamalardagi qator (kompyuterda roʻyxatni istagan payt ochish va soʻrov yozish joyi)
+  (W.QOSoz = W.QOSoz || []).push({ g: 'Doʻkon', t: 'Mijozlar soʻragan', s: 'Doʻkonda yoʻq yoki yetmagan tovarlar', icon: 'sorov', c: 'p', f: () => och(), kor: () => { try { return haq() && K.mumkin(QX()); } catch (z) { return false; } } });
+  K.sor = sor; K.sorK = sorK; K.qidiruv = qidiruv; K.gapdan = gapdan; K.yozildi = yozildi; K.tug = tug; K.taklif = taklif; K.blok = blok;
+  K.soni = (X) => { const o = hamma(X); return K.guruhlar(o).filter((g) => !g.buy).length + K.xabarlar(o).length; };
+  K.oyna = { yoz: yozO, och, kor: () => { try { return haq() && K.mumkin(QX()); } catch (z) { return false; } } };
+  /* tovar shu qurilmada kirim qilinganda soʻralganlari belgilanadi; telefonini qoldirgan mijoz boʻlsa, darhol aytiladi */
+  const KEL = { kirim: 1, sanoq: 1, transfer: 1, qaytarish: 1, bekor: 1, 'new': 1, import: 1, chiqim: 1 }; let bT = 0;
+  W.addEventListener('qo-db', (z) => {
+    const V = O.holat(), w = z && z.detail && z.detail.what;
+    if (V && ['isor', 'isorg'].indexOf(V.n) >= 0) setTimeout(() => { const Y = O.holat(); if (Y && Y.x === V.x) O.chiz(); }, 0);
+    if (!KEL[w]) return;
+    clearTimeout(bT); bT = setTimeout(() => {
+      try { const X = QX(), L = K.belgila(X).filter((r) => r.tel); if (L.length && K.mumkin(X)) O.toast(L.length > 1 ? L.length + ' ta mijoz kutgan tovar keldi' : 'Mijoz kutgan tovar keldi: ' + L[0].nom, 'Xabar berish', () => och({ X, bol: 'xab' }), 12000); } catch (q) { /* baza hali tayyor emas */ }
+    }, 1200);
+  });
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-soragan-oyna:end*/
+
+/*qo-ijara-oyna:begin v1 — ijara oynalari (PC, planshet va telefonda bir xil): kimda nima turibdi, berish, qaytarib olish, pul va garov, buyumlar va narxlar. Hisob-kitobi: umumiy/qo-ijara.js
+  QOIjara.oyna.och({X?, id?, f?}) — roʻyxat; id — oʻsha ijaraning oʻzi, f — saralash ('ochiq'|'otgan'|'tolov'|'tamir'|'yopiq') · QOIjara.oyna.ber({X?, cu?, ism?, tel?}) — yangi ijara
+  QOIjara.oyna.kor() — menyu, izlash va sozlamalarda chiqadimi
+  Yakuniy pulni buyumni qabul qilayotgan odam oʻzgartira oladi: hisob faqat tavsiya*/
+(function (W) {
+  'use strict';
+  const Q = W.QSync, O = Q && Q.oyna, S = W.QOIsh, J = W.QOIjara, A = W.QOAmal;
+  if (!O || !S || !J || !A || J.oyna) return;
+  const { KOR, AM, KI, e, ic, btn } = O, B = () => W.qoDB, H = () => W.QOHis, pul = A.pul, QX = () => (W.__qoX ? W.__qoX() : null);
+  const SU = 18e6, KUN = 864e5, DQ = 6e4, ildiz = (s) => O.ildiz().querySelector(s), hozir = () => H().hozir(), til = (s) => (W.QOTil ? W.QOTil.t(s) : s), dokonim = () => B().dokon(B().load()).nom || 'Doʻkonimiz';
+  const bus = (t) => String(t).replace(/(\d) (?=\d{3}(?!\d))/g, '$1\u00a0').replace(/(\d) soʻm/g, '$1\u00a0soʻm');          // «100 000 soʻm» tor ekranda ikki qatorga boʻlinmaydi
+  const gapT = (t) => bus(J.tarifGap(t)), som = (n) => bus(pul(n) + ' soʻm'), summa = (v) => { const n = String(v === undefined || v === null ? '' : v).replace(/\D/g, ''); return n ? +n : 0; };
+  Object.assign(O.I, {
+    asbob: 'M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z',
+    lesa: 'M4 2h2v4h12V2h2v20h-2v-3H6v3H4V2zm2 6v3h12V8H6zm0 5v4h12v-4H6z',
+    soat: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z',
+    garov: 'M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z',
+    qaytar: 'M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z',
+    gosh: 'M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z',
+    ustun: 'M5 9.2h3V19H5V9.2zM10.6 5h2.8v14h-2.8V5zm5.6 8H19v6h-2.8v-6z'
+  });
+  O.css(`.ij-u{flex:none;padding:0 20px 10px;display:flex;flex-direction:column;gap:10px}.ij-f button{flex:0 1 auto;padding:0 14px}.ij-d button{flex:1 1 76px;padding:0 6px;white-space:nowrap}.ij-s{display:flex;flex:none;align-items:center;justify-content:space-between;gap:12px;min-height:44px}.ij-s p{min-width:0}.ij-s .p{flex:none}
+.ij-r{display:grid;flex:none;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:12px;align-items:start}.ij-k{display:flex;flex-direction:column;min-width:0;padding:6px;border-radius:20px;background:var(--card);border:1.5px solid var(--line)}.ij-k.bad{border-color:var(--bad)}
+.ij-b{display:flex;flex-direction:column;gap:4px;width:100%;padding:10px;border-radius:15px}.ij-t{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.ij-t b{min-width:0;font-size:17px;line-height:23px;font-weight:800;overflow-wrap:anywhere}.ij-t i{font-style:normal;flex:none;max-width:60%}.ij-l{font-size:15px;line-height:20px;font-weight:600;overflow-wrap:anywhere}.ij-b small{font-size:13px;line-height:18px;color:var(--mut);overflow-wrap:anywhere}
+.ij-p{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 10px;padding-top:8px;border-top:1px solid var(--line);font-size:14px;line-height:19px;color:var(--soft)}.ij-p b{font-size:18px;line-height:24px;font-weight:800;color:var(--ink);white-space:nowrap}
+.ij-2{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.ij-c{display:flex;flex-direction:column;gap:12px;min-width:0}@media (min-width:900px){.ij-2{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}}
+.ij-pl{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.ij-g{display:flex;flex-direction:column;justify-content:space-between;gap:4px;min-height:84px;padding:10px 12px;border-radius:16px;background:var(--card);border:1.5px solid var(--line)}.ij-g b{display:block;font-size:15px;line-height:19px;font-weight:700;overflow-wrap:anywhere}.ij-g small{display:block;font-size:13px;line-height:17px;color:var(--mut)}.ij-g .wr{color:var(--wr);font-weight:600}.ij-g .ok{color:var(--ok);font-weight:600}.ij-g[aria-pressed=true]{border-color:var(--pri);background:var(--priT)}
+.ij-x{padding:4px 14px;gap:0}.ij-y{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 0}.ij-y+.ij-y{border-top:1px solid var(--line)}.ij-y>div:first-child{flex:1 1 170px;min-width:0}.ij-y b{display:block;font-size:15px;line-height:20px;overflow-wrap:anywhere}.ij-y small{display:block;margin-top:2px;font-size:13px;line-height:18px;color:var(--mut)}.ij-y small.wr{color:var(--wr);font-weight:600}
+.ij-q{display:flex;align-items:center;gap:6px;flex:none}.ij-q button{width:46px;height:46px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);display:flex;align-items:center;justify-content:center}.ij-q input[type=text]{width:66px;height:46px;padding:0 4px;text-align:center;border-radius:12px;font-size:17px}.ij-q span{font-size:14px;color:var(--mut);white-space:nowrap}
+.ij-v{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:8px}.ij-n{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 44px;gap:8px;align-items:center}.ij-n .i{width:44px}.ij-n.kn{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 44px}.ij-v select,.ij-n select{appearance:none;-webkit-appearance:none;padding-right:34px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27%237A8699%27%3E%3Cpath d=%27M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z%27/%3E%3C/svg%3E") right 8px center/22px no-repeat}
+.ij-j{flex:1 1 0;min-width:min-content}.ij-j span{display:block;font-size:13.5px;line-height:18px;color:var(--soft)}.ij-j b{display:block;font-size:21px;line-height:27px;font-weight:800;white-space:nowrap}.ij-j.ok b{color:var(--ok)}.ij-j.bad{padding:9px 12px;border-radius:12px;background:var(--badT);color:var(--bad);font-size:14px;line-height:19px;font-weight:600}.ij-pb{display:flex;align-items:center;gap:10px;width:100%}.pq .ij-pb>.p{min-width:210px}@media (max-width:760px){.pq .ij-pb>.p{flex:1 1 auto;min-width:0;padding:0 10px}.pq .ij-pb.n>.p{flex:0 1 auto;min-width:min-content;padding:0 18px;line-height:19px;white-space:normal;text-align:left}.pq .ij-pb>.p svg{display:block;flex:none}.ij-u{padding:0 14px 10px}.ij-f{gap:7px}.ij-f button{padding:0 11px;font-size:14px}.ij-s{margin:-2px 0 2px}}#ij-pq{scroll-margin:14px}
+.ks.ij-ks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.ij-ks b{white-space:nowrap}@media (max-width:760px){.ij-ks .u1{font-size:15.5px}.ij-ks .u2{font-size:13px}}.ij-h{display:flex;flex-direction:column;gap:0;padding:6px 14px}.ij-h div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:7px 0;font-size:14.5px;line-height:20px;color:var(--soft)}.ij-h div+div{border-top:1px solid var(--line)}.ij-h span{min-width:0;overflow-wrap:anywhere}.ij-h b{flex:none;max-width:62%;text-align:right;color:var(--ink);font-weight:700}.ij-h .j{font-size:16px;font-weight:700;color:var(--ink)}.ij-h .j b{font-size:20px;line-height:26px;font-weight:800}
+.ij-z{display:flex;flex-direction:column;gap:10px;flex-basis:100%;padding:2px 0 4px}.ij-i{display:flex;flex-direction:column;gap:8px}.ij-e{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:8px 12px;border-radius:14px;background:var(--card);border:1.5px solid var(--line)}.ij-e>span{flex:1;min-width:0}.ij-e b{display:block;font-size:15px;line-height:20px;overflow-wrap:anywhere}.ij-e small{display:block;font-size:13px;line-height:18px;color:var(--mut)}.ij-e svg{flex:none;color:var(--mut)}.ij-e[aria-pressed=true]{border-color:var(--pri);background:var(--priT)}.ij-e[aria-pressed=true] svg{color:var(--priI)}
+[aria-invalid=true]{border-color:var(--bad)!important}.ij-w input::placeholder{color:var(--mut);font-weight:500}.ij-o{display:flex;align-items:center;justify-content:space-between;gap:10px}.ij-o h3{margin-top:6px}.ij-o .p{flex:none}.d .ij-a{flex:none;text-align:right;white-space:nowrap;font-weight:700}`);
+
+  // ---------------------------------------------------------------- vaqt. Hammasi Toshkent vaqtida
+  const kn = (t) => Math.floor((t + SU) / KUN), hm = (t) => new Date(t + SU).toISOString().slice(11, 16), besh = (t) => Math.floor(t / (5 * DQ)) * 5 * DQ;
+  const qachon = (t) => { const d = kn(t) - kn(hozir()); return d === 0 ? 'bugun ' + hm(t) : d === 1 ? 'ertaga ' + hm(t) : d === -1 ? 'kecha ' + hm(t) : H().kunNomi(kn(t)) + ', ' + hm(t); };
+  const qolgan = (t) => Math.max(0, Math.ceil((t - hozir()) / DQ));          // yuqoriga yaxlitlanadi: hozirgina 2 soatga berilgani «1 soat 59 daqiqa» boʻlib koʻrinmasin
+  const bosh = (s) => s.charAt(0).toUpperCase() + s.slice(1), ikki = (n) => String(n).padStart(2, '0');
+
+  // ---------------------------------------------------------------- boʻlaklar
+  const chip = (a, v, t, on) => '<button type="button" data-a="' + a + '" data-v="' + e(v) + '" aria-pressed="' + !!on + '">' + e(t) + '</button>';
+  const chips = (nom, h, c) => '<div class="chs' + (c ? ' ' + c : '') + '" role="group" aria-label="' + e(nom) + '">' + h + '</div>';
+  // data-f0: oyna ochilganda telefon klaviaturasi oʻzi chiqib, shaklni yopib qoʻymasin
+  const aib = (x, nom) => (x.err && x.errM === nom ? ' aria-invalid="true"' : '');
+  const kirit = (x, nom, t, o) => '<input type="' + ((o && o.tur) || 'text') + '" name="' + nom + '"' + aib(x, nom) + ' data-f0 inputmode="' + ((o && o.im) || 'text') + '" autocomplete="off"' + (o && o.yor ? ' aria-label="' + e(t) + '"' : '') + (o && o.ph ? ' placeholder="' + e(o.ph) + '"' : '') + (o && o.max ? ' maxlength="' + o.max + '"' : '') + ' value="' + e(x[nom]) + '">';
+  const maydon = (x, nom, t, o) => '<label class="f">' + e(t) + kirit(x, nom, t, o) + '</label>', pulM = (x, nom, t, ph) => maydon(x, nom, t, { im: 'numeric', ph: ph || '0' });
+  const tanlov = (x, nom, t, L) => '<select name="' + nom + '"' + aib(x, nom) + ' aria-label="' + e(t) + '">' + L.map((z) => '<option value="' + e(z[0]) + '"' + (String(z[0]) === String(x[nom]) ? ' selected' : '') + '>' + e(z[1]) + '</option>').join('') + '</select>';
+  const tanlovF = (x, nom, t, L) => '<label class="f">' + e(t) + tanlov(x, nom, t, L) + '</label>';
+  const kalit = (a, v, on, t, s) => '<button type="button" class="tg km-tg" role="switch" aria-checked="' + !!on + '" data-a="' + a + '" data-v="' + e(v) + '"><i></i><span>' + e(t) + (s ? '<small>' + e(s) + '</small>' : '') + '</span></button>';
+  const katta = (x, nom, t) => '<div class="sn keng">' + kirit(x, nom, t, { im: 'numeric', ph: '0', yor: 1 }) + '<span>soʻm</span></div>';
+  const ochma = (a, on, t) => '<button type="button" class="km-q" data-a="' + a + '" aria-expanded="' + !!on + '">' + ic('ong') + '<span>' + e(t) + '</span></button>';
+  const naqd = (x, nom, t) => chips(t, chip('ijnk', [nom, 'naqd'].join('|'), 'Naqd pul', x[nom] !== 'karta') + chip('ijnk', [nom, 'karta'].join('|'), 'Karta', x[nom] === 'karta'));
+  AM.ijnk = (v, x) => { const p = v.split('|'); x[p[0]] = p[1]; };
+  const qat = (i, t, s, o) => '<div class="d">' + (i ? ic(i, 24) : '') + '<div><b>' + e(t) + '</b>' + (s ? '<small>' + e(s) + '</small>' : '') + '</div>' + (o || '') + '</div>';
+  // kun, soat va daqiqa yozmasdan tanlanadi. a…z — kunlar oraligʻi
+  function vaqtT(x, n, a, z) {
+    const b = kn(hozir()), K = []; for (let i = a; i <= z; i++) K.push([i, i === b ? 'Bugun' : i === b + 1 ? 'Ertaga' : i === b - 1 ? 'Kecha' : H().kunNomi(i)]); if (z <= b) K.reverse();
+    return '<div class="ij-v">' + tanlov(x, n + 'k', 'Kuni', K) + tanlov(x, n + 's', 'Soati', Array.from({ length: 24 }, (_, i) => [i, ikki(i)])) + tanlov(x, n + 'm', 'Daqiqasi', Array.from({ length: 12 }, (_, i) => [i * 5, ikki(i * 5)])) + '</div>';
+  }
+  const vaqtO = (x, n) => +x[n + 'k'] * KUN - SU + +x[n + 's'] * 36e5 + +x[n + 'm'] * DQ, vaqtQ = (x, n, t) => { t = besh(t); x[n + 'k'] = String(kn(t)); x[n + 's'] = String(+hm(t).slice(0, 2)); x[n + 'm'] = String(+hm(t).slice(3)); };
+  // summa yozilayotganda xonalab ajratiladi, kursor oʻrnida qoladi
+  function xona(x, nom) {
+    const i = ildiz('input[name="' + nom + '"]'), n = String(x[nom]).replace(/\D/g, '').slice(0, 11); x[nom] = n ? pul(+n) : '';
+    if (i && i.value !== x[nom]) { const o = i.value.length - i.selectionStart; i.value = x[nom]; const q = Math.max(0, i.value.length - o); try { i.setSelectionRange(q, q); } catch (z) { /* yoʻq */ } }
+  }
+  const songina = (x, nom) => { const i = ildiz('input[name="' + nom + '"]'), n = String(x[nom]).replace(/\D/g, '').slice(0, 5); x[nom] = n; if (i && i.value !== n) i.value = n; return n ? +n : 0; };
+  // oynaning bir boʻlagi yangilanadi: yozayotgan odamning kursori va klaviaturasi joyida qoladi
+  const almash = (id, h) => { const n = ildiz('#' + id); if (!n) return; n.innerHTML = h; if (W.QOTil) W.QOTil.hozir(n); };
+  const nuqta = (t) => t + (/[.!?]$/.test(t) ? '' : '.');
+  // xato aytiladi va kursor oʻsha maydonga oʻtadi: uzun shaklda odam qayerni tuzatishni qidirib yurmaydi
+  function xatoda(x, r) {
+    x.err = nuqta(r.err); x.errM = r.maydon || ''; O.chiz();
+    setTimeout(() => { const i = x.errM && (ildiz('[name="' + x.errM + '"]') || ildiz('#ij-' + x.errM)); if (i) { if (/^(INPUT|SELECT)$/.test(i.tagName)) i.focus({ preventScroll: true }); i.scrollIntoView({ block: 'center' }); } }, 0);
+    return 'joyida';
+  }
+  const tuzatdi = (x) => { if (!x.err) return; x.err = ''; const i = ildiz('[aria-invalid]'); if (i) i.removeAttribute('aria-invalid'); };
+  const xatoB = (r) => { if (!r.ok) O.xato(r.maydon || 'ij', nuqta(r.err)); return r; };
+  const xatoQ = (x) => (x.err ? '<div class="km-o bad" role="alert"><p>' + e(x.err) + '</p></div>' : '');
+  const bosQ = (x, h) => (x.err ? '<div class="ij-j bad" role="alert">' + e(x.err) + '</div>' : h);          // pastki qatordagi yakun yoki xato
+  const brNomi = (br) => { const L = B().load().br; return L.length > 1 ? (L.find((b) => b.id === br) || {}).name || '' : ''; };
+  const garovT = (R) => [R.gp > 0 ? som(R.gp) : '', R.pas ? 'pasport' : '', R.buy].filter(Boolean).join(', ');
+  const donaT = (n, t) => (n > 1 ? n + ' ta ' + t : t);
+  // telefonda raqam terish oynasi ochiladi; kompyuterdan qoʻngʻiroq qilinmaydi: tugmada raqamning oʻzi turadi, bosilsa nusxasi olinadi
+  const PC = () => !!W.qoHost || (!!W.QOPc && !W.QOApp), telT = (t) => (t ? btn('ijqon', PC() ? t.replace(/^\+998 /, '').replace(/ /g, '\u00a0') : 'Qoʻngʻiroq', { c: 'k q', v: t, i: 'gosh' }) : '');
+  const yoqR = () => ({ t: 'Ijara', h: '<div class="bosh">Bu ijara yozuvi topilmadi.</div>' });
+  // ijara bilan ishlab boʻlmaydigan holat: huquqi yoʻq yoki asosiy qurilmadagi dastur eski
+  const yopiq = (X) => { const t = J.mumkin(X) ? J.tosiq() : 'Ijaraga berish huquqi sizga ochilmagan. Doʻkon egasidan soʻrang'; return t ? '<div class="st wr">' + ic('ogoh', 26) + '<span>' + e(nuqta(t)) + '</span></div>' : ''; };
+  const hisobotHuq = (X) => !X || X.owner() || J.joylar(X).some((b) => X.has('hisobot', b));
+
+  // ---------------------------------------------------------------- roʻyxat: kimda nima turibdi
+  const F = [['ochiq', 'Ijarada'], ['otgan', 'Kechikkan'], ['tolov', 'Hisobi ochiq'], ['tamir', 'Taʼmirda'], ['yopiq', 'Yopilgan']];
+  const BOSH = { ochiq: 'Hozir hech narsa ijarada emas.', otgan: 'Kechikkan ijara yoʻq.', tolov: 'Hamma hisob yopilgan.', tamir: 'Taʼmirda turgan buyum yoʻq.', yopiq: 'Yopilgan ijara hali yoʻq.' };
+  // qisqa holati: [yozuv, rang]
+  function holatQ(r, R) {
+    if (R.st === 'bekor') return ['Bekor qilingan', ''];
+    if (R.st === 'otgan') return [J.davr(R.kech) + ' kechikdi', 'bad'];
+    if (R.st === 'ochiq') { const z = hozir(), m = qolgan(r.reja); return r.reja ? [m < 1 ? 'Vaqti keldi' : J.davr(m) + ' qoldi', m <= 60 ? 'wr' : 'ok'] : [J.davr(Math.max(1, J.daq(r.at, z))) + ' boʻldi', '']; }
+    return R.st === 'tolov' ? [som(R.qarz) + ' toʻlanmagan', 'wr'] : R.st === 'garov' ? ['Garovi qaytarilmagan', 'wr'] : R.st === 'tamir' ? ['Taʼmir kutilmoqda', 'wr'] : ['Yopilgan', 'ok'];
+  }
+  function karta({ id, r, R }) {
+    const q = holatQ(r, R), g = garovT(R), och = R.qol > 0, p = Math.max(0, R.qarz + R.hozir), br = brNomi(r.br);
+    return '<section class="ij-k' + (R.st === 'otgan' ? ' bad' : '') + '"><button type="button" class="ij-b" data-a="ijoch" data-v="' + id + '"><span class="ij-t"><b>' + e(J.kimi(r)) + '</b><i class="bdg ' + q[1] + '">' + e(q[0]) + '</i></span><span class="ij-l">' + e(och ? J.nimasi(R, 3) : r.L.map((l) => donaT(l.q, J.nomi(l))).slice(0, 3).join(', ')) + '</span><small>' + e('№' + r.no + ', ' + qachon(r.at) + (br ? ', ' + br : '')) + '</small>' + (g ? '<small>' + e('Garov: ' + g) + '</small>' : '') + '</button>'
+      + (och ? '<div class="ij-p"><span>Hozir qaytarsa</span><b>' + (p ? som(p) : 'Toʻlangan') + '</b></div>' : '')
+      + '<div class="km-t">' + (och ? btn('ijqayt', 'Qaytarib olish', { c: 'k', v: id, i: 'qaytar' }) : R.st === 'tolov' ? btn('ijtola', 'Pul olish', { c: 'k', v: id, i: 'pul' }) : R.st === 'garov' ? btn('ijtola', 'Garovni qaytarish', { c: 'k', v: id, i: 'garov' }) : btn('ijoch', 'Ochish', { c: 'k q', v: id })) + telT(r.tel) + '</div></section>';
+  }
+  const qator = ({ id, r, R }) => { const q = holatQ(r, R), p = R.haq + R.jar; return '<button type="button" class="tv" data-a="ijoch" data-v="' + id + '"><div><b>' + e(J.kimi(r)) + '</b><small>' + e(r.L.map((l) => donaT(l.q, J.nomi(l))).slice(0, 3).join(', ')) + '</small><small>' + e('№' + r.no + ', ' + qachon(R.oxir || r.at)) + '</small></div><div class="sm">' + (R.st === 'bekor' ? '<small>' + e(q[0]) + '</small>' : '<b>' + som(p) + '</b>') + '</div></button>'; };
+  KOR.ij = (x) => {
+    const y = yopiq(x.X); if (y) return { t: 'Ijara', h: y };
+    const N = J.sonlar(x.X, x.br), jami = J.royxat(x.X, {}).length, L = J.royxat(x.X, { br: x.br, f: x.f, q: x.q }), J_ = J.joylar(x.X), n = x.n || 40;
+    if (!jami && !J.buyumlar().length) return { t: 'Ijara', h: boshlash(x.X) };
+    const s = [N.dona ? N.dona + ' dona ijarada' : '', N.garov ? 'garov ' + som(N.garov) : '', N.qarz ? 'toʻlanmagan ' + som(N.qarz) : ''].filter(Boolean).join(', '), hq = hisobotHuq(x.X) && jami;
+    return { t: 'Ijara', keng: 1, ust: '<div class="ij-u ij-w">' + (jami > 5 || x.q ? kirit(x, 'q', 'Ijara qidirish', { yor: 1, ph: 'Ism, telefon yoki buyum nomi' }) : '') + chips('Saralash', F.filter((f) => f[0] === 'ochiq' || f[0] === 'yopiq' || N[f[0]] || x.f === f[0]).map((f) => chip('ijf', f[0], f[1] + (N[f[0]] ? ' ' + N[f[0]] : ''), x.f === f[0])).join(''), 'ij-f')
+      + (J_.length > 1 ? chips('Filial', [''].concat(J_).map((b) => chip('ijbr', b, b ? brNomi(b) : 'Hamma filial', x.br === b)).join(''), 'ij-f') : '') + '</div>',
+      h: (s || hq ? '<div class="ij-s"><p>' + e(s ? bosh(s) : '') + '</p>' + (hq ? btn('ijhisob', 'Tushum', { c: 'k q', i: 'ustun' }) : '') + '</div>' : '')
+        + (!L.length ? '<div class="bosh">' + e(x.q ? '«' + x.q + '» topilmadi.' : BOSH[x.f]) + '</div>' : x.f === 'yopiq' ? '<div class="c" style="padding:4px 14px;gap:0">' + L.slice(0, n).map(qator).join('') + '</div>' : '<div class="ij-r">' + L.slice(0, n).map(karta).join('') + '</div>')
+        + (L.length > n ? btn('ijkop', 'Yana ' + (L.length - n) + ' ta', { c: 'q' }) : ''),
+      past: '<div class="ij-pb">' + btn('ijyangi', 'Ijaraga berish', { i: 'plus' }) + btn('ijnarx', W.innerWidth < 560 ? 'Buyumlar' : 'Buyumlar va narxlar', { c: 'q', i: 'asbob' }) + '</div>' };
+  };
+  let qT = 0;
+  KI.ij = (x, nom) => { if (nom !== 'q') return; clearTimeout(qT); qT = setTimeout(() => { const V = O.holat(); if (V && V.x === x) O.chiz(); }, 90); };
+  AM.ijf = (v, x) => { x.f = v; x.n = 0; };
+  AM.ijbr = (v, x) => { x.br = v; x.n = 0; };
+  AM.ijkop = (v, x) => { x.n = (x.n || 40) + 60; };
+  AM.ijoch = (id, x) => { O.och('ijk', { X: x.X, id }); return 'joyida'; };
+  AM.ijyangi = (v, x) => { berish({ X: x.X, br: x.br }); return 'joyida'; };
+  AM.ijnarx = (v, x) => { O.och('ijbuyl', { X: x.X, br: x.br }); return 'joyida'; };
+  AM.ijhisob = (v, x) => { O.och('ijhis', { X: x.X, br: x.br, d: 'bugun' }); return 'joyida'; };
+  AM.ijqon = (v) => { if (PC()) S.nusxa(v).then((r) => { if (r) O.toast('Raqam nusxalandi: ' + v); }); else W.open('tel:' + v.replace(/[^\d+]/g, ''), '_blank'); return 'joyida'; };
+
+  // ---------------------------------------------------------------- narx qatorlari (buyum va narx guruhi shakllarida bir xil)
+  // namuna narxlar: doʻkon egalari aytgan misollar; ega oʻzinikiga almashtiradi
+  const NAMUNA = {
+    kichik: { i: 'asbob', t: 'Kichik asbob', ph: 'Masalan: Bolgarka 125', tur: 'soat', R: [[2, 20000], [24, 50000]] },
+    orta: { i: 'asbob', t: 'Oʻrtacha asbob', ph: 'Masalan: Perforator', tur: 'soat', R: [[2, 50000], [5, 70000], [24, 100000]] },
+    lesa: { i: 'lesa', t: 'Lesa', ph: 'Masalan: Lesa', tur: 'kun', R: [['oʻzi', 3000], ['taxtasi bilan', 5000]] },
+    boshqa: { i: 'plus', t: 'Boshqa buyum', ph: 'Masalan: Beton aralashtirgich', tur: 'soat', R: [[24, 0]] }
+  };
+  const namunaT = (N) => gapT(N.tur === 'kun' ? { tur: 'kun', V: N.R } : { tur: 'soat', P: N.R });
+  const SOATL = [1, 2, 3, 4, 5, 6, 8, 10, 12, 24, 48, 72, 120, 168, 240, 360, 720], soatT = (h) => (h % 24 ? h + ' soat' : h === 24 ? '1 sutka' : h / 24 + ' kun');
+  // x ga yoziladi: tur, nq — qatorlar soni, s<i> — vaqti yoki v<i> — turi, p<i> — narxi
+  function narxOch(x, tur, R) { x.tur = tur; x.nq = Math.max(1, R.length); for (let i = 0; i < x.nq; i++) { const r = R[i] || ['', 0]; if (tur === 'kun') x['v' + i] = String(r[0] || ''); else x['s' + i] = String(r[0] || 24); x['p' + i] = r[1] ? pul(r[1]) : ''; } }
+  const narxOl = (x) => Array.from({ length: x.nq }, (_, i) => [x.tur === 'kun' ? x['v' + i] || '' : +x['s' + i] || 0, summa(x['p' + i])]), narxT = (x) => (x.tur === 'kun' ? { tur: 'kun', V: narxOl(x) } : { tur: 'soat', P: narxOl(x) });
+  // qoida oldindan koʻrinadi: vaqtidan 5 daqiqa oʻtsa necha pul boʻladi
+  function qoidaH(x) {
+    const r = J.tarifTayyor(Object.assign({ nom: '-' }, narxT(x))); if (r.xato) return '';
+    const t = r.t, n = (m) => som(J.narxi(t.tur === 'kun' ? { tur: 'kun', p: t.V[0][1] } : t, m).bir), a = t.tur === 'soat' && t.P[0][0] < 24 ? t.P[0][0] : 0;
+    return '<div class="km-o">' + (a ? '<p>' + e(a + ' soatdan 5 daqiqa oʻtsa: ' + n(a * 60 + 5)) + '</p>' : '') + '<p>' + e('Bir kundan 5 daqiqa oʻtsa: ' + n(1445)) + '</p></div>';
+  }
+  function narxH(x) {
+    const K = x.tur === 'kun', L = K ? [] : [...new Set(SOATL.concat(narxOl(x).map((r) => r[0]).filter(Boolean)))].sort((a, b) => a - b).map((h) => [h, soatT(h)]); let h = '';
+    h += chips('Narx turi', chip('ijntur', 'soat', 'Vaqtiga qarab', !K) + chip('ijntur', 'kun', 'Bir dona, bir kun', K)) + '<p class="km-h">' + (K ? 'Lesa, qolip, ustun uchun. Turi har xil boʻlsa, har biriga narx yozing: oʻzi, taxtasi bilan.' : 'Asbob uchun. Vaqtidan oʻtsa, keyingi narx olinadi.') + '</p>';
+    for (let i = 0; i < x.nq; i++) h += '<div class="ij-n' + (K ? ' kn' : '') + '">' + (K ? kirit(x, 'v' + i, 'Turi', { yor: 1, max: 30, ph: ['Turi: oʻzi', 'Turi: taxtasi bilan'][i] || 'Turi' }) : tanlov(x, 's' + i, 'Qancha vaqtga', L)) + kirit(x, 'p' + i, 'Narxi, soʻm', { yor: 1, im: 'numeric', ph: 'Narxi, soʻm' }) + (x.nq > 1 ? '<button type="button" class="i" data-a="ijnx" data-v="' + i + '" aria-label="Bu narxni olib tashlash">' + ic('x') + '</button>' : '<span></span>') + '</div>';
+    return h + (x.nq < 8 ? btn('ijnq', K ? 'Turini qoʻshish' : 'Vaqt qoʻshish', { c: 'k q', i: 'plus' }) : '') + '<div id="ij-na">' + qoidaH(x) + '</div>';
+  }
+  AM.ijntur = (v, x) => { if (x.tur === v) return; x.err = ''; x.esR = Object.assign({}, x.esR, { [x.tur]: narxOl(x) }); narxOch(x, v, x.esR[v] || (v === 'kun' ? [['', 0]] : [[24, 0]])); };
+  AM.ijnq = (v, x) => { const L = narxOl(x), bor = L.map((r) => r[0]), n = x.nq++; x['p' + n] = ''; if (x.tur === 'kun') x['v' + n] = ''; else x['s' + n] = String([24, 2, 5, 48, 168, 1, 3, 12].find((h) => bor.indexOf(h) < 0) || 720); };
+  AM.ijnx = (v, x) => { x.err = ''; const L = narxOl(x); L.splice(+v, 1); narxOch(x, x.tur, L); };
+  const narxKI = (x, nom) => { if (/^p\d$/.test(nom)) xona(x, nom); if (/^[psv]\d$/.test(nom)) almash('ij-na', qoidaH(x)); };
+
+  // birinchi qadam: hali hech narsa kiritilmagan doʻkon
+  function boshlash(X) {
+    return '<div class="km-e"><span class="km-i">' + ic('asbob', 26) + '</span><span><b>Asbob va lesani ijaraga bering</b><small>Ilova kimda nima turganini yozib boradi, vaqtini oʻzi hisoblaydi va qaytganda necha pul olishni aytadi.</small></span></div>'
+      + (J.narxHuq(X) ? '<h3>Nimadan boshlaymiz?</h3>' + Object.keys(NAMUNA).map((k) => O.kart('ijnam', NAMUNA[k].i, NAMUNA[k].t, k === 'boshqa' ? 'Nomi va narxini oʻzingiz yozasiz' : namunaT(NAMUNA[k]), { v: k })).join('') + '<p class="x">Bular namuna narxlar. Keyingi oynada oʻzingiznikiga almashtirasiz.</p>' : '<div class="bosh">Ijaraga beriladigan buyumlar va narxini avval doʻkon egasi kiritadi.</div>');
+  }
+  AM.ijnam = (k, x) => { buyumF(x.X, '', k); return 'joyida'; };
+
+  // ---------------------------------------------------------------- buyumlar va narxlar
+  const borT = (b) => (b.band || b.tamir ? [b.bor + ' ta bor', b.band ? b.band + ' tasi ijarada' : '', b.tamir ? b.tamir + ' tasi taʼmirda' : ''].filter(Boolean).join(', ') : '');
+  KOR.ijbuyl = (x) => {
+    const L = J.buyumlar(x.br || '', x.q), k = J.buyumlar().length, T = J.tariflar(), hq = J.narxHuq(x.X);
+    return { t: 'Buyumlar va narxlar', h: (k > 8 || x.q ? kirit(x, 'q', 'Buyum qidirish', { yor: 1, ph: 'Buyum nomi' }) : '')
+      + (L.length ? '<div class="c" style="padding:4px 14px;gap:0">' + L.map((b) => '<button type="button" class="tv" data-a="ijbt" data-v="' + b.id + '"><div><b>' + e(b.h.nom) + '</b><small>' + e(b.t ? gapT(b.t) : 'Narxi yozilmagan') + '</small>' + (borT(b) ? '<small>' + e(borT(b)) + '</small>' : '') + '</div><div class="sm"><b>' + e(b.ozod + ' ta') + '</b><small>boʻsh turgani</small></div></button>').join('') + '</div>' : '<div class="bosh">' + e(x.q ? '«' + x.q + '» topilmadi.' : 'Ijaraga beriladigan buyumlarni qoʻshing.') + '</div>')
+      + (hq || T.length ? btn('ijbt', 'Buyum qoʻshish', { i: 'plus' }) : '')
+      + (T.length && !x.q ? '<h3>Narx guruhlari</h3><div class="c" style="padding:4px 14px;gap:0">' + T.map((t) => (hq ? '<button type="button" class="tv" data-a="ijtt" data-v="' + t.id + '">' : '<div class="tv">') + '<div><b>' + e(t.t.nom) + '</b><small>' + e(gapT(t.t)) + '</small></div><div class="sm"><small>' + e(t.n + ' ta buyum') + '</small></div>' + (hq ? ic('ong') + '</button>' : '</div>')).join('') + '</div>' : '') };
+  };
+  KI.ijbuyl = KI.ij;
+  AM.ijbt = (id, x) => { buyumF(x.X, id); return 'joyida'; };
+  AM.ijtt = (id, x) => { const t = J.tarif(id); if (!t) return undefined; const y = { X: x.X, id, nom: t.nom, oc: 0 }; narxOch(y, t.tur, t.tur === 'kun' ? t.V : t.P); O.och('ijtar', y); return 'joyida'; };
+
+  function buyumF(X, id, nam) {
+    const h = id ? J.buyum(id) : null, br = A.joy(X, B().load()), N = NAMUNA[nam], R = N ? N.R.map((r) => [typeof r[0] === 'string' ? til(r[0]) : r[0], r[1]]) : [[24, 0]];
+    const x = { X, id: h ? id : '', br, nom: h ? h.nom : nam === 'lesa' ? til(N.t) : '', n: h ? String(+((h.q || {})[br]) || 0) : '', t: h ? h.t : '', tnom: N && nam !== 'boshqa' && nam !== 'lesa' ? til(N.t) : '', jar: h && h.jar ? pul(h.jar) : '', gar: h && h.gar ? pul(h.gar) : '', ph: (N || NAMUNA.kichik).ph, yn: !h && (N || !J.tariflar().length) ? 1 : 0, qs: h && (h.jar || h.gar) ? 1 : 0, oc: 0 };
+    narxOch(x, N ? N.tur : 'soat', R); O.och('ijbuy', x);
+  }
+  const ochirH = (x, s, g) => (x.oc ? '<div class="st bad"><span><b>' + e(s) + '</b>' + (g ? '<span>' + e(g) + '</span>' : '') + '</span></div><div class="v">' + btn('ijoch1', 'Ha, oʻchirilsin', { c: 'y' }) + btn('ijoch0', 'Yoʻq', { c: 'q' }) + '</div>' : btn('ijoch0', 'Oʻchirish', { c: 'k y', i: 'chel' }));
+  AM.ijoch0 = (v, x) => { x.err = ''; x.oc = x.oc ? 0 : 1; };
+  AM.ijoch1 = (v, x) => { const n = O.holat().n; xatoB((n === 'ijtar' ? J.tarifOchir : J.buyumOchir)(x.X, x.id)); O.orqa(); O.toast(n === 'ijtar' ? 'Narx oʻchirildi' : 'Buyum oʻchirildi'); return 'joyida'; };
+  KOR.ijbuy = (x) => {
+    const T = J.tariflar(), hq = J.narxHuq(x.X), br = brNomi(x.br), bor = new Set(T.map((t) => t.t.nom));
+    return { t: x.id ? 'Buyumni oʻzgartirish' : 'Yangi buyum', h: '<form class="m ij-w" style="padding:0">' + maydon(x, 'nom', 'Nomi', { ph: x.ph, max: 60 }) + maydon(x, 'n', br ? 'Nechta bor: ' + br : 'Nechta bor', { im: 'numeric', ph: '1' })
+      + '<h3 id="ij-t">Narxi</h3>' + (T.length ? '<div class="ij-i">' + T.map((t) => '<button type="button" class="ij-e" data-a="ijbn" data-v="' + t.id + '" aria-pressed="' + (!x.yn && x.t === t.id) + '"><span><b>' + e(t.t.nom) + '</b><small>' + e(gapT(t.t)) + '</small></span>' + (!x.yn && x.t === t.id ? ic('ok') : '') + '</button>').join('') + (hq ? '<button type="button" class="ij-e" data-a="ijbn" data-v="" aria-pressed="' + !!x.yn + '"><span><b>Yangi narx</b></span>' + ic(x.yn ? 'ok' : 'plus') + '</button>' : '') + '</div>' : '')
+      + (x.yn ? (T.length ? chips('Namuna', ['kichik', 'orta', 'lesa'].filter((k) => !bor.has(til(NAMUNA[k].t))).map((k) => chip('ijbnm', k, NAMUNA[k].t, 0)).join('')) : '') + narxH(x) + (x.tur === 'kun' ? '' : maydon(x, 'tnom', 'Narx guruhi nomi (shart emas)', { ph: 'Masalan: Kichik asbob', max: 40 }) + '<p class="km-h">Shu narxdagi boshqa asboblarga ham bir bosishda tanlanadi.</p>') : '')
+      + ochma('ijbqs', x.qs, 'Yoʻqolsa va garov') + (x.qs ? pulM(x, 'jar', 'Yoʻqolsa, bir donasi uchun olinadi, soʻm (shart emas)') + pulM(x, 'gar', 'Odatda olinadigan garov puli, soʻm (shart emas)') : '')
+      + xatoQ(x) + btn('ijbsaq', 'Saqlash', { ok: 1 }) + (x.id ? ochirH(x, 'Buyum oʻchirilsinmi?', 'Eski ijaralar tarixi saqlanib qoladi.') : '') + '</form>' };
+  };
+  AM.ijbn = (v, x) => { x.err = ''; x.yn = v ? 0 : 1; x.t = v || x.t; };
+  AM.ijbnm = (v, x) => { x.err = ''; const N = NAMUNA[v]; x.tnom = v === 'lesa' ? '' : til(N.t); narxOch(x, N.tur, N.R.map((r) => [typeof r[0] === 'string' ? til(r[0]) : r[0], r[1]])); };
+  AM.ijbqs = (v, x) => { x.qs = x.qs ? 0 : 1; };
+  KI.ijbuy = (x, nom) => { tuzatdi(x); if (nom === 'n') songina(x, 'n'); if (nom === 'jar' || nom === 'gar') xona(x, nom); narxKI(x, nom); };
+  AM.ijbsaq = (v, x) => {
+    x.err = ''; const n = summa(x.n);
+    if (!x.nom.trim()) return xatoda(x, { err: 'Buyumning nomini yozing', maydon: 'nom' });
+    if (!n && !x.id) return xatoda(x, { err: 'Nechta borligini yozing', maydon: 'n' });
+    if (x.yn) { const r = J.tarifSaqla(x.X, Object.assign({ nom: (x.tur !== 'kun' && x.tnom.trim()) || x.nom }, narxT(x))); if (!r.ok) return xatoda(x, r.maydon === 'nom' ? { err: r.err, maydon: x.tur === 'kun' ? 'nom' : 'tnom' } : r); x.t = r.id; x.yn = 0; }          // narxi yozildi: keyingi xatoda u ikkinchi marta qoʻshilmaydi
+    const r = J.buyumSaqla(x.X, { id: x.id, nom: x.nom, t: x.t, n, br: x.br, jar: summa(x.jar), gar: summa(x.gar) });
+    if (!r.ok) { if (r.maydon === 'jar' || r.maydon === 'gar') x.qs = 1; return xatoda(x, r); }
+    O.orqa(); O.toast(x.id ? 'Buyum saqlandi' : 'Buyum qoʻshildi'); return 'joyida';
+  };
+  KOR.ijtar = (x) => {
+    const t = J.tariflar().find((z) => z.id === x.id); if (!t) return { t: 'Narx guruhi', h: '<div class="bosh">Bu narx guruhi oʻchirilgan.</div>' };
+    return { t: 'Narxni oʻzgartirish', h: '<form class="m ij-w" style="padding:0">' + maydon(x, 'nom', 'Narx guruhi nomi', { max: 40 }) + narxH(x) + (t.n ? '<p class="x">' + e('Bu narx ' + t.n + ' ta buyumda. Hozir ijaradagilari olingan paytdagi narxda hisoblanadi.') + '</p>' : '') + xatoQ(x) + btn('ijtsaq', 'Saqlash', { ok: 1 }) + (t.n ? '' : ochirH(x, 'Narx oʻchirilsinmi?')) + '</form>' };
+  };
+  KI.ijtar = (x, nom) => { tuzatdi(x); narxKI(x, nom); };
+  AM.ijtsaq = (v, x) => { const r = J.tarifSaqla(x.X, Object.assign({ id: x.id, nom: x.nom }, narxT(x))); if (!r.ok) return xatoda(x, r); O.orqa(); O.toast('Narx saqlandi'); return 'joyida'; };
+
+  // ---------------------------------------------------------------- ijaraga berish
+  function berish(o) {
+    o = o || {}; const X = o.X || QX(); if (X && X.get) X.get();
+    const J_ = J.joylar(X), br = o.br || (J_.indexOf(A.joy(X, B().load())) >= 0 ? A.joy(X, B().load()) : J_[0]), R = br ? A.mumkin(X, 'ijara', br) : { ok: false, err: 'Ijaraga berish huquqi sizga ochilmagan' }, t = R.ok ? J.tosiq() : R.err;
+    if (t) { O.toast(nuqta(t)); return false; }
+    if (!J.buyumlar().length) { O.och('ij', { X, f: 'ochiq', q: '', br: '' }); return true; }
+    const x = { X, br, L: [], iz: '', rj: '', ism: o.ism || '', tel: o.tel || '', cu: o.cu || '', gq: 0, gp: '', gt: 0, gk: 'naqd', pas: 0, bq: 0, buy: '', tq: 0, ts: '', tt: 0, tk: 'naqd', yq: 0, vq: 0, izoh: '', pl: 1 };
+    vaqtQ(x, 'r', hozir() + KUN); vaqtQ(x, 'a', hozir()); O.och('ijber', x); return true;
+  }
+  const narxQ = (t) => (t.tur === 'kun' ? 'bir kuni ' + som(t.p) : gapT(t)), turT = (h, v) => (h.t.tur === 'kun' ? h.t.V[v] || h.t.V[0] : null), nomT = (h, v) => { const z = turT(h, v); return h.h.nom + (z && z[0] ? ' (' + z[0] + ')' : ''); };
+  function plitka(x) {
+    const s = (x.iz || '').trim(), L = [], n = x.pn || 12; J.buyumlar(x.br, s).forEach((b) => { if (b.t && (b.bor || s)) (b.t.tur === 'kun' ? b.t.V : [0]).forEach((v, i) => L.push({ b, i })); });
+    L.sort((a, b) => (b.b.ozod > 0) - (a.b.ozod > 0));
+    return (L.length ? '<div class="ij-pl">' + L.slice(0, n).map(({ b, i }) => '<button type="button" class="ij-g" data-a="ijb1" data-v="' + b.id + '|' + i + '" aria-pressed="' + x.L.some((l) => l.i === b.id && l.v === i) + '"><span><b>' + e(nomT(b, i)) + '</b><small>' + e(b.t.tur === 'kun' ? narxQ({ tur: 'kun', p: turT(b, i)[1] }) : gapT(b.t)) + '</small></span><small class="' + (b.ozod ? 'ok' : 'wr') + '">' + e(b.ozod ? b.ozod + ' ta boʻsh' : b.qachon > hozir() ? 'Boʻshi yoʻq, ' + qachon(b.qachon) + ' qaytadi' : 'Boʻshi yoʻq') + '</small></button>').join('') + '</div>' : '<div class="bosh">' + e(s ? '«' + s + '» topilmadi.' : 'Bu filialda ijaraga beriladigan buyum yoʻq.') + '</div>')
+      + (L.length > n ? btn('ijbk', 'Yana ' + (L.length - n) + ' ta', { c: 'k q' }) : '');
+  }
+  // tanlangan qatorlar: soni yozsa ham, bossa ham boʻladi (lesa 40 dona ketadi). Boʻshi yetmasa toʻsilmaydi, aytiladi
+  const yetmas = (x, M, l) => { const b = M[l.i], n = x.L.reduce((a, y) => a + (y.i === l.i ? y.n : 0), 0); return b && n > b.ozod ? (b.ozod ? 'Boʻsh turgani ' + b.ozod + ' ta, sonini tekshiring' : 'Roʻyxatda boʻshi yoʻq, tekshiring') : ''; };
+  const qadam = (nom, v, kam, t) => '<div class="ij-q"><button type="button" data-a="ijson" data-v="' + nom + '|-1" aria-label="' + e(t + ': kamaytirish') + '">' + ic(kam) + '</button><input type="text" name="' + nom + '" data-f0 inputmode="numeric" autocomplete="off" aria-label="' + e(t) + '" value="' + v + '"><button type="button" data-a="ijson" data-v="' + nom + '|1" aria-label="' + e(t + ': koʻpaytirish') + '">' + ic('plus') + '</button></div>';
+  function tanlangan(x) {
+    const M = {}; J.buyumlar(x.br).forEach((b) => { M[b.id] = b; }); x.L = x.L.filter((l) => M[l.i] && M[l.i].t);
+    return x.L.length ? '<div class="c ij-x">' + x.L.map((l, k) => { const b = M[l.i], y = yetmas(x, M, l); return '<div class="ij-y"><div><b>' + e(nomT(b, l.v)) + '</b><small>' + e(b.t.tur === 'kun' ? narxQ({ tur: 'kun', p: turT(b, l.v)[1] }) : gapT(b.t)) + '</small><small class="wr" id="ij-y' + k + '"' + (y ? '' : ' hidden') + '>' + e(y) + '</small></div>' + qadam('n' + k, l.n, l.n > 1 ? 'minus' : 'x', nomT(b, l.v)) + '</div>'; }).join('') + '</div>' : '';
+  }
+  // qaytarish vaqti uchun tayyor tugmalar: tanlangan buyumlarning narx pogʻonalari va kunlar (daqiqada)
+  function muddatlar(x) {
+    const M = new Set([1440, 2880, 4320]); let kun = 0;
+    x.L.forEach((l) => { const h = J.buyum(l.i), t = h && J.tarif(h.t); if (!t) return; if (t.tur === 'kun') kun = 1; else t.P.forEach((p) => M.add(p[0] * 60)); });
+    if (kun) [7200, 10080, 14400, 43200].forEach((m) => M.add(m)); if (+x.rj) M.add(+x.rj);
+    return [...M].sort((a, b) => a - b);
+  }
+  function hisobB(x) {
+    const q = J.qatorlar(x.L), L = q.L || [], at = x.vq ? Math.min(vaqtO(x, 'a'), hozir()) : hozir(), reja = x.rj === 'b' ? vaqtO(x, 'r') : +x.rj > 0 ? at + +x.rj * DQ : 0, R = L.length && reja > at ? J.rejaPuli(L, at, reja) : null;
+    if (!x.gt) { const g = x.L.reduce((a, l) => a + (+(J.buyum(l.i) || {}).gar || 0) * l.n, 0); x.gp = g ? pul(g) : ''; } if (!x.tt) x.ts = R ? pul(R.sum) : '';
+    const tol = x.tq ? summa(x.ts) : 0, gp = x.gq ? summa(x.gp) : 0;
+    return { at, reja, R, tol, gp, ol: tol + gp };
+  }
+  const muddatT = (x, K) => (!K.reja ? (x.rj === '0' ? '<p class="km-h">Muddati yozilmaydi: kechiksa, ilova eslatmaydi.</p>' : '') : K.reja <= K.at ? '<div class="km-o wr"><p>Qaytarish vaqti berilgan vaqtdan keyin boʻlsin.</p></div>' : '<div class="km-o"><p>' + e('Qaytishi: ' + qachon(K.reja)) + '</p>' + (K.R && x.L.length ? '<p>' + e('Ijara puli: ' + som(K.R.sum)) + '</p>' : '') + '</div>');
+  const pastB = (x, K) => bosQ(x, '<div class="ij-j"><span>' + (K.ol ? 'Hozir olasiz' : K.R ? 'Qaytarganda toʻlaydi' : 'Ijara puli qaytarganda hisoblanadi') + '</span>' + (K.ol ? '<b>' + som(K.ol) + '</b>' : K.R ? '<b>' + som(K.R.sum) + '</b>' : '') + '</div>');
+  // avval ijaraga olganlar va mijozlar roʻyxatidan oʻxshashlari; tanlangani boʻlsa — uning tarixi
+  function odamlar(x) {
+    const s = x.ism.trim(), d = x.tel.replace(/\D/g, ''), L = [], bor = new Set(), N = B().norm; if (x.cu || (s.length < 2 && d.length < 4) || (d.length >= 9 && J.mijozniki('', x.tel).n)) return [];
+    const q = (c) => { const k = String(c.tel || '').replace(/\D/g, '').slice(-9) || N(c.ism); if (L.length < 4 && !bor.has(k) && !(N(c.ism) === N(s) && (c.tel || '') === A.telF(x.tel))) { bor.add(k); L.push(c); } };
+    const mos = (tel) => d.length < 4 || String(tel || '').replace(/\D/g, '').indexOf(d.slice(-9)) >= 0;
+    (B().haq && B().haq() ? A.mijozlar(s || x.tel) : []).filter((c) => mos(c.tel)).slice(0, 8).forEach((c) => q({ cu: c.id, ism: c.name, tel: c.tel }));
+    J.royxat(x.X, {}).sort((a, b) => b.r.at - a.r.at).forEach(({ r }) => { if (L.length < 4 && mos(r.tel) && (!s || N(r.ism).indexOf(N(s)) >= 0)) q({ cu: r.cu, ism: r.ism, tel: r.tel }); });
+    return L;
+  }
+  function kimH(x) {
+    const L = odamlar(x); x.tak = L; if (L.length) return '<div class="ij-i">' + L.map((c, i) => '<button type="button" class="ij-e" data-a="ijkim" data-v="' + i + '">' + ic('odam') + '<span><b>' + e(c.ism || c.tel) + '</b>' + (c.ism && c.tel ? '<small>' + e(c.tel) + '</small>' : '') + '</span></button>').join('') + '</div>';
+    const M = x.cu || x.tel.replace(/\D/g, '').length >= 9 ? J.mijozniki(x.cu, x.tel) : null; if (!M || !M.n) return '';
+    const G = [M.ochiq ? 'Hozir unda ' + M.dona + ' dona buyum bor' + (M.kech ? ', muddati oʻtgan.' : '.') : '', M.qarz ? 'Toʻlanmagan ijara puli: ' + som(M.qarz) + '.' : '', M.jar ? 'Avval jarima yozilgan: ' + som(M.jar) + '.' : ''].filter(Boolean);
+    return '<div class="km-o' + (M.kech ? ' bad' : G.length ? ' wr' : '') + '">' + (G.length ? G : ['Oldin ' + M.n + ' marta ijaraga olgan, hammasini qaytargan.']).map((t) => '<p>' + e(t) + '</p>').join('') + '</div>';
+  }
+  KOR.ijber = (x) => {
+    const K = hisobB(x), J_ = J.joylar(x.X), b = kn(hozir()), k = J.buyumlar(x.br).length, cu = B().haq && B().haq() && Object.keys(B().load().cu || {}).length; x.L.forEach((l, i) => { x['n' + i] = String(l.n); });
+    const chap = (J_.length > 1 ? tanlovF(x, 'br', 'Qaysi filialdan', J_.map((z) => [z, brNomi(z)])) : '') + '<h3 id="ij-L">Nima berasiz?</h3>' + tanlangan(x)
+      + (x.pl ? (k > 8 ? kirit(x, 'iz', 'Buyum qidirish', { yor: 1, ph: 'Buyum nomini yozing' }) : '') + '<div id="ij-pl">' + plitka(x) + '</div>' : btn('ijbp', 'Yana buyum qoʻshish', { c: 'k q', i: 'plus' }));
+    const ong = '<h3 id="ij-reja">Qachon qaytaradi?</h3>' + chips('Qachon qaytaradi', muddatlar(x).map((m) => chip('ijbr1', m, m < 1440 ? m / 60 + ' soat' : m / 1440 + ' kun', x.rj === String(m))).join('') + chip('ijbr1', 'b', 'Boshqa vaqt', x.rj === 'b') + chip('ijbr1', '0', 'Nomaʼlum', x.rj === '0'), 'ij-d') + (x.rj === 'b' ? vaqtT(x, 'r', b, b + 90) : '') + '<div id="ij-mt">' + muddatT(x, K) + '</div>'
+      + '<div class="ij-o"><h3>Kimga?</h3>' + (cu ? btn('ijmt', 'Mijozlardan tanlash', { c: 'k q', i: 'odam' }) : '') + '</div>' + '<div class="km-2">' + maydon(x, 'ism', 'Ismi', { max: 80 }) + maydon(x, 'tel', 'Telefon raqami', { tur: 'tel', im: 'tel', ph: '+998 90 123 45 67', max: 24 }) + '</div><div id="ij-km">' + kimH(x) + '</div>'
+      + '<h3>Garovga nima oldingiz?</h3>' + chips('Garov', chip('ijbg', 'gq', 'Pul', x.gq) + chip('ijbg', 'pas', 'Pasport', x.pas) + chip('ijbg', 'bq', 'Boshqa buyum', x.bq)) + (x.pas ? '<div class="st wr" id="ij-pq">' + ic('ogoh', 26) + '<span>Pasport yoki ID-kartani garovga olish qonunan taqiqlangan, jarimasi bor. Pul yoki boshqa buyum olganingiz maʼqul.</span></div>' : '') + (x.gq ? pulM(x, 'gp', 'Garov puli, soʻm') + naqd(x, 'gk', 'Garov puli qanday olindi') : '') + (x.bq ? maydon(x, 'buy', 'Garovga qoldirgan buyumi', { ph: 'Masalan: Samsung telefon', max: 80 }) : '')
+      + '<h3>Ijara puli qachon?</h3>' + chips('Ijara puli qachon', chip('ijbt1', '0', 'Qaytarganda', !x.tq) + chip('ijbt1', '1', 'Hozir', x.tq)) + (x.tq ? pulM(x, 'ts', 'Hozir olinadigan ijara puli, soʻm') + naqd(x, 'tk', 'Ijara puli qanday olindi') : '')
+      + ochma('ijby', x.yq, 'Berilgan vaqti va izoh') + (x.yq ? chips('Qachon berildi', chip('ijbv', '0', 'Hozir berildi', !x.vq) + chip('ijbv', '1', 'Oldinroq berilgan', x.vq)) + (x.vq ? '<div id="ij-at">' + vaqtT(x, 'a', b - 30, b) + '</div>' : '') + maydon(x, 'izoh', 'Izoh (shart emas)', { max: 200 }) : '');
+    return { t: 'Ijaraga berish', keng: 1, h: '<div class="ij-2 ij-w"><div class="ij-c">' + chap + '</div><div class="ij-c">' + ong + '</div></div>', past: '<div class="ij-pb n"><div id="ij-ps" style="display:contents">' + pastB(x, K) + '</div>' + btn('ijbsq', 'Ijaraga berish', { i: 'ok' }) + '</div>' };
+  };
+  const yangiB = (x) => { const K = hisobB(x), y = (n) => { const i = ildiz('input[name="' + n + '"]'); if (i && i.value !== x[n]) i.value = x[n]; }; if (!x.gt) y('gp'); if (!x.tt) y('ts'); almash('ij-mt', muddatT(x, K)); almash('ij-ps', pastB(x, K)); };
+  const tor = () => W.innerWidth < 900;
+  AM.ijb1 = (v, x) => { x.err = ''; const p = v.split('|'), l = x.L.find((z) => z.i === p[0] && z.v === +p[1]); if (l) l.n++; else x.L.push({ i: p[0], v: +p[1], n: 1 }); if (tor()) { x.pl = 0; x.iz = ''; setTimeout(() => { const i = ildiz('#ij-L'); if (i) i.scrollIntoView({ block: 'start' }); }, 0); } };
+  AM.ijbp = (v, x) => { x.pl = 1; };
+  AM.ijbk = (v, x) => { x.pn = (x.pn || 12) + 30; };
+  // sonni oʻzgartirish: berishda n<qator>, qaytarishda o|b|y<qator>
+  AM.ijson = (v, x) => {
+    x.err = ''; const p = v.split('|'), m = /^([noby])(\d+)$/.exec(p[0]), d = +p[1]; if (!m) return;
+    if (m[1] !== 'n') { qaytSon(x, m[1], +m[2], x.Q[+m[2]][QM[m[1]]] + d); return; }
+    const l = x.L[+m[2]]; if (!l) return; l.n += d; if (l.n < 1) x.L.splice(+m[2], 1); if (!x.L.length) x.pl = 1;
+  };
+  AM.ijbr1 = (v, x) => { x.err = ''; x.rj = v; };
+  AM.ijmt = (v, x) => { S.mijozlar({ X: x.X, br: x.br, tanla: (c) => { if (!c) return; x.cu = c.id; x.ism = c.name || ''; x.tel = c.tel || ''; const V = O.holat(); if (V && V.x === x) O.chiz(); } }); return 'joyida'; };
+  AM.ijkim = (v, x) => { const c = (x.tak || [])[+v]; if (!c) return; x.err = ''; x.cu = c.cu || ''; x.ism = c.ism || ''; x.tel = c.tel || ''; };
+  AM.ijbg = (v, x) => { x.err = ''; x[v] = x[v] ? 0 : 1; if (v === 'pas' && x.pas) setTimeout(() => { const i = ildiz('#ij-pq'); if (i) i.scrollIntoView({ block: 'nearest' }); }, 0); };
+  AM.ijbt1 = (v, x) => { x.err = ''; x.tq = +v; x.tt = 0; };
+  AM.ijby = (v, x) => { x.yq = x.yq ? 0 : 1; if (!x.yq) x.vq = 0; };
+  AM.ijbv = (v, x) => { x.err = ''; x.vq = +v; };
+  let oT = 0;
+  KI.ijber = (x, nom) => {
+    tuzatdi(x); const m = /^n(\d+)$/.exec(nom);
+    if (nom === 'br') { x.L = []; x.pl = 1; O.chiz(); return; } if (nom === 'iz') { almash('ij-pl', plitka(x)); return; }
+    if (m) { const l = x.L[+m[1]], n = songina(x, nom); if (l) { l.n = n; const M = {}; J.buyumlar(x.br).forEach((b) => { M[b.id] = b; }); x.L.forEach((y, k) => { const t = yetmas(x, M, y), i = ildiz('#ij-y' + k); if (i) { i.hidden = !t; almash('ij-y' + k, e(t)); } }); } }
+    if (nom === 'gp') { x.gt = 1; xona(x, nom); } if (nom === 'ts') { x.tt = 1; xona(x, nom); }
+    if (nom === 'ism' || nom === 'tel') { x.cu = ''; clearTimeout(oT); oT = setTimeout(() => { const V = O.holat(); if (V && V.x === x) almash('ij-km', kimH(x)); }, 120); return; }
+    yangiB(x);
+  };
+  const mijozT = (tel) => { const d = String(tel || '').replace(/\D/g, '').slice(-9), C = B().load().cu || {}; return d.length === 9 ? Object.keys(C).find((k) => C[k] && !C[k].del && String(C[k].tel || '').replace(/\D/g, '').slice(-9) === d) || '' : ''; };
+  AM.ijbsq = (v, x) => {
+    x.err = ''; const K = hisobB(x), L = x.L.filter((l) => l.n > 0);
+    if (!L.length) return xatoda(x, { err: 'Nima berilayotganini tanlang', maydon: 'L' });
+    if (x.rj === '') return xatoda(x, { err: 'Qachon qaytarishini tanlang. Aniq boʻlmasa, «Nomaʼlum» ni bosing', maydon: 'reja' });
+    if (x.gq && !K.gp) return xatoda(x, { err: 'Garov pulini yozing', maydon: 'gp' });
+    if (x.bq && !x.buy.trim()) return xatoda(x, { err: 'Garovga nima qoldirganini yozing', maydon: 'buy' });
+    if (x.tq && !K.tol) return xatoda(x, { err: 'Hozir olinadigan pulni yozing', maydon: 'ts' });
+    const r = J.ber(x.X, { br: x.br, cu: x.cu || mijozT(x.tel), ism: x.ism, tel: x.tel, L, at: x.vq ? K.at : 0, reja: K.reja, gar: { pul: K.gp, pay: x.gk, pas: x.pas, buy: x.bq ? x.buy : '' }, tol: { sum: K.tol, pay: x.tk }, izoh: x.izoh });
+    if (!r.ok) { if (r.maydon === 'at') x.yq = 1; return xatoda(x, r); }
+    O.och('ijk', { X: x.X, id: r.id, yangi: 1 }, { almash: 1 }); O.toast('Ijaraga berildi: №' + r.no); return 'joyida';
+  };
+
+  // ---------------------------------------------------------------- qaytarib olish
+  const QM = { o: 'ok', b: 'buz', y: 'yoq' };
+  function qaytarish(X, id) {
+    const r = J.ol(id); if (!r) { O.toast('Bu ijara yozuvi topilmadi'); return; }
+    const R = A.mumkin(X, 'ijara', r.br), t = R.ok ? J.tosiq() : R.err; if (t) { O.toast(nuqta(t)); return; }
+    // qaytgan vaqt — oyna ochilgan payt: shakl toʻldirilguncha yana bir soat boshlanib, summa oʻzgarib qolmasin
+    const z = hozir(), T = J.holat(r, z); if (!T.qol) { O.toast('Bu ijaradagi hamma buyum qaytgan'); return; }
+    const x = { X, id, z, Q: T.L.filter((l) => l.qol > 0).map((l) => ({ i: l.i, ok: l.qol, buz: 0, yoq: 0, oz: 0, och: 0, yt: 0 })), sum: '', sq: 0, sab: '', vq: 0, pay: 'naqd', kq: 0, tol: '' };
+    vaqtQ(x, 'q', z); O.och('ijqay', x);
+  }
+  // uchala son birga buyumning ijaradagi sonidan oshmaydi: bittasi koʻpaysa, «butun» kamayadi
+  function qaytSon(x, h, k, n) {
+    const q = x.Q[k], l = J.holat(J.ol(x.id)).L[q.i], f = QM[h], qol = l.qol; q[f] = Math.max(0, Math.min(qol, n));
+    let ort = q.ok + q.buz + q.yoq - qol; ['ok', 'yoq', 'buz'].forEach((y) => { if (y === f || ort <= 0) return; const d = Math.min(q[y], ort); q[y] -= d; ort -= d; });
+    jarimaQ(x, k);
+  }
+  // yoʻqolgan buyumning puli kartochkasidan olinadi (odam oʻzi yozmagan boʻlsa)
+  function jarimaQ(x, k) { const q = x.Q[k], r = J.ol(x.id), h = J.buyum(r.L[q.i].i); if (!q.yt) x['yj' + k] = q.yoq && h && h.jar ? pul(h.jar * q.yoq) : ''; }
+  const qaytL = (x) => { const L = []; x.Q.forEach((q, k) => { if (q.ok) L.push([q.i, q.ok, 'ok', 0]); if (q.buz) L.push([q.i, q.buz, 'buz', q.oz ? 0 : summa(x['bj' + k]), q.oz ? 1 : 0]); if (q.yoq) L.push([q.i, q.yoq, 'yoq', summa(x['yj' + k])]); }); return L; };
+  const qaytO = (x) => ({ at: x.vq ? vaqtO(x, 'q') : x.z, L: qaytL(x), sum: x.sq ? summa(x.sum) : undefined, tol: x.kq ? summa(x.tol) : undefined, gar: x.gar, pas: x.pas, buy: x.buy, pay: x.pay, sab: x.sq ? x.sab : '' });
+  function qaytQ(x, r, T) {
+    return x.Q.map((q, k) => {
+      const l = T.L[q.i], bir = l.qol === 1, qolgan = l.qol - q.ok - q.buz - q.yoq, s = (h, t) => { x[h + k] = String(q[QM[h]]); return '<div class="ij-o"><span>' + e(t) + '</span>' + qadam(h + k, q[QM[h]], 'minus', l.nom + ', ' + t) + '</div>'; };
+      const hol = q.buz ? 'b' : q.yoq ? 'y' : q.ok ? 'o' : '';
+      return '<div class="ij-y"><div><b>' + e(l.nom) + '</b><small>' + e([bir ? '' : 'Ijarada ' + l.qol + ' ta', l.l.t.tur === 'kun' ? narxQ(l.l.t) : gapT(l.l.t)].filter(Boolean).join(', ')) + '</small></div><div class="ij-z">'
+        + (bir ? chips(l.nom + ' holati', chip('ijqh', k + '|o', 'Butun', hol === 'o') + chip('ijqh', k + '|b', 'Buzilgan', hol === 'b') + chip('ijqh', k + '|y', 'Yoʻqolgan', hol === 'y') + (x.Q.length > 1 ? chip('ijqh', k + '|', 'Hali qaytmadi', hol === '') : ''))
+          : s('o', 'Butun qaytdi') + (q.och || q.buz || q.yoq ? s('b', 'Buzilgani') + s('y', 'Yoʻqolgani') : btn('ijqb', 'Buzilgan yoki yoʻqolgani bor', { c: 'k q', v: String(k) })) + '<small class="wr" id="ij-q' + k + '"' + (qolgan > 0 ? '' : ' hidden') + '>' + e(qolgan + ' tasi hali ijarada qoladi') + '</small>')
+        + (q.buz ? chips('Buzilgani uchun', chip('ijqo', k + '|0', 'Jarima olinadi', !q.oz) + chip('ijqo', k + '|1', 'Mijoz oʻzi tuzatib beradi', q.oz)) + (q.oz ? '' : pulM(x, 'bj' + k, 'Buzilgani uchun jarima, soʻm')) : '') + (q.yoq ? pulM(x, 'yj' + k, 'Yoʻqolgani uchun olinadi, soʻm') : '') + '</div></div>';
+    }).join('');
+  }
+  const qatorT = (l) => l.nom + ': ' + l.gap + (l.n > 1 ? ' × ' + l.n + ' dona' : '') + ' = ' + pul(l.sum) + ' soʻm';
+  // hisob qayerdan chiqqani va uni qoʻlda oʻzgartirish: yakuniy soʻz qabul qilayotgan odamniki
+  function izohH(x, K) {
+    const C = K.oldin && K.tavsiya !== K.hisob ? [['t', 'Toʻlangani qolsin: ' + pul(K.tavsiya), K.sum === K.tavsiya], ['h', 'Hisob boʻyicha: ' + pul(K.hisob), K.sum === K.hisob]] : K.sum !== K.hisob ? [['h', 'Hisob boʻyicha: ' + pul(K.hisob), 0]] : [];
+    return (K.X.length ? '<div class="km-o"><p>' + e(J.davr(K.m) + ' turdi') + '</p>' + K.X.map((l) => '<p>' + e(bus(qatorT(l))) + '</p>').join('') + '</div>' : '') + (C.length ? chips('Ijara puli', C.map((c) => chip('ijqr', c[0], bus(c[1]), c[2])).join('')) : '');
+  }
+  function jadvalH(K) {
+    const q = (t, n, j) => '<div' + (j ? ' class="j"' : '') + '><span>' + e(t) + '</span>' + (n === '' ? '' : '<b>' + (n < 0 ? '−' : '') + som(Math.abs(n)) + '</b>') + '</div>';
+    return q('Ijara puli', K.sum) + (K.jar ? q('Jarima', K.jar) : '') + (K.S.qarz > 0 ? q('Oldin toʻlanmagani', K.S.qarz) : '') + (K.oldin ? q('Oldindan toʻlangan', -K.oldin) : '') + (K.garovdan ? q('Garov pulidan olinadi', -K.garovdan) : '') + (K.qoldi ? q('Keyin toʻlaydi', -K.qoldi) : '')
+      + (K.tol ? q('Mijozdan olasiz', K.tol, 1) : K.ber ? q('Mijozga qaytarasiz', K.ber, 1) : q(K.qoldi ? 'Hozir pul olinmaydi' : 'Hisob teng, pul olinmaydi', '', 1)) + (K.gp > 0 && !K.yop ? q('Garov puli doʻkonda qoladi', K.gp) : '');
+  }
+  const pastQ = (x, K) => bosQ(x, '<div class="ij-j' + (K.ber && !K.tol ? ' ok' : '') + '"><span>' + (!K.L.length ? 'Nechta qaytganini belgilang' : K.tol ? 'Mijozdan olasiz' : K.ber ? 'Mijozga qaytarasiz' : K.qoldi ? 'Keyin toʻlaydi' : 'Pul olinmaydi') + '</span>' + (K.L.length && (K.tol || K.ber || K.qoldi) ? '<b>' + som(K.tol || K.ber || K.qoldi) + '</b>' : '') + '</div>');
+  KOR.ijqay = (x) => {
+    const r = J.ol(x.id); if (!r) return yoqR(); const T = J.holat(r, x.z), K = J.qabulHisob(r, qaytO(x)), b = kn(hozir()); if (!T.qol) return { t: 'Qaytarib olish', h: '<div class="bosh">Bu ijaradagi hamma buyum qaytgan.</div>' };
+    if (!x.sq) x.sum = pul(K.tavsiya);
+    const chap = '<div class="ij-o"><p><b>' + e(J.kimi(r)) + '</b><br><span>' + e('№' + r.no + ', ' + qachon(r.at) + ' dan beri') + '</span></p></div><h3 id="ij-L">Nima qaytdi?</h3><div class="c ij-x">' + qaytQ(x, r, T) + '</div>'
+      + '<h3>Qachon qaytdi?</h3>' + chips('Qachon qaytdi', chip('ijqv', '0', 'Hozir, ' + hm(x.z), !x.vq) + chip('ijqv', '1', 'Oldinroq', x.vq)) + (x.vq ? '<div id="ij-at">' + vaqtT(x, 'q', Math.max(kn(r.at), b - 60), b) + '</div>' : '');
+    const G = (T.gp > 0 ? kalit('ijqg', 'gar', K.yop, 'Garov pulini hisobga olish', som(T.gp) + ' doʻkonda turibdi') : '') + (T.pas ? kalit('ijqg', 'pas', K.pas, 'Pasport qaytarildi') : '') + (T.buy ? kalit('ijqg', 'buy', K.buy, 'Garovdagi buyum qaytarildi', T.buy) : '');
+    const ong = '<h3>Ijara puli</h3>' + katta(x, 'sum', 'Ijara puli') + '<p class="km-h" style="text-align:center;margin-top:-6px">Summani oʻzgartirsangiz boʻladi.</p><div id="ij-iz" class="ij-i">' + izohH(x, K) + '</div>' + (x.sq ? maydon(x, 'sab', 'Nega oʻzgardi (shart emas)', { ph: 'Masalan: 10 daqiqa kechikdi, kechirdik', max: 120 }) : '')
+      + (G ? '<h3>Garov</h3><div class="ij-i">' + G + '</div>' : '') + '<h3>Hisob-kitob</h3><div class="c ij-h" id="ij-hs">' + jadvalH(K) + '</div>'
+      + (K.ol ? chips('Qachon toʻlaydi', chip('ijqk', '0', 'Hammasini hozir', !x.kq) + chip('ijqk', '1', 'Keyin toʻlaydi', x.kq)) + (x.kq ? pulM(x, 'tol', 'Hozir qancha beradi, soʻm (bermasa, boʻsh qoldiring)') : '') : '') + (K.ol || K.ber ? naqd(x, 'pay', 'Pul qanday') : '');
+    return { t: 'Qaytarib olish', keng: 1, h: '<div class="ij-2 ij-w"><div class="ij-c">' + chap + '</div><div class="ij-c">' + ong + '</div></div>', past: '<div class="ij-pb n"><div id="ij-ps" style="display:contents">' + pastQ(x, K) + '</div>' + btn('ijqsq', 'Qabul qilish', { i: 'ok' }) + '</div>' };
+  };
+  // yozilayotganda faqat hisob yangilanadi, yozuv joyi qimirlamaydi
+  function yangiQ(x) {
+    const r = J.ol(x.id); if (!r) { O.chiz(); return; } const K = J.qabulHisob(r, qaytO(x)), i = ildiz('input[name="sum"]'); if (!x.sq) { x.sum = pul(K.tavsiya); if (i && i.value !== x.sum) i.value = x.sum; }
+    almash('ij-iz', izohH(x, K)); almash('ij-hs', jadvalH(K)); almash('ij-ps', pastQ(x, K));
+  }
+  AM.ijqayt = (id, x) => { qaytarish(x.X, id); return 'joyida'; };
+  AM.ijqh = (v, x) => { x.err = ''; const p = v.split('|'), q = x.Q[+p[0]]; q.ok = p[1] === 'o' ? 1 : 0; q.buz = p[1] === 'b' ? 1 : 0; q.yoq = p[1] === 'y' ? 1 : 0; jarimaQ(x, +p[0]); };
+  AM.ijqb = (v, x) => { x.Q[+v].och = 1; };
+  AM.ijqo = (v, x) => { const p = v.split('|'); x.Q[+p[0]].oz = +p[1]; };
+  AM.ijqv = (v, x) => { x.err = ''; x.vq = +v; };
+  AM.ijqr = (v, x) => { x.err = ''; const K = J.qabulHisob(J.ol(x.id), qaytO(x)); if (v === 't' || K.tavsiya === K.hisob) { x.sq = 0; x.sab = ''; } else { x.sq = 1; x.sum = pul(K.hisob); } };
+  AM.ijqg = (v, x) => { x.err = ''; const K = J.qabulHisob(J.ol(x.id), qaytO(x)); x[v] = (v === 'gar' ? K.yop : K[v]) ? 0 : 1; };
+  AM.ijqk = (v, x) => { x.err = ''; x.kq = +v; x.tol = ''; };
+  KI.ijqay = (x, nom) => {
+    tuzatdi(x); const m = /^([oby])(\d+)$/.exec(nom), j = /^([by])j(\d+)$/.exec(nom);
+    if (nom === 'sab') return; if (/^q[ksm]$/.test(nom)) { O.chiz(); return; }
+    if (m) { const k = +m[2], old = x.Q[k][QM[m[1]]]; qaytSon(x, m[1], k, songina(x, nom)); const q = x.Q[k]; if (m[1] !== 'o' && !old !== !q[QM[m[1]]]) { O.chiz(); return; } ['o', 'b', 'y'].forEach((h) => { const i = ildiz('input[name="' + h + k + '"]'), s = String(q[QM[h]]); if (i && (h !== m[1] || +i.value > q[QM[h]])) i.value = s; }); const qol = J.holat(J.ol(x.id)).L[q.i].qol - q.ok - q.buz - q.yoq, n = ildiz('#ij-q' + k), yj = ildiz('input[name="yj' + k + '"]'); if (n) { n.hidden = !(qol > 0); almash('ij-q' + k, e(qol + ' tasi hali ijarada qoladi')); } if (yj) yj.value = x['yj' + k] || ''; }
+    if (j) { if (j[1] === 'y') x.Q[+j[2]].yt = 1; xona(x, nom); } if (nom === 'tol') xona(x, nom);
+    if (nom === 'sum') { xona(x, nom); if (!x.sq) { x.sq = 1; O.chiz(); return; } }
+    yangiQ(x);
+  };
+  AM.ijqsq = (v, x) => {
+    x.err = ''; const r = J.qabul(x.X, x.id, qaytO(x)); if (!r.ok) return xatoda(x, r);
+    O.orqa(); O.toast(['Qabul qilindi', r.ol ? 'Mijozdan olindi: ' + som(r.ol) : r.ber ? 'Mijozga qaytarildi: ' + som(r.ber) : '', r.qoldi ? 'Keyin toʻlaydi: ' + som(r.qoldi) : ''].filter(Boolean).join('. '), '', null, 7000); return 'joyida';
+  };
+
+  // ---------------------------------------------------------------- pul olish, garovni qaytarish (qaytarib olishdan boshqa paytda)
+  AM.ijtola = (id, x) => { const r = J.ol(id); if (!r) return undefined; const K = J.tolaHisob(r, {}); O.och('ijtol', { X: x.X, id, sum: K.ochiq || !K.ol ? '' : pul(K.ol), sq: K.ochiq, pay: 'naqd' }); return 'joyida'; };
+  const tolaO = (x) => ({ sum: x.sq ? summa(x.sum) : undefined, pay: x.pay, gar: x.gar, pas: x.pas, buy: x.buy });
+  const tolaH = (x, K) => (x.err ? xatoQ(x) : '<div class="c ij-h">' + [K.ochiq ? '' : ['Toʻlanishi kerak', K.kerak], K.garovdan ? ['Garov pulidan olinadi', -K.garovdan] : '', !K.ochiq && K.qoldi ? ['Yana qoladi', K.qoldi] : '', K.tol ? ['Mijozdan olasiz', K.tol, 1] : K.ber ? ['Mijozga qaytarasiz', K.ber, 1] : ''].filter(Boolean).map((z) => '<div' + (z[2] ? ' class="j"' : '') + '><span>' + e(z[0]) + '</span><b>' + (z[1] < 0 ? '−' : '') + som(Math.abs(z[1])) + '</b></div>').join('') + '</div>');
+  KOR.ijtol = (x) => {
+    const r = J.ol(x.id); if (!r) return yoqR(); const K = J.tolaHisob(r, tolaO(x)), T = K.S; if (!x.sq) x.sum = K.ol ? pul(K.ol) : '';
+    return { t: K.ochiq ? 'Oldindan toʻlov' : K.kerak ? 'Ijara pulini olish' : 'Garovni qaytarish', h: '<form class="m ij-w" style="padding:0"><p><b>' + e(J.kimi(r)) + '</b><br><span>' + e(K.ochiq ? 'Hozirgi hisobi: ' + som(Math.max(0, T.qarz + T.hozir)) + (T.qarz < 0 ? ', oldindan toʻlangani chegirilgan' : '') : '№' + r.no + ', ' + qachon(T.oxir || r.at)) + '</span></p>'
+      + (K.ochiq || K.kerak ? katta(x, 'sum', 'Olinadigan pul') : '') + (T.gp > 0 && !K.ochiq ? kalit('ijtg', 'gar', K.yop, K.kerak ? 'Garov pulini hisobga olish' : 'Garov puli qaytarildi', som(T.gp) + ' doʻkonda turibdi') : '') + (T.pas && !K.ochiq ? kalit('ijtg', 'pas', K.pas, 'Pasport qaytarildi') : '') + (T.buy && !K.ochiq ? kalit('ijtg', 'buy', K.buy, 'Garovdagi buyum qaytarildi', T.buy) : '')
+      + naqd(x, 'pay', 'Pul qanday') + '<div id="ij-th">' + tolaH(x, K) + '</div>' + btn('ijtsq', 'Saqlash', { ok: 1 }) + '</form>' };
+  };
+  KI.ijtol = (x, nom) => { tuzatdi(x); const r = J.ol(x.id); if (!r || nom !== 'sum') return; x.sq = 1; xona(x, nom); almash('ij-th', tolaH(x, J.tolaHisob(r, tolaO(x)))); };
+  AM.ijtg = (v, x) => { x.err = ''; const K = J.tolaHisob(J.ol(x.id), tolaO(x)); x[v] = (v === 'gar' ? K.yop : K[v]) ? 0 : 1; if (v === 'gar') x.sq = 0; };
+  AM.ijtsq = (v, x) => { x.err = ''; const r = J.tola(x.X, x.id, tolaO(x)); if (!r.ok) return xatoda(x, r); O.orqa(); O.toast(r.ol ? 'Toʻlov yozildi: ' + som(r.ol) : r.ber ? 'Garov qaytarildi: ' + som(r.ber) : 'Garov qaytarildi'); return 'joyida'; };
+
+  // ---------------------------------------------------------------- muddat, maʼlumotlar, taʼmir, bekor qilish
+  AM.ijuz = (id, x) => { const r = J.ol(id); if (!r) return undefined; const y = { X: x.X, id, d: '1440' }; vaqtQ(y, 'u', Math.max(hozir(), r.reja || 0) + KUN); O.och('ijmud', y); return 'joyida'; };
+  const yangiM = (x, r) => { const z = hozir(), b = r.reja || z, m = +x.d * DQ; return x.d === 'b' ? vaqtO(x, 'u') : x.d === '0' ? 0 : b + m > z ? b + m : z + m; };
+  KOR.ijmud = (x) => {
+    const r = J.ol(x.id); if (!r) return yoqR(); const t = yangiM(x, r), b = kn(hozir()), T = J.holat(r), p = t > r.at ? J.hisobla(r, T.L.map((l) => [l.i, l.qol]), t).sum : 0;
+    return { t: 'Qaytarish muddati', h: '<p>' + e(r.reja ? 'Hozirgi muddati: ' + qachon(r.reja) + '.' : 'Muddati yozilmagan.') + '</p>' + chips('Qancha uzayadi', [['120', '+2 soat'], ['300', '+5 soat'], ['1440', '+1 kun'], ['2880', '+2 kun'], ['4320', '+3 kun'], ['10080', '+7 kun'], ['b', 'Boshqa vaqt'], ['0', 'Nomaʼlum']].map((d) => chip('ijmd', d[0], d[1], x.d === d[0])).join(''), 'ij-d') + (x.d === 'b' ? vaqtT(x, 'u', b, b + 90) : '')
+      + (x.err ? xatoQ(x) : '<div class="km-o">' + (t ? '<p>' + e('Yangi muddati: ' + qachon(t)) + '</p>' + (p ? '<p>' + e('Shu vaqtgacha ijara puli: ' + som(p)) + '</p>' : '') : '<p>Muddati yozilmaydi: kechiksa, ilova eslatmaydi.</p>') + '</div>') + btn('ijmsq', 'Saqlash') };
+  };
+  AM.ijmd = (v, x) => { x.err = ''; x.d = v; };
+  KI.ijmud = (x) => { x.err = ''; O.chiz(); };
+  AM.ijmsq = (v, x) => { const r = J.ol(x.id); if (!r) return undefined; const q = J.uzay(x.X, x.id, yangiM(x, r)); if (!q.ok) return xatoda(x, q); O.orqa(); O.toast(q.reja ? 'Yangi muddati: ' + qachon(q.reja) : 'Muddati olib tashlandi'); return 'joyida'; };
+  AM.ijtah = (id, x) => { const r = J.ol(id); if (!r) return undefined; O.och('ijtah', { X: x.X, id, ism: r.ism, tel: r.tel, izoh: r.izoh }); return 'joyida'; };
+  KOR.ijtah = (x) => ({ t: 'Kimga berilgan', h: '<form class="m ij-w" style="padding:0">' + maydon(x, 'ism', 'Ismi', { max: 80 }) + maydon(x, 'tel', 'Telefon raqami', { tur: 'tel', im: 'tel', ph: '+998 90 123 45 67', max: 24 }) + maydon(x, 'izoh', 'Izoh (shart emas)', { max: 200 }) + xatoQ(x) + btn('ijtasq', 'Saqlash', { ok: 1 }) + '</form>' });
+  KI.ijtah = (x) => tuzatdi(x);
+  AM.ijtasq = (v, x) => { x.err = ''; const r = J.ol(x.id), d = (t) => String(t || '').replace(/\D/g, ''), q = J.tahrir(x.X, x.id, Object.assign({ ism: x.ism, tel: x.tel, izoh: x.izoh }, r && d(r.tel) !== d(x.tel) ? { cu: mijozT(x.tel) } : {})); if (!q.ok) return xatoda(x, q); O.orqa(); O.toast('Saqlandi'); return 'joyida'; };
+  AM.ijtm = (v, x) => { const p = v.split('|'); if (p[1] === 'ok') { xatoB(J.tamir(x.X, x.id, p[0], { st: 'ok' })); O.toast('Tuzatildi, yana ijaraga bersa boʻladi'); return undefined; } const r = J.ol(x.id), t = J.holat(r).tam.find((z) => z.k === p[0]), h = t && J.buyum(r.L[t.i].i), q = h && h.jar ? Math.max(0, h.jar * t.n - t.jar) : 0; if (!t) return undefined; O.och('ijyar', { X: x.X, id: x.id, k: p[0], jar: q ? pul(q) : '' }); return 'joyida'; };
+  KOR.ijyar = (x) => {
+    const r = J.ol(x.id), t = r && J.holat(r).tam.find((z) => z.k === x.k); if (!t) return { t: 'Taʼmir', h: '<div class="bosh">Bu taʼmir yakunlangan.</div>' };
+    return { t: 'Yaroqsiz boʻldi', h: '<form class="m ij-w" style="padding:0"><p>' + e(donaT(t.n, t.nom) + ' ijaraga beriladigan buyumlar sonidan chiqariladi.') + '</p>' + pulM(x, 'jar', 'Mijozdan olinadigan pul, soʻm (boʻsh qolsa, olinmaydi)') + (t.jar ? '<p class="km-h">' + e('Avval yozilgan jarima: ' + som(t.jar) + '.') + '</p>' : '') + xatoQ(x) + btn('ijysq', 'Saqlash', { ok: 1 }) + '</form>' };
+  };
+  KI.ijyar = (x, nom) => { tuzatdi(x); if (nom === 'jar') xona(x, nom); };
+  AM.ijysq = (v, x) => { x.err = ''; const r = J.tamir(x.X, x.id, x.k, { st: 'yoq', jar: summa(x.jar) }); if (!r.ok) return xatoda(x, r); O.orqa(); O.toast('Yaroqsiz deb yozildi'); return 'joyida'; };
+  AM.ijbek = (id, x) => { O.och('ijbek', { X: x.X, id, why: '' }); return 'joyida'; };
+  KOR.ijbek = (x) => {
+    const r = J.ol(x.id); if (!r) return yoqR(); const T = J.holat(r), p = T.tol + T.gp, g = [T.pas ? 'pasport' : '', T.buy].filter(Boolean).join(', ');
+    return { t: 'Ijarani bekor qilish', h: '<p>' + e('№' + r.no + ', ' + J.kimi(r) + ': ' + r.L.map((l) => donaT(l.q, J.nomi(l))).join(', ')) + '</p>' + (p || g ? '<div class="km-o wr">' + (p ? '<p>' + e('Mijozga qaytariladigan pul: ' + som(p)) + '</p>' : '') + (g ? '<p>' + e('Garovini qaytaring: ' + g) + '</p>' : '') + '</div>' : '') + '<h3>Sababi</h3>' + chips('Sababi', ['Xato yozilgan', 'Mijoz olmadi', 'Boshqa buyum oldi'].map((s) => chip('ijbw', s, s, x.why === s)).join('')) + xatoQ(x) + btn('ijbekq', 'Bekor qilish', { c: 'y' }) };
+  };
+  AM.ijbw = (v, x) => { x.err = ''; x.why = x.why === v ? '' : v; };
+  AM.ijbekq = (v, x) => { x.err = ''; const r = J.bekor(x.X, x.id, x.why); if (!r.ok) return xatoda(x, r); O.orqa(); O.toast('Ijara bekor qilindi'); return 'joyida'; };
+
+  // ---------------------------------------------------------------- bitta ijara
+  const sanaT = (t) => H().kunNomi(kn(t)) + ', ' + hm(t), kimdan = (t, k) => [bosh(qachon(t)), k].filter(Boolean).join(', ');
+  // holat qutisi: [rang, belgi, sarlavha, gaplar]
+  function holatK(r, R) {
+    const z = hozir(), m = J.davr(Math.max(1, J.daq(r.at, z)));
+    if (R.st === 'bekor') return ['in', 'x', 'Bekor qilingan', [r.bk && r.bk.why ? 'Sababi: ' + r.bk.why : '', r.bk ? kimdan(r.bk.at, r.bk.by) : '']];
+    if (R.st === 'otgan') return ['bad', 'soat', J.davr(R.kech) + ' kechikdi', ['Qaytarishi kerak edi: ' + qachon(r.reja), 'Olganiga ' + m + ' boʻldi']];
+    if (R.st === 'ochiq') return ['in', 'soat', r.reja ? (z >= r.reja ? 'Qaytarish vaqti keldi' : J.davr(qolgan(r.reja)) + ' qoldi') : 'Muddati yozilmagan', [r.reja ? 'Qaytishi: ' + qachon(r.reja) : '', 'Olganiga ' + m + ' boʻldi']];
+    if (R.st === 'tolov') return ['wr', 'pul', som(R.qarz) + ' toʻlanmagan', ['Hamma buyum qaytgan: ' + qachon(R.oxir)]];
+    if (R.st === 'garov') return ['wr', 'garov', 'Garovi qaytarilmagan', ['Doʻkonda turibdi: ' + garovT(R), 'Hamma buyum qaytgan: ' + qachon(R.oxir)]];
+    if (R.st === 'tamir') return ['wr', 'asbob', 'Mijoz tuzatib berishi kerak', ['Qolgan hisob yopilgan.']];
+    return ['ok', 'ok', 'Yopilgan', ['Hamma buyum qaytgan: ' + qachon(R.oxir)]];
+  }
+  const pulQ = (t) => { const L = [], h = +t.haq || 0, j = +t.jar || 0, g = +t.gar || 0; if (h) L.push(h > 0 ? 'Ijara puli olindi: ' + som(h) : 'Ijara puli qaytarildi: ' + som(-h)); if (j) L.push(j > 0 ? 'Jarima olindi: ' + som(j) : 'Jarima qaytarildi: ' + som(-j)); if (g) L.push(g > 0 ? 'Garov olindi: ' + som(g) : 'Garov qaytarildi: ' + som(-g)); return L; };
+  const qaytN = (r, q) => (q.L || []).map((y) => donaT(y[1], r.L[y[0]] ? J.nomi(r.L[y[0]]) : '') + (y[2] === 'buz' ? ', buzilgan' : y[2] === 'yoq' ? ', yoʻqolgan' : '')).join('; ');
+  function tarixH(X, r, R) {
+    const T = [{ t: r.at, b: 'Ijaraga berildi', s: kimdan(r.at, r.by) }];
+    R.T.forEach((t) => { const L = pulQ(t); if (t.pas) L.push('Pasport qaytarildi'); if (t.buy) L.push('Garovdagi buyum qaytarildi'); L.forEach((b) => T.push({ t: t.at, o: 1, b, s: kimdan(t.at, [(+t.haq || +t.jar || +t.gar) && !/^(Pasport|Garovdagi)/.test(b) ? (t.pay === 'karta' ? 'karta' : 'naqd pul') : '', t.by].filter(Boolean).join(', ')) })); });
+    R.qz.forEach((q) => T.push({ t: q.at, b: 'Qaytdi: ' + qaytN(r, q), s: kimdan(q.at, q.by) + (q.sab ? '. Sababi: ' + q.sab : ''), h: q.sum !== q.hisob ? 'Hisob boʻyicha ' + som(q.hisob) + ', yozilgani ' + som(q.sum) : '', bek: J.qaytmaMi(X, r, q) ? q.id : '' }));
+    Object.keys(r).forEach((k) => { const v = r[k]; if (!v || typeof v !== 'object') return; if (k.indexOf('x:') === 0) T.push({ t: v.at, o: 2, b: 'Qaytarish yozuvi bekor qilindi', s: kimdan(v.at, v.by) }); if (k.indexOf('r:') === 0) T.push({ t: v.at, b: v.st === 'yoq' ? 'Yaroqsiz deb chiqarildi' : 'Taʼmirdan chiqdi', h: v.jar ? 'Jarima: ' + som(v.jar) : '', s: kimdan(v.at, v.by) }); });
+    if (r.bk) T.push({ t: r.bk.at, o: 3, b: 'Ijara bekor qilindi', s: kimdan(r.bk.at, r.bk.by) });
+    return T.sort((a, b) => b.t - a.t || (b.o || 0) - (a.o || 0)).map((z) => '<div class="d"><div><b>' + e(z.b) + '</b>' + (z.h ? '<small style="display:block">' + e(z.h) + '</small>' : '') + '<small>' + e(z.s) + '</small></div>' + (z.bek ? btn('ijqbek', 'Bekor qilish', { c: 'k q', v: z.bek }) : '') + '</div>').join('');
+  }
+  KOR.ijk = (x) => {
+    const r = J.ol(x.id); if (!r) return yoqR(); const t0 = yopiq(x.X); if (t0) return { t: 'Ijara', h: t0 };
+    const R = J.holat(r), och = R.qol > 0 && R.st !== 'bekor', k = holatK(r, R), br = brNomi(r.br), g = garovT(R), jami = R.haq + R.hozir, p = R.qarz + R.hozir, q = (t, n, j) => '<div' + (j ? ' class="j"' : '') + '><span>' + e(t) + '</span><b>' + (typeof n === 'number' ? (n < 0 ? '−' : '') + som(Math.abs(n)) : e(n)) + '</b></div>';
+    const amal = och ? btn('ijqayt', 'Qaytarib olish', { v: x.id, i: 'qaytar' }) + '<div class="sq">' + btn('ijuz', 'Muddatini oʻzgartirish', { c: 'k q', v: x.id, i: 'soat' }) + btn('ijtola', 'Oldindan pul olish', { c: 'k q', v: x.id, i: 'pul' }) + '</div>' : R.st === 'tolov' ? btn('ijtola', 'Pul olish', { v: x.id, i: 'pul' }) : R.st === 'garov' ? btn('ijtola', 'Garovni qaytarish', { v: x.id, i: 'garov' }) : '';
+    const tam = R.st === 'bekor' ? '' : R.tam.map((t) => '<div class="c" style="gap:8px">' + qat('asbob', donaT(t.n, t.nom), t.oz ? 'Mijoz oʻzi tuzatib beradi' : t.jar ? 'Buzilgan, jarima yozilgan: ' + som(t.jar) : 'Buzilgan, jarima yozilmagan') + '<div class="km-t" style="padding:0">' + btn('ijtm', 'Tuzatildi', { c: 'k', v: [t.k, 'ok'].join('|'), i: 'ok' }) + btn('ijtm', 'Yaroqsiz boʻldi', { c: 'k y', v: [t.k, 'yoq'].join('|') }) + '</div></div>').join('');
+    const yon = '<div class="sq">' + (S.chopBor && S.chopBor() ? btn('ijchop', 'Chop etish', { c: 'k q', v: x.id, i: 'chop' }) : '') + btn('ijyub', 'Yuborish', { c: 'k q', v: x.id, i: 'tg' }) + '</div>';
+    return { t: 'Ijara №' + r.no, h: '<div class="st ' + k[0] + '">' + ic(k[1], 28) + '<span><b>' + e(k[2]) + '</b>' + k[3].filter(Boolean).map((t) => '<span style="display:block">' + e(t) + '</span>').join('') + '</span></div>' + amal
+      + '<div class="c">' + R.L.map((l) => '<div class="d">' + ic(l.l.t.tur === 'kun' ? 'lesa' : 'asbob', 24) + '<div><b>' + e(l.nom) + '</b><small>' + e(l.l.t.tur === 'kun' ? narxQ(l.l.t) : gapT(l.l.t)) + '</small></div><div class="ij-a">' + e(l.q + ' ta') + (l.qol < l.q && R.st !== 'bekor' ? '<br><small>' + e(l.qol ? l.qol + ' tasi ijarada' : 'qaytgan') + '</small>' : '') + '</div></div>').join('') + '</div>'
+      + (tam ? '<h3>Taʼmirda</h3>' + tam : '')
+      + (R.st === 'bekor' ? '' : '<h3>Hisob-kitob</h3><div class="c ij-h">' + q(och ? 'Hozirgacha ijara puli' : 'Ijara puli', jami) + (R.jar ? q('Jarima', R.jar) : '') + (R.tol ? q('Toʻlangan', -R.tol) : '') + q(p < 0 ? 'Ortiqcha toʻlangan' : och ? 'Hozir qaytarsa, olasiz' : 'Qolgani', Math.abs(p), 1) + (g ? q('Garov', g) : '') + '</div>')
+      + '<h3>' + (och ? 'Kimda' : 'Kim olgan') + '</h3><div class="c"><div class="d">' + ic('odam', 24) + '<div><b>' + e(r.ism || r.tel) + '</b>' + (r.ism && r.tel ? '<small>' + e(r.tel) + '</small>' : '') + '</div>' + (PC() ? '' : telT(r.tel)) + '</div>' + (r.izoh ? '<p>' + e(r.izoh) + '</p>' : '') + (br ? '<p class="x">' + e(br) + '</p>' : '') + (R.st === 'otgan' ? btn('ijesl', 'Telegramda eslatish', { c: 'k q', v: x.id, i: 'tg' }) : '') + '</div>'
+      + yon + '<h3>Tarix</h3><div class="c">' + tarixH(x.X, r, R) + '</div><div class="v">' + (R.st !== 'bekor' ? btn('ijtah', 'Oʻzgartirish', { c: 'k q', v: x.id, i: 'qalam' }) : '') + (!och ? btn('ijyana', 'Yana ijaraga berish', { c: 'k q', v: x.id, i: 'plus' }) : '') + (J.bekorMi(x.X, r) ? btn('ijbek', 'Ijarani bekor qilish', { c: 'k y', v: x.id }) : '') + '</div>' };
+  };
+  AM.ijqbek = (kq, x) => { const r = xatoB(J.qaytma(x.X, x.id, kq)); O.toast('Qaytarish bekor qilindi, buyum yana ijarada' + (r.pul < 0 ? '. Mijozga qaytaring: ' + som(-r.pul) : r.pul > 0 ? '. Mijozdan qaytarib oling: ' + som(r.pul) : ''), '', null, 7000); };
+  AM.ijyana = (id, x) => {
+    const r = J.ol(id); if (!r) return undefined; if (!berish({ X: x.X, br: r.br, cu: r.cu, ism: r.ism, tel: r.tel })) return 'joyida'; const V = O.holat(); if (!V || V.n !== 'ijber') return 'joyida';
+    r.L.forEach((l) => { const h = J.buyum(l.i), t = h && J.tarif(h.t); if (t) V.x.L.push({ i: l.i, v: t.tur === 'kun' ? Math.max(0, t.V.findIndex((v) => v[0] === l.tn)) : 0, n: l.q }); }); if (V.x.L.length && tor()) V.x.pl = 0; O.chiz(); return 'joyida';
+  };
+
+  // ---------------------------------------------------------------- mijozga beriladigan varaqa va xabarlar: ichida sana toʻliq yoziladi, «bugun» emas
+  function varaqa(r) {
+    const R = J.holat(r), g = garovT(R), L = [['Berildi', sanaT(r.at)]]; if (R.qol && r.reja) L.push(['Qaytarish vaqti', sanaT(r.reja)]); if (R.oxir && !R.qol) L.push(['Qaytdi', sanaT(R.oxir)]);
+    if (R.haq) L.push(['Ijara puli', som(R.haq)]); if (R.jar) L.push(['Jarima', som(R.jar)]); if (R.tol) L.push([R.qol ? 'Oldindan toʻlandi' : 'Toʻlandi', som(R.tol)]); if (!R.qol && R.qarz > 0) L.push(['Qoldi', som(R.qarz)]); if (g) L.push(['Garov', g]);
+    return { R, bosh: 'Ijara №' + r.no, kim: [r.ism, r.tel].filter(Boolean).join(', '), B: r.L.map((l) => [donaT(l.q, J.nomi(l)), l.t.tur === 'kun' ? narxQ(l.t) : gapT(l.t)]), L, izoh: R.qol ? ['Vaqtidan oʻtsa, keyingi vaqt uchun ham haq olinadi.', 'Buzilsa yoki yoʻqolsa, narxi toʻlanadi yoki tuzatib beriladi.'] : [] };
+  }
+  AM.ijyub = (id) => {
+    const r = J.ol(id); if (!r) return undefined; const v = varaqa(r), matn = [dokonim(), v.bosh, v.kim].concat(v.B.map((b) => b[0] + ': ' + b[1]), v.L.map((l) => l[0] + ': ' + l[1]), v.izoh).filter(Boolean).join('\n');
+    if (!S.yubor) { S.telegram(matn, r.tel); return 'joyida'; }
+    // qo-yubor.js bor boʻlsa, xuddi shu varaqa rasm yoki PDF boʻlib ham ketadi
+    S.yubor({ nom: v.bosh, tel: r.tel, matn, V: { sar: v.bosh, tag: [v.kim, 'Berildi: ' + sanaT(r.at)].filter(Boolean), L: v.B.map((b) => ({ n: b[0], k: b[1], v: '' })), jami: v.L.slice(1), oxir: v.izoh } }); return 'joyida';
+  };
+  AM.ijchop = (id) => {
+    const r = J.ol(id); if (!r) return undefined; const v = varaqa(r), imzo = (t) => '<p style="margin-top:7mm">' + e(t) + ' ____________________</p>';
+    S.chop(v.bosh, '<div class="chek"><h1>' + e(dokonim()) + '</h1><h2>' + e(v.bosh) + '</h2><p>' + e(v.kim) + '</p><table>' + v.B.map((b) => '<tr><td><b>' + e(b[0]) + '</b><br><small>' + e(b[1]) + '</small></td></tr>').join('') + '</table><table>' + v.L.map((l) => '<tr><td>' + e(l[0]) + '</td><td class="r">' + e(l[1]) + '</td></tr>').join('') + '</table>' + v.izoh.map((t) => '<p>' + e(t) + '</p>').join('') + (v.R.qol ? imzo('Oldim:') + imzo('Berdim:') : '') + '</div>'); return 'joyida';
+  };
+  AM.ijesl = (id) => { const r = J.ol(id); if (!r) return undefined; S.telegram('Assalomu alaykum' + (r.ism ? ', ' + r.ism : '') + '!\nSizda ijarada turibdi: ' + J.nimasi(J.holat(r), 5) + '.\nQaytarish vaqti oʻtdi: ' + sanaT(r.reja) + '.\nQachon olib kelishingizni yozib yuborsangiz.\n' + dokonim(), r.tel); return 'joyida'; };
+
+  // ---------------------------------------------------------------- tushum: egasi va hisobot huquqi borlarga
+  const DAVR = [['bugun', 'Bugun'], ['kecha', 'Kecha'], ['7', '7 kun'], ['30', '30 kun'], ['oy', 'Shu oy']];
+  function oraliq(d) { const b = kn(hozir()), t = (n) => n * KUN - SU; return d === 'kecha' ? [t(b - 1), t(b)] : d === '7' || d === '30' ? [t(b + 1 - +d), t(b + 1)] : d === 'oy' ? [t(b + 1 - new Date(b * KUN).getUTCDate()), t(b + 1)] : [t(b), t(b + 1)]; }
+  KOR.ijhis = (x) => {
+    if (!hisobotHuq(x.X)) return { t: 'Ijara tushumi', h: '<div class="bosh">Hisobotni koʻrish huquqi sizga ochilmagan.</div>' };
+    const [a, z] = oraliq(x.d), T = J.tushum(x.X, x.br, a, z), N = J.sonlar(x.X, x.br), L = J.buyumTushum(x.X, x.br, a, z), br = x.br && brNomi(x.br), q = (t, n) => { const u = (n.match(/\d/g) || []).length; return '<div><small>' + e(t) + '</small><b' + (u > 9 ? ' class="u2"' : u > 7 ? ' class="u1"' : '') + '>' + n + '</b></div>'; };
+    return { t: 'Ijara tushumi' + (br ? ': ' + br : ''), h: chips('Davr', DAVR.map((d) => chip('ijhd', d[0], d[1], x.d === d[0])).join(''), 'ij-d') + '<div class="ks ij-ks">' + q('Jami tushum', som(T.jami)) + q('Ijara puli', som(T.haq)) + q('Jarima', som(T.jar)) + q('Naqd', som(T.naqd)) + q('Karta', som(T.karta)) + q('Berilgan', e(T.n + ' marta')) + '</div>'
+      + (L.length ? '<h3>Qaytgan buyumlarning ijara puli</h3><div class="c" style="padding:4px 14px;gap:0">' + L.slice(0, 20).map((b) => '<div class="tv"><div><b>' + e(b.nom) + '</b><small>' + e(b.n + ' dona qaytdi') + '</small></div><div class="sm"><b>' + som(b.sum) + '</b></div></div>').join('') + '</div>' : '')
+      + '<p class="x">' + e((N.garov ? 'Hozir doʻkonda turgan garov puli: ' + som(N.garov) + '. U tushumga qoʻshilmaydi. ' : '') + 'Ijara puli smena kassasida koʻrinadi, savdo hisobotiga qoʻshilmaydi.') + '</p>' + btn('ijxls', 'Excel fayl', { c: 'q', i: 'jad' }) };
+  };
+  AM.ijhd = (v, x) => { x.d = v; };
+  const HOLATI = { ochiq: 'Ijarada', otgan: 'Muddati oʻtgan', tolov: 'Toʻlanmagan', garov: 'Garovi qaytarilmagan', tamir: 'Taʼmir kutilmoqda', yopiq: 'Yopilgan', bekor: 'Bekor qilingan' };
+  // Excel uchun jadval {nom, tar, t, L}: kompyuterning «Eksport» roʻyxati ham shundan oladi (qo-pc-qobiq.js)
+  function jadval(X, br, a, z) {
+    const L = J.royxat(X, { br }).filter((q) => !a || (q.r.at >= a && q.r.at < z) || (q.R.oxir >= a && q.R.oxir < z)).sort((p, q) => p.r.at - q.r.at), v = (t) => (t ? new Date(t + SU).toISOString().slice(0, 16).replace('T', ' ') : '');
+    return { nom: 'ijaralar', tar: ['Holati'], t: L.length + ' ta ijara', L: [['№', 'Filial', 'Mijoz', 'Telefon', 'Buyum', 'Soni', 'Berildi', 'Qaytarish vaqti', 'Qaytdi', 'Ijara puli, soʻm', 'Jarima, soʻm', 'Toʻlangan, soʻm', 'Garov puli, soʻm', 'Garov buyumi', 'Holati', 'Kim bergan', 'Izoh']].concat(L.map(({ r, R }) => [r.no, A.brNom ? A.brNom(r.br) : r.br, r.ism, r.tel, r.L.map(J.nomi).join(', '), R.q, v(r.at), v(r.reja), R.qol ? '' : v(R.oxir), R.haq, R.jar, R.tol, R.gp, [R.pas ? 'Pasport' : '', R.buy].filter(Boolean).join(', '), HOLATI[R.st], r.by, r.izoh])) };
+  }
+  AM.ijxls = (v, x) => {
+    const o = oraliq(x.d), f = jadval(x.X, x.br, o[0], o[1]), nom = f.nom + '-' + new Date(hozir() + SU).toISOString().slice(0, 10) + '.csv'; if (f.L.length < 2) { O.toast('Bu davrda ijara yoʻq'); return 'joyida'; }
+    const m = S.csv(f.L, f.tar); if (W.QOApp && W.QOApp.saqla) W.QOApp.saqla(nom, m); else { S.fayl(nom, m); O.toast('Saqlandi: ' + f.t + '. Excel da ochiladi'); } return 'joyida';          // telefon va planshetda saqlash joyini Android soʻraydi
+  };
+
+  // ---------------------------------------------------------------- mijoz kartochkasidagi qator: unda nima turibdi, necha pul qolgan (qo-ish2.js imkar)
+  function mijozQ(X, c) {
+    if (!J.mumkin(X)) return ''; const M = J.mijozniki(c.id, c.tel), x = M.L.find((z) => z.R.kech) || M.L.find((z) => z.R.qol) || M.L[0]; if (!x) return '';
+    const t = M.ochiq ? 'Ijarada: ' + J.nimasi(x.R, 2) + (M.ochiq > 1 ? ' va yana ' + (M.ochiq - 1) + ' ta ijara' : '') : 'Ijara: hammasi qaytgan', s = [M.kech ? 'muddati oʻtgan' : '', M.qarz ? 'toʻlanmagan ' + som(M.qarz) : '', !M.ochiq ? M.n + ' marta olgan' : ''].filter(Boolean).join(', ');
+    return O.kart('ijmk', 'asbob', t, bosh(s) || 'Qaytishi: ' + (x.r.reja ? qachon(x.r.reja) : 'nomaʼlum'), { v: M.n > 1 ? '' : x.id });
+  }
+  AM.ijmk = (id, x) => { const c = A.mijozi(x.id); if (id) O.och('ijk', { X: x.X, id }); else O.och('ij', { X: x.X, f: '', q: c ? c.name || c.tel : '', br: '' }); return 'joyida'; };
+
+  // ---------------------------------------------------------------- ochish joylari
+  const kor = () => { try { const X = QX(); return !!(B() && B().haq && B().haq() && B().load()) && (J.mumkin(X) && (!X || X.owner() || J.buyumlar().length > 0 || J.royxat(X, {}).length > 0 || J.narxHuq(X))); } catch (z) { return false; } };
+  function och(o) {
+    o = o || {}; const X = o.X || QX(); if (X && X.get) X.get();
+    const t = J.mumkin(X) ? J.tosiq() : 'Ijaraga berish huquqi sizga ochilmagan. Doʻkon egasidan soʻrang'; if (t) { O.toast(nuqta(t)); return false; }
+    if (o.id && J.ol(o.id)) O.och('ijk', { X, id: o.id }); else O.och('ij', { X, f: o.f || 'ochiq', q: '', br: '' });
+    return true;
+  }
+  J.oyna = { och, ber: berish, kor, jadval, mijozQ, get bor() { return kor(); } };          // bor: izlash roʻyxatidagi «agar» uchun
+  (W.QOSoz = W.QOSoz || []).push({ g: 'Doʻkon', t: 'Ijara', s: 'Asbob va lesani ijaraga berish', icon: 'asbob', c: 'a', f: () => och(), kor });
+  // boshqa qurilmada yozilgani va vaqt oʻtishi ochiq oynada ham koʻrinadi; odam yozayotgan shakl qayta chizilmaydi
+  const yangila = () => { const V = O.holat(); if (!V || ['ij', 'ijk', 'ijbuyl', 'ijhis'].indexOf(V.n) < 0) return; const a = O.ildiz().activeElement; if (a && /^(INPUT|SELECT)$/.test(a.tagName)) return; O.chiz(); };
+  W.addEventListener('qo-db', () => setTimeout(yangila, 0)); setInterval(yangila, 30000);
+
+  // ---------------------------------------------------------------- muddati oʻtgan ijara haqida xabar: har biri uchun bir marta (shu qurilmada, ilova ochiq turganda)
+  const KUNI = 'qo-ijara-v1';
+  function eslat() {
+    try {
+      if (!kor() || O.holat() || ildiz('#z .z') || !/^QO-/.test(W.__qoPage || '') || /^QO-(M-)?Kirish/.test(W.__qoPage) || (W.QOShaxsiy && W.QOShaxsiy.ol('b_ijara') === false)) return;
+      const L = J.kechlar(QX()), k = (x) => x.id + ':' + x.r.reja, old = String(W.localStorage.getItem(KUNI) || '').split(','), N = L.filter((x) => old.indexOf(k(x)) < 0); if (!N.length) return;
+      W.localStorage.setItem(KUNI, L.map(k).slice(0, 200).join(','));
+      const x = N[0]; O.toast(N.length === 1 ? J.kimi(x.r) + ': ijara muddati oʻtdi. ' + J.nimasi(x.R) : N.length + ' ta ijara muddati oʻtdi', 'Koʻrish', () => och(N.length === 1 ? { id: x.id } : { f: 'otgan' }), 12000);
+    } catch (z) { /* baza hali tayyor emas */ }
+  }
+  setTimeout(eslat, 8000); setInterval(eslat, 40000);
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-ijara-oyna:end*/
+
 /*qo-shaxsiy:begin v1 — har xodimning shaxsiy sozlamalari (PC, planshet va telefonda bir xil)
   QOShaxsiy.ol(kalit) · QOShaxsiy.qoy(kalit, qiymat) · QOShaxsiy.och({X, bolim}) · hodisa: qo-shaxsiy {k, v}
   Til ham shu yerda: «Til» oynasi, QSync.oyna.tillar() (birinchi oynadagi til tugmalari), odam almashsa uning oʻz tili. Tarjimaning oʻzi — qo-til.js.
@@ -9507,7 +11510,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   // [odatdagi, ruxsat etilganlar]: odatdagisi ilovaning avvalgi ishlashi bilan bir xil
   const HA = [true, [true, false]];
   const DEF = { til: ['', ['', 'uz', 'ru', 'en']], tema: ['', ['', 'kun', 'tun', 'avto']], matn: [100, [100, 112, 125]], chek: ['sorab', ['sorab', 'ozi', 'yoq']], qogoz: [80, [80, 58]], ovoz: HA, tebranish: HA, chiroq: [false, [true, false]],
-    b_royxat: HA, b_buyurtma: HA, b_kam: HA, b_yuk: HA, b_kommunal: HA, b_ovoz: [false, [true, false]] };
+    b_royxat: HA, b_buyurtma: HA, b_kam: HA, b_yuk: HA, b_kommunal: HA, b_ijara: HA, b_ovoz: [false, [true, false]] };
+  Object.assign(DEF, { yub: ['jpg', ['jpg', 'pdf', 'matn']], yubich: ['rasm', ['rasm', 'yozuv']] });          // messenjerga yuborish turi (qo-yubor.js)
   const QX = () => (W.__qoX ? W.__qoX() : null);
   const sid = () => { try { const X = QX(); return (X && X.meId(X.get())) || 'ega'; } catch (x) { return 'ega'; } };
   const KEY = () => 'qo-shax-v1-' + sid();
@@ -9587,11 +11591,12 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     ['b_buyurtma', 'Buyurtma tasdiqlandi yoki rad etildi', () => huq('buyurtma')],
     ['b_kam', 'Tovar tugayapti', () => huq('qoldiq')],
     ['b_yuk', 'Koʻchirish yoki yuk keldi', () => huq('qabul') || huq('berish')],
-    ['b_kommunal', 'Kommunal toʻlov vaqti yaqin', () => { const K = W.QOKommunal; return !!(K && K.oyna && K.oyna.kor() && K.royxat().length); }]          // xabarini qo-kommunal-oyna.js kuniga bir marta chiqaradi
+    ['b_kommunal', 'Kommunal toʻlov vaqti yaqin', () => { const K = W.QOKommunal; return !!(K && K.oyna && K.oyna.kor() && K.royxat().length); }],          // xabarini qo-kommunal-oyna.js kuniga bir marta chiqaradi
+    ['b_ijara', 'Ijara muddati oʻtdi', () => { const J = W.QOIjara; return !!(J && J.oyna && J.oyna.kor() && J.royxat(QX(), {}).length); }]          // xabarini qo-ijara-oyna.js har ijara uchun bir marta chiqaradi
   ];
   // hozirgi holat: har turdagi yozuvlar kaliti → xabar matni
   function holat() {
-    const X = QX(), A = W.QOAmal, db = B().load(), me = X.meId(db), br = A.joy(X, db), R = { b_royxat: {}, b_buyurtma: {}, b_kam: {}, b_yuk: {}, b_kommunal: {} };
+    const X = QX(), A = W.QOAmal, db = B().load(), me = X.meId(db), br = A.joy(X, db), R = { b_royxat: {}, b_buyurtma: {}, b_kam: {}, b_yuk: {}, b_kommunal: {}, b_ijara: {} };
     A.kutgan(X, br).forEach((r) => { if (r.sid !== me && !A.ozimniki(r.id)) R.b_royxat[r.id] = 'Kassaga yangi roʻyxat keldi: ' + r.lines.length + ' ta mahsulot'; });
     Object.keys(db.buy || {}).forEach((k) => { const b = db.buy[k]; if ((b.st === 'ok' || b.st === 'yoq') && b.by2 !== me && (me === 'ega' || b.sid === me)) R.b_buyurtma[k + b.st] = b.st === 'ok' ? 'Buyurtma tasdiqlandi' : 'Buyurtma rad etildi'; });
     B().list(db).forEach((p) => { if (B().carried(p, br)) { const c = B().calc(p, br); if (c.free <= c.rop) R.b_kam[p.id] = 'Tovar tugayapti: ' + p.name; } });
@@ -9652,14 +11657,16 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
       + (QS ? '<span class="sh-l">Sensorli boshqaruv</span>' + seg('sensor', [['auto', 'Avtomatik'], ['on', 'Yoqilgan'], ['off', 'Oʻchiq']], QS.mode()) : '');
     const chek = chopBor() ? '<span class="sh-l">Sotuvdan keyin chek</span>' + seg('chek', [['ozi', 'Oʻzi chiqsin'], ['sorab', 'Soʻrab'], ['yoq', 'Chiqmasin']], ol('chek'))
       + (W.QOChop ? '<p class="x">Androidda chek darhol chiqmaydi: avval chop etish oynasi ochiladi, printer oʻsha yerda tanlanadi.</p>' : '') + '<span class="sh-l">Chek qogʻozi</span>' + seg('qogoz', [[58, '58 mm'], [80, '80 mm']], ol('qogoz')) + btn('shsinov', 'Sinov cheki chiqarish', { c: 'k', i: 'chop' }) : '';
+    const yubo = W.QOIsh && W.QOIsh.yuborBor && W.QOIsh.yuborBor() ? '<span class="sh-l">Chek va roʻyxat odatda</span>' + seg('yub', [['jpg', 'Rasm (JPEG)'], ['pdf', 'PDF'], ['matn', 'Matn']], ol('yub')) + '<span class="sh-l">PDF ichida</span>' + seg('yubich', [['rasm', 'Rasm'], ['yozuv', 'Yozuv']], ol('yubich'))
+      + '<p class="x">Rasm ichidagi yozuvni oson oʻzgartirib boʻlmaydi. Yozuvli PDF ichidan izlasa va nusxa olsa boʻladi.</p>' : '';
     const skan = W.QOScan ? kalit('ovoz', 'Ovoz') + (sensorli() ? kalit('tebranish', 'Tebranish') + kalit('chiroq', 'Skaner ochilganda chiroq yonsin') : '') : '';
     const BL = BILD.filter((x) => x[2]()), bild = BL.length ? BL.map((x) => kalit(x[0], x[1])).join('') + kalit('b_ovoz', 'Ovoz bilan') : '';
     const pinH = qator('shpin', '', pin ? 'PIN kodni oʻzgartirish' : 'PIN kod qoʻyish', pin ? 'Avval eski PIN soʻraladi' : 'Boshqa odam nomingizdan ishlamaydi', 'kalit');
-    const ish = '<div class="c"><div class="d"><div><b>' + e(cx.name) + '</b><small>' + e(cx.label || cx.role) + '</small></div></div><div class="d"><div><b>' + (sh ? 'Smena ochiq' : 'Smena ochilmagan') + '</b><small>' + e(sh ? X.bn(db, sh.br) + ', ' + B().when(sh.from) + ' dan' : X.bn(db, cx.br)) + '</small></div></div></div>'
+    const ish = '<div class="c"><div class="d"><div><b>' + e(cx.name) + '</b><small>' + e(cx.label || cx.role) + '</small></div></div><div class="d"><div><b>' + (sh ? 'Smena ochiq' : cx.smz ? 'Smenasiz ishlaysiz' : 'Smena ochilmagan') + '</b><small>' + e(sh ? X.bn(db, sh.br) + ', ' + B().when(sh.from) + ' dan' : X.bn(db, cx.br)) + '</small></div></div></div>'
       + (W.QOHuquq && !cx.owner ? qator('shhuq', '', 'Huquqlarim', 'Nima qilishingiz mumkin', 'ok') : '');
     const yord = (W.QOBulut && W.QOBulut.open ? qator('shyordam', '', 'Yordam soʻrash', 'Savol yoki xato chiqsa, shu yerdan yozing', 'sinx') : '') + '<p class="x">Raqamli ombor · ' + e(W.QO_VERSION || '1.3') + '</p>';
     const ak = akk().map((z, i) => qator('shakk', i, z.t, z.s, O.I[z.icon] ? z.icon : '')).join('');
-    return { t: 'Mening sozlamalarim', h: bol('korinish', 'Koʻrinish', korin) + bol('chek', 'Chek chop etish', chek) + bol('skaner', 'Skaner', skan) + bol('bildirish', 'Bildirishnomalar', bild)
+    return { t: 'Mening sozlamalarim', h: bol('korinish', 'Koʻrinish', korin) + bol('chek', 'Chek chop etish', chek) + bol('yubor', 'Messenjerga yuborish', yubo) + bol('skaner', 'Skaner', skan) + bol('bildirish', 'Bildirishnomalar', bild)
       + bol('pin', 'PIN kod', pinH) + bol('ish', 'Mening ishim', ish) + bol('yordam', 'Yordam', yord) + bol('akkaunt', 'Akkaunt', ak),
       keyin: (el) => { const x = O.holat().x; if (!x.bolim) return; const t = el && el.querySelector && el.querySelector('[data-sh="' + x.bolim + '"]'); x.bolim = ''; if (t) t.scrollIntoView({ block: 'start' }); } };
   };
@@ -9689,7 +11696,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     const { db, cx } = men(), H = W.QOHuquq;
     const L = H.HUQUQ.map((h) => { const r = H.can(db, cx.id, h.k, { br: cx.br, shift: { br: cx.br, from: 1, to: 0 } }); if (!r.ok || (h.tur === 'son' && !r.lim)) return null;
       const lim = h.tur === 'son' && r.lim < H.MAX ? ', ' + (h.birlik === '%' ? r.lim + '%' : B().fmt(r.lim) + ' soʻm') + ' gacha' : '';
-      return '<div class="d"><div><b>' + e(h.nom + lim) + '</b><small>' + e(h.joyida ? 'Faqat smena ochilgan joyda' : h.izoh) + '</small></div></div>'; }).filter(Boolean);
+      return '<div class="d"><div><b>' + e(h.nom + lim) + '</b><small>' + e(h.joyida && !cx.smz ? 'Faqat smena ochilgan joyda' : h.izoh) + '</small></div></div>'; }).filter(Boolean);
     return { t: 'Huquqlarim', h: L.length ? '<div class="c">' + L.join('') + '</div>' : '<p>Hozir huquq berilmagan.</p>' };
   };
 
@@ -9764,6 +11771,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
     tun: 'M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z',
     shrift: 'M9 4v3h5v12h3V7h5V4H9zm-6 8h3v7h3v-7h3V9H3v3z',
     chop: 'M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z',
+    yubor: 'M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92 1.61 0 2.92-1.31 2.92-2.92s-1.31-2.92-2.92-2.92z',
+    soradi: 'M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 12h-2v-2h2v2zm0-4h-2V6h2v4z',
     bild: 'M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z',
     yordam: 'M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z',
     pin: 'M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z',
@@ -9991,7 +12000,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   function natija(x) {
     if (!soz(x.q).length) return bolim('Oxirgi izlaganlar', oxirgi(x.X).map(qator)) + bolim('Koʻp kerak boʻladi', kop(x.X).map(qator));
     const G = izla(x.q, x.X);
-    if (!G.length) return '<div class="iz-n" role="status">Topilmadi</div>' + (W.QOBulut && W.QOBulut.open ? '<button type="button" class="p q" data-a="izh">' + ic('yordam', 20) + 'Yordam soʻrash</button>' : '');
+    const sor = !G.length && W.QOSor && W.QOSor.tug && !W.QOSor.tosiq() && /[\p{L}]{3}/u.test(x.q) ? W.QOSor.gapdan(x.q)[0] : null;          // mijoz soʻragan, lekin doʻkonda yoʻq tovar (qo-soragan.js)
+    if (!G.length) return '<div class="iz-n" role="status">Topilmadi</div>' + (sor ? W.QOSor.tug({ n: sor.n, q: sor.q, br: '' }, sor.n) : '') + (W.QOBulut && W.QOBulut.open ? '<button type="button" class="p q" data-a="izh">' + ic('yordam', 20) + 'Yordam soʻrash</button>' : '');
     return G.map((g) => {
       const R = (x.hamma[g.g] ? g.L : g.L.slice(0, 5)).map(qator);
       if (g.n > R.length && !x.hamma[g.g]) R.push('<button type="button" class="iz-k" data-a="izk" data-v="' + g.g + '">Yana ' + (g.n - R.length) + ' ta</button>');
@@ -10440,9 +12450,10 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
   const kengE = (t, ...q) => ['QO-M-Bosh', { bol: t }].concat(q), kengX = (t, ...q) => ['bosh', { bol: t }].concat(q);
   const ISHJOY = [{ t: 'Ish joyi:', y: 'Ish joyi' }, { t: 'Egasi ·', y: 'Ish joyi' }];          // sarlavhadagi tugma (qo-mob-joy.js)
   const PROFIL = { end: 'Smena va profil', y: 'Profil' }, MENING = 'Mening sozlamalarim', RUY = { t: 'Roʻyxatlar:', y: 'Roʻyxatlar' };
-  const TUN = ['Tungi rejimga oʻtish', 'Kunduzgi rejimga oʻtish'], SMENA = ['Smenani ochish', 'Smenani yopish', 'Yopish'];
+  const TUN = ['Tungi rejimga oʻtish', 'Kunduzgi rejimga oʻtish'], SMENA = ['Smenani ochish', 'Smenani yopish', 'Yopish', 'Bugungi hisob'];
   const SAVAT = ['*', RUY], SAVAT_X = ['bosh', 'Yangi xaridor roʻyxati'], MAYDON = (t) => ({ css: 'input:is([aria-label="' + t + '"],[data-uz-aria-label="' + t + '"])', y: 'Qidirish' });
   const MIJ = ['QO-Mijozlar', MAYDON('Qidirish')], MIJ_T = ['QO-M-Mijozlar', MAYDON('Mijozni qidirish')], XOD = { pc: ['QO-Xodimlar', MAYDON('Xodim qidirish')], ega: ['QO-M-Xodimlar', MAYDON('Xodim qidirish')], xodim: kengX('Xodimlar', MAYDON('Xodim qidirish')) };
+  const SORH = ['buyurtma', 'buyurtmaok', 'taminot', 'sozlama', 'sotuv', 'royxat', 'mijoz', 'yangi'];          // «Mijoz soʻradi» roʻyxatini koʻradiganlar (qo-soragan.js HQ)
   const shax = (t) => ({ pc: ['*', PROFIL, MENING, t], ega: soz(MENING).concat([t]), xodim: xsoz(MENING).concat([t]) });
   W.QOIzlaR = [
     { id: 'sotish', t: 'Sotish va chek berish', s: 'Tovarni savatga yigʻib sotish', k: 'sotuv savdo kassa chek urish продажа продать sotaman', ic: 'sotuv', h: 'sotuv', n: 1,
@@ -10455,6 +12466,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
       u: { pc: 'Chekni oching va «Chekni bekor qilish» ni bosing.', ega: 'Roʻyxatni oching, «Yana» ichida «Cheklar» bor.', xodim: 'Chekni oching va «Chekni bekor qilish» ni bosing.' }, pc: ['QO-Sotuv', 'Cheklar tarixi'], ega: SAVAT, xodim: ['kassa', 'Chekni raqami bilan'] },
     { id: 'cheklar', t: 'Bugungi cheklar', s: 'Bugun sotilgan cheklar roʻyxati', k: 'chek tarixi sotuvlar чеки история savdo', ic: 'chek', h: ['sotuv', 'hisobot'], n: 6,
       u: 'Cheklar shu yerda koʻrinadi.', pc: ['QO-Sotuv', 'Cheklar tarixi'], ega: ['QO-M-Hisobot', 'Cheklar'], xodim: ['bosh', { nav: 'Kassa' }] },
+    { id: 'chekyub', t: 'Chekni yuborish', s: 'Telegram yoki boshqa ilovaga rasm yoki PDF', k: 'whatsapp jpeg jpg surat отправить чек ulashish share send', ic: 'yubor', h: ['sotuv', 'hisobot'],
+      u: 'Chekni oching va «Yuborish» ni bosing.', pc: ['QO-Sotuv', 'Cheklar tarixi'], ega: ['QO-M-Hisobot', 'Cheklar'], xodim: ['bosh', { nav: 'Kassa' }] },
     { id: 'chiqim', t: 'Hisobdan chiqarish', s: 'Singan yoki yaroqsiz tovarni qoldiqdan olish', k: 'spisanie списание chiqim yoqotish brak брак singan buzilgan', ic: 'chiqim', h: 'hisobdan',
       u: { ega: 'Roʻyxatni oching, «Yana» ichida «Yoʻqotish» bor.' }, pc: ['QO-Sotuv', 'Yana', 'Yoʻqotish'], ega: SAVAT, xodim: ['ombor', 'Hisobdan chiqarish'] },
     { id: 'sanoq', t: 'Tovarni sanash (sanoq)', s: 'Haqiqiy qoldiqni sanab yozish', k: 'inventarizatsiya инвентаризация ревизия reviziya sanoq qoldiq tuzatish', ic: 'sanoq', h: 'sanoq',
@@ -10499,6 +12512,8 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
       pc: ['QO-Taminot', 'Taʼminotchi qoʻshish'], ega: kengE('Taʼminot', 'Taʼminotchi qoʻshish'), xodim: kengX('Taʼminot', 'Taʼminotchi qoʻshish') },
     { id: 'excelfayl', t: 'Sotuv va qarzlarni Excel ga olish', s: 'Cheklar, mijozlar va kam qolgan tovarlar fayli', k: 'отчет otchet эксель jadval buxgalter скачать', ic: 'excel', h: 'eksport',
       ega: kengE('Excel fayllari'), xodim: kengX('Excel fayllari') },
+    { id: 'royyub', t: 'Roʻyxatni yuborish', s: 'Narxlar, qarzdorlar, hisobot: rasm yoki PDF', k: 'telegram whatsapp прайс отправить список qoldiq jpeg ulashish share price', ic: 'yubor', h: 'eksport',
+      pc: ['QO-Bosh', 'Eksport', 'Rasm yoki PDF yuborish'], ega: kengE('Roʻyxat yuborish'), xodim: kengX('Roʻyxat yuborish') },
     { id: 'nusxa', t: 'Zaxira nusxa olish', s: 'Maʼlumot yoʻqolmasligi uchun nusxa', k: 'backup копия бэкап saqlash drive arxiv', ic: 'nusxa', eg: 1,
       pc: ['QO-Sozlama', 'Zaxira nusxa olish'], ega: soz('Xotira va zaxira nusxa') },
     { id: 'tiklash', t: 'Nusxadan tiklash', s: 'Saqlab qoʻyilgan maʼlumotni joyiga qoʻyish', k: 'restore восстановить qayta tiklash backup yoʻqoldi', ic: 'tiklash', eg: 1,
@@ -10513,6 +12528,7 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
       pc: ['QO-Bosh', 'Rejimni almashtirish'], ega: ['QO-M-Bosh', TUN], xodim: ['bosh', TUN] },
     Object.assign({ id: 'shrift', t: 'Harflarni kattalashtirish', s: 'Matn oʻlchami', k: 'shrift katta harf размер шрифта koʻrinmayapti mayda', ic: 'shrift' }, shax('Katta')),
     Object.assign({ id: 'chop', t: 'Chek chop etish sozlamasi', s: 'Printer, chek qogʻozi', k: 'printer принтер чек печать qogoz 58 80 mm', ic: 'chop', h: 'sotuv', chopli: 1 }, shax('Sinov cheki chiqarish')),
+    Object.assign({ id: 'yubtur', t: 'Yuborish turini tanlash', s: 'Rasm, PDF yoki matn', k: 'jpeg jpg формат format telegram surat', ic: 'yubor', agar: 'QOIsh.yubTur' }, shax('Rasm (JPEG)')),
     Object.assign({ id: 'bildirish', t: 'Bildirishnomalarni sozlash', s: 'Qaysi xabar chiqsin', k: 'xabar уведомления eslatma signal ovoz', ic: 'bild' }, shax({ has: 'Tovar tugayapti', y: 'Tovar tugayapti' })),
     { id: 'pin', t: 'PIN kod qoʻyish', s: 'Boshqa odam nomingizdan ishlamasin', k: 'parol пароль himoya qulf pin', ic: 'pin',
       pc: ['*', PROFIL, MENING, { t: 'PIN kod', y: 'PIN kod' }], ega: soz('Profil va PIN'), xodim: xsoz(MENING).concat([{ t: 'PIN kod', y: 'PIN kod' }]) },
@@ -10678,6 +12694,10 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
       pc: ['QO-Xodimlar', 'Jurnal'], ega: ['QO-M-Xodimlar', 'Jurnal'], xodim: kengX('Xodimlar', 'Jurnal') },
     { id: 'ishda', t: 'Hozir kim ishda', s: 'Hozir smenada turgan xodimlar', k: 'сейчас seychas на работе navbatchi', ic: 'odam', h: 'xodim',
       pc: ['QO-Xodimlar', 'Hozir ishda'], ega: ['QO-M-Xodimlar', 'Hozir ishda'], xodim: kengX('Xodimlar', 'Hozir ishda') },
+    { id: 'smenasiz', t: 'Smena ochmasdan ishlash', s: 'Filialga yoki bitta xodimga yoqish', k: 'smenasiz bez smeny без смены shart emas kerak', ic: 'smena', h: 'smenasizok', agar: 'QOSmenasiz.oyna.yoqadi',
+      pc: ['QO-Sozlama', 'Smenasiz ishlash'], ega: kengE('Smenasiz ishlash'), xodim: kengX('Smenasiz ishlash') },
+    { id: 'kunhisob', t: 'Bugungi hisob va kassani sanash', s: 'Smenasiz ishlaganda kun savdosi va naqd pul', k: 'kassa пересчет кассы pereschet итог дня yakuni kunlik', ic: 'pul', agar: 'QOSmenasiz.oyna.kerak',
+      pc: ['*', PROFIL, 'Bugungi hisob'], ega: kengE('Bugungi hisob'), xodim: kengX('Bugungi hisob') },
     { id: 'takliflar', t: 'Yuborilgan takliflar', s: 'Xodimlarga yuborilgan taklif havolalari', k: 'приглашение priglashenie havola ssilka qr', ic: 'xat', h: 'xodim',
       pc: ['QO-Xodimlar', 'Takliflar — batafsil'], ega: ['QO-M-Xodimlar', 'Takliflar — batafsil'], xodim: kengX('Xodimlar', 'Takliflar — batafsil') },
     { id: 'kimsotdi', t: 'Kim qancha sotdi', s: 'Har xodimning sotuv summasi va cheklari', k: 'продал prodal кто kto sotgan sotuvchi reytingi', ic: 'pul', h: 'natija',
@@ -10698,6 +12718,14 @@ ol{margin:0;padding-left:22px;color:var(--soft)}li{margin:3px 0}.v{display:flex;
       pc: ['QO-Sozlama', 'Drive va tiklash kodi'], ega: soz('Xotira va zaxira nusxa') },
     { id: 'kommunal', t: 'Svet, gaz, suv toʻlovini eslatish', s: 'Svet puli qachon tugashi va toʻlov muddati', k: 'kommunal коммунальные tok электричество elektr вода ijara аренда internet chiqindi', ic: 'svet', eg: 1,
       pc: ['QO-Sozlama', 'Kommunal toʻlovlar'], ega: soz('Kommunal toʻlovlar') },
+    { id: 'sorov', t: 'Mijoz soʻradi: yoʻq tovarni yozish', s: 'Taʼminot roʻyxatida eslatib turiladi', k: 'soʻragan спросил клиент netu нет запрос zapros yetmadi buyurtma', ic: 'soradi', h: SORH, agar: 'QOSor.oyna',
+      pc: ['QO-Sozlama', 'Mijozlar soʻragan', 'Soʻrov yozish'], ega: kengE('Mijozlar soʻragan', 'Soʻrov yozish'), xodim: kengX('Mijozlar soʻragan', 'Soʻrov yozish') },
+    { id: 'soragan', t: 'Mijozlar soʻragan tovarlar', s: 'Yoʻq yoki yetmagan, kimga xabar berish', k: 'soʻrov спрос spros запрос zapros клиент ждет jdet keldi', ic: 'soradi', h: SORH, agar: 'QOSor.oyna',
+      pc: ['QO-Sozlama', 'Mijozlar soʻragan'], ega: kengE('Mijozlar soʻragan'), xodim: kengX('Mijozlar soʻragan') },
+    { id: 'yoqotilgan', t: 'Yoʻqotilgan sotuv', s: 'Soʻralgan, lekin yoʻq boʻlgan tovarlar puli', k: 'упущенная продажа upushennaya потери poteri zarar', ic: 'soradi', h: ['hisobot', 'natija'], agar: 'QOSor.oyna',
+      pc: ['QO-Sozlama', 'Mijozlar soʻragan', '30 kun'], ega: kengE('Mijozlar soʻragan', '30 kun'), xodim: kengX('Mijozlar soʻragan', '30 kun') },
+    { id: 'ijara', t: 'Asbob va lesa ijarasi', s: 'Ijaraga berish, qaytarib olish, kechikkanlar', k: 'аренда arenda прокат prokat instrument инструмент bolgarka perforator леса garov', ic: 'asbob', h: 'ijara', agar: 'QOIjara.oyna.bor',
+      pc: ['*', 'Ijara'], ega: kengE('Ijara'), xodim: kengX('Ijara') },
     { id: 'faylga', t: 'Maʼlumotni faylga saqlash', s: 'Hamma maʼlumotni JSON faylga yozib olish', k: 'скачать skachat yuklab', ic: 'fayl', h: 'eksport', eg: 1,
       u: { ega: 'Ochilgan boʻlimda «Faylga saqlash» bor.' }, pc: ['QO-Sozlama', 'Faylga saqlash (JSON)'], ega: soz('Xotira va zaxira nusxa') },
     { id: 'kirishekran', t: 'Kirish ekrani', s: 'Ismini tanlab, PIN bilan kirish sahifasi', k: 'вход vhod login qulf', ic: 'pin',
@@ -11601,7 +13629,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   function ishlar(X, tun) {
     return H().vazifa(X).map((v) => Object.assign({}, v, {
       href: sahifa(v.mahsulot ? 'Mahsulot' : v.page, tun),
-      och: v.oyna === 'qosh' ? (e) => { if (e && e.preventDefault) e.preventDefault(); W.QOQosh.och('katalog'); } : v.oyna === 'qoldiq' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().qoldiq({ X, br: v.br, K: v.K }); } : v.oyna === 'narx' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().narx({ X, K: v.K }); } : v.oyna === 'kochir' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().kochir({ X }); } : v.oyna === 'mijozlar' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().mijozlar({ X, f: 'kech' }); } : v.oyna === 'taklif' ? (e) => { if (e && e.preventDefault) e.preventDefault(); W.QSync.open('qurilmalar'); } : v.oyna === 'kommunal' ? (e) => { if (e && e.preventDefault) e.preventDefault(); W.QOKommunal.oyna.och({ X, id: v.kom }); } : v.mahsulot ? () => { B().pick(v.mahsulot, 'QO-Bosh'); } : undefined
+      och: v.oyna === 'qosh' ? (e) => { if (e && e.preventDefault) e.preventDefault(); W.QOQosh.och('katalog'); } : v.oyna === 'qoldiq' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().qoldiq({ X, br: v.br, K: v.K }); } : v.oyna === 'narx' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().narx({ X, K: v.K }); } : v.oyna === 'kochir' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().kochir({ X }); } : v.oyna === 'mijozlar' ? (e) => { if (e && e.preventDefault) e.preventDefault(); I().mijozlar({ X, f: 'kech' }); } : v.oyna === 'taklif' ? (e) => { if (e && e.preventDefault) e.preventDefault(); W.QSync.open('qurilmalar'); } : v.oyna === 'kommunal' ? (e) => { if (e && e.preventDefault) e.preventDefault(); W.QOKommunal.oyna.och({ X, id: v.kom }); } : v.oyna === 'ijara' ? (e) => { if (e && e.preventDefault) e.preventDefault(); W.QOIjara.oyna.och({ X, id: v.ij, f: v.ijf }); } : v.oyna === 'soragan' ? (e) => { if (e && e.preventDefault) e.preventDefault(); W.QOSor.oyna.och({ X, bol: v.bol }); } : v.mahsulot ? () => { B().pick(v.mahsulot, 'QO-Bosh'); } : undefined
     }));
   }
 
@@ -11655,7 +13683,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     const V = ishlar(X, tun);
     qoy('vazifa', { title: 'Bugungi ishlar', kicker: h.sana(), value: V.length ? V.length + ' ta ish' : 'Hammasi joyida', sub: V.length ? V[0].title : 'Hozir kutayotgan ish yoʻq', v: V.some((x) => x.prio === 'y') ? 'warn' : 'good', why: V.length ? V[0].sub || V[0].title : 'Roʻyxat, buyurtma va qoldiqda eʼtibor talab qiladigan narsa yoʻq.',
       what: 'Dastur roʻyxatni doʻkondagi haqiqiy holatdan oʻzi tuzadi: kassada kutayotgan roʻyxatlar, tasdiq kutayotgan buyurtmalar, yoʻldagi yuk, kam qolgan tovar. Ish bajarilsa, qator oʻzi yoʻqoladi.',
-      tips: V.slice(0, 3).map((x) => m1(x.title + (x.sub ? '. ' + x.sub : ''), x.btn, (e) => { if (x.och) x.och(e); if (!/^(kochir|qosh|qoldiq|kommunal|taklif)$/.test(x.oyna || '')) och(x.mahsulot ? 'Mahsulot' : x.page, tun); })) });
+      tips: V.slice(0, 3).map((x) => m1(x.title + (x.sub ? '. ' + x.sub : ''), x.btn, (e) => { if (x.och) x.och(e); if (!/^(kochir|qosh|qoldiq|kommunal|taklif|soragan|ijara)$/.test(x.oyna || '')) och(x.mahsulot ? 'Mahsulot' : x.page, tun); })) });
 
     // filiallar
     const J = h.joylar('kun'), jamiS = J.reduce((s, x) => s + Math.max(0, x.raw), 0);
@@ -11714,9 +13742,18 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     return { nom: h.dokon.nom, dot: h.qayta ? '#D93A33' : uz ? '#E08A00' : '#1F9D69', t: 'Qurilmalarim', s: h.qayta ? 'Qayta kirish kerak' : uz ? 'Aloqa yoʻq, ishlayvering' + (n ? '. Navbatda ' + n + ' ta ish' : '') : n > 3 ? 'Yuborilmoqda: ' + n + ' ta' : 'Hamma narsa saqlangan', go };
   }
 
+  // «Ijara» ning sahifasi yoʻq: menyudagi qatori oynani ochadi (joyi: ulash/pc_sahifa.py qobiq() → onClick). Sanogʻi — muddati oʻtganlari
+  const ijr = () => { const J = W.QOIjara; return J && J.oyna && J.oyna.kor() ? J : null; };
+  function ijaraQ(X, V) {
+    const J = ijr(), tun = V.t.bg === '#20252C', k = J ? J.kechlar(X).length : 0, i = J ? ['mijozlar', 'taminot', 'xarid', 'ombor', 'sotuv', 'bosh'].map((z) => V.items.findIndex((n) => n.k === z)).find((z) => z >= 0) : -1;
+    if (J) V.items.splice(i === undefined ? V.items.length : i + 1, 0, { k: 'ijara', label: 'Ijara', sh: 'Ijara', href: '#', d: Q().oyna.I.asbob, c: '#4A7A12', current: 'false', weight: '500', color: tun ? '#C5CCD5' : '#3B4554', bg: 'transparent', tile: tun ? 'rgba(163, 209, 92, 0.16)' : '#EFF6E2', glyph: tun ? '#A3D15C' : '#4A7A12', badge: k ? String(k) : '', hasBadge: k > 0, go: (e) => { if (e && e.preventDefault) e.preventDefault(); J.oyna.och({ X }); } });
+    V.items.forEach((n) => { if (!n.go) n.go = () => {}; });
+  }
+
   function yon(X, V) {
     const h = holat(), U = on(), sn = U ? { royxat: navbat(X), xarid: tasdiq(X) } : null;
     if (sn) V.items.forEach((n) => { const s = sn[n.k] || 0; n.badge = s ? String(s) : ''; n.hasBadge = s > 0; });
+    ijaraQ(X, V);
     const br = B().load().br, takror = !!h.nom && br.length === 1 && br[0].name === h.nom;          // bitta joyli doʻkonning nomi ikki qatorda takrorlanmasin
     return Object.assign(V, { sarl: takror ? '' : h.nom || '', yozuv: !h.nom || takror, canUp: V.canUp && !U, ver: 'v' + String(W.QO_VERSION || '').replace(/\.0$/, ''), hl: h });
   }
@@ -11745,7 +13782,8 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     kam(X) {
       const db = B().load(), J = joylar(X, db), L = []; H().kamlar().forEach((x) => { if (J.indexOf(x.br) >= 0) { const p = db.p[x.k] || {}; L.push([p.art, p.name, p.unit, B().bname(db, x.br), +((p.s[x.br] || {}).q) || 0, (B().SUP[p.sup] || [''])[0]]); } });
       return { nom: 'kam-qolgan-tovarlar', tar: ['Birligi'], L: [['Artikul', 'Nomi', 'Birligi', 'Filial', 'Qoldiq', 'Taʼminotchi']].concat(L), t: L.length + ' qator' };
-    }
+    },
+    ijara: (X) => W.QOIjara.oyna.jadval(X)
   };
   // f = {nom, L: qatorlar, t: xabar}; ayt(matn) — sahifadagi xabar
   function yoz(f, ayt) {
@@ -11757,12 +13795,12 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   function saqla(self, X, tur) { self.setState({ menu: null }); yoz(FAYL[tur](X), (t) => self.flash(t)); }
 
   // ---------------------------------------------------------------- yuqori panel
-  const IC = { cart: 'M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.59-1.35 2.45c-.16.28-.25.61-.25.96 0 1.1.9 2 2 2h12v-2H7.42c-.14 0-.25-.11-.25-.25l.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.58-6.49A1.003 1.003 0 0 0 20 4H5.21l-.94-2H1zm16 16c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2z', clipboard: 'M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm-2 14l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z', swap: 'M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z', warn: 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z', hourglass: 'M6 2v6h.01L6 8.01 10 12l-4 4 .01.01H6V22h12v-5.99h-.01L18 16l-4-4 4-3.99-.01-.01H18V2H6z', wallet: 'M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z' };
+  const IC = { jadval: 'M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z', cart: 'M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.59-1.35 2.45c-.16.28-.25.61-.25.96 0 1.1.9 2 2 2h12v-2H7.42c-.14 0-.25-.11-.25-.25l.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.58-6.49A1.003 1.003 0 0 0 20 4H5.21l-.94-2H1zm16 16c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2z', clipboard: 'M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm-2 14l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z', swap: 'M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z', warn: 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z', hourglass: 'M6 2v6h.01L6 8.01 10 12l-4 4 .01.01H6V22h12v-5.99h-.01L18 16l-4-4 4-3.99-.01-.01H18V2H6z', wallet: 'M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z' };
   const RNG = { p: ['#FDEEF6', '#B0337F'], v: ['#EEE9FE', '#7C5CF6'], b: ['#EBF2FD', '#2A5DBF'], a: ['#FFF3E0', '#B45309'], r: ['#FDECEA', '#D93A33'], g: ['#E8F7EF', '#167F55'] }, OQK = 'qo-qongiroq-v1';
   const oqilgan = () => { try { return W.localStorage.getItem(OQK) || ''; } catch (e) { return ''; } };
   function panel(self, V, X, tun) {
     const F = (v) => P.rang(tun, v), U = on(), ruxsat = X.owner() || X.has('eksport');
-    const E = !ruxsat ? [] : [['tovar', 'Tovarlar va qoldiq'], ['sotuv', 'Sotuvlar, oxirgi 30 kun'], ['mijoz', 'Mijozlar va qarzlar'], ['kam', 'Kam qolgan tovarlar']].filter((x) => x[0] !== 'mijoz' || X.owner() || X.has('mijoz')).map((x) => ({ t: x[1], go: () => saqla(self, X, x[0]) }));
+    const E = !ruxsat ? [] : [['tovar', 'Tovarlar va qoldiq'], ['sotuv', 'Sotuvlar, oxirgi 30 kun'], ['mijoz', 'Mijozlar va qarzlar'], ['kam', 'Kam qolgan tovarlar']].concat(ijr() && ijr().royxat(X, {}).length ? [['ijara', 'Ijaralar']] : []).filter((x) => x[0] !== 'mijoz' || X.owner() || X.has('mijoz')).map((x) => ({ t: x[1], ic: IC.jadval, go: () => saqla(self, X, x[0]) })).concat(W.QOIsh && W.QOIsh.yub && U ? [{ t: 'Rasm yoki PDF yuborish', ic: Q().oyna.I.ulash, go: () => { self.setState({ menu: null }); W.QOIsh.yub.oyna(X); } }] : []);
     const n = U ? navbat(X) : 2;
     Object.assign(V, { expL: E, rn: String(n), rnBor: n > 0, rnA: n ? 'Roʻyxatlar, ' + n + ' tasi kassada kutmoqda' : 'Roʻyxatlar', nasBor: V.canCust, nasT: '2 mijozning nasiya muddati oʻtdi · 4 890 000 soʻm' });
     if (!U) return V;
@@ -11820,6 +13858,18 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     const supN = (s) => (B().SUP[s] || [s])[0], supK = (s) => (B().SUP[s] || ['', 3])[1], tel = {}; a.taminotchilar().forEach((t) => { tel[t.id] = t.tel; });
     const S = [...new Set(live.map((r) => r.sup).concat(Object.keys(SUPL)))].sort((x, y) => { const m = (s) => Math.min.apply(null, live.filter((r) => r.sup === s).map((r) => r.days - r.lead).concat([999])); return m(x) - m(y); });
     const tahrirOk = X.has('taminot') || X.has('sozlama');
+    // ---------------------------------------------------------------- mijozlar soʻragan, lekin boʻlmagan tovarlar (qo-soragan.js): roʻyxat tuzilayotganda eslatiladi, oʻzi qoʻshilmaydi
+    const SR = W.QOSor && W.QOSor.blok && !W.QOSor.tosiq() ? W.QOSor : null, SG = SR ? SR.guruhlar(X.owner() ? undefined : { br: BR.map((b) => b.id).filter(ichida) }).filter((g) => !g.buy) : [];
+    // 2 — roʻyxatda va soni yetadi, 1 — roʻyxatda, lekin soni kam, 0 — roʻyxatda yoʻq
+    const srHol = (g) => { const r = g.k && live.find((y) => y.k === g.k); if (!r || off[r.k]) return 0; const m = mq(r); return Object.keys(g.br).every((b) => (+m[b] || 0) >= (g.br[b].q || 0)) ? 2 : 1; };
+    const srQosh = (L) => {
+      const z = Object.assign({}, qosh), qq = Object.assign({}, q), rr = Object.assign({}, rm), of = Object.assign({}, off), K = L.filter((g) => g.k);
+      K.forEach((g) => { const T = SR.taklif(g), m = bor[g.k] ? mq(hisob.find((y) => y.k === g.k)) : Object.assign({}, z[g.k]); Object.keys(T).forEach((b) => { m[b] = Math.max(+m[b] || 0, T[b]); }); if (bor[g.k]) qq[g.k] = m; else z[g.k] = m; delete rr[g.k]; delete of[g.k]; });
+      if (!K.length) return; qoy(self, { qosh: z, q: qq, rm: rr, off: of }); say(K.length > 1 ? K.length + ' ta tovar roʻyxatga qoʻshildi' : K[0].nom + ' roʻyxatga qoʻshildi');
+    };
+    const sr = SR ? SR.blok(X, { G: SG, hol: srHol, qosh: srQosh, kop: E.srKop }) : { on: false, esl: '', rows: [] };
+    if (sr.on) live.forEach((r) => { r.sor = sr.tovar(r.k); });
+    // ---------------------------------------------------------------- taʼminotchilar boʻyicha roʻyxat
     const groups = S.map((s) => {
       const L = live.filter((r) => r.sup === s), gs = L.filter((r) => !off[r.k]), all = L.length > 0 && gs.length === L.length, z = SUPL[s] || { kut: 0, ok: 0 }, nom = supN(s);
       return Object.assign(chk(all), {
@@ -11831,7 +13881,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
         rows: L.map((r) => {
           const on = !off[r.k], m = mq(r), n = jam(m), c = CA[r.p.cat] || CA[0], yet = r.days, tug = yet <= 0, qiz = tug || yet < r.lead, u = r.p.unit;
           return Object.assign(chk(on), {
-            name: r.p.name, cat: c[0], bg: c[1], fg: c[2], icon: c[3], rule: r.p.cat === 9 ? 'evenodd' : 'nonzero', pack: r.p.pack || u,
+            name: r.p.name, sor: r.sor || '', cat: c[0], bg: c[1], fg: c[2], icon: c[3], rule: r.p.cat === 9 ? 'evenodd' : 'nonzero', pack: r.p.pack || u,
             br: koz.map((b) => ({ n: bir ? '' : bq2(b.id), free: son(r.free[b.id]), rop: son(r.rop[b.id]), r: !r.low[b.id] ? '' : r.free[b.id] <= 0 ? 'q' : 's', w: r.low[b.id] ? '700' : '400', c: r.low[b.id] ? (r.free[b.id] <= 0 ? '#A8261F' : '#8A4B00') : '#4A5463' })),
             dt: tug ? 'Tugagan' : yet >= 99 ? 'Sotuvi yoʻq' : '~' + (yet < 1 ? '1 kundan kam' : Math.round(yet) + ' kun'), ds: r.qol ? 'qoʻlda qoʻshildi' : qiz ? 'kelguncha yetmaydi' : 'ulguradi',
             r: qiz ? 'q' : 's', qol: !!r.qol, dBg: qiz ? '#FDECEA' : '#FFF3E0', dFg: qiz ? '#A8261F' : '#8A4B00', dDot: qiz ? '#D93A33' : '#E08A00', dsFg: qiz && !r.qol ? '#A8261F' : '#667085',
@@ -11913,8 +13963,9 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
       sums: bySup.map((o) => ({ name: supN(o.s), sub: o.L.length + ' ta mahsulot · ' + kunQ(bug + supK(o.s)), sum: pul(sumOf(o.L)) })), noSel: !bySup.length, total: pul(total) + ' soʻm',
       tgOn: tg ? 'true' : 'false', tgBd: tg ? 'none' : '1.5px solid #CDD3DE', tgBg: tg ? '#6146C9' : '#FFFFFF', tgTog: () => self.setState({ tg: !tg }),
       ordOff: sel.length && yoz1 ? 'false' : 'true', ordBg: sel.length && yoz1 ? '#6146C9' : '#F4F5F7', ordFg: sel.length && yoz1 ? '#FFFFFF' : '#667085', ordTxt: !yoz1 ? 'Buyurtma tuzishga huquq yoʻq' : !sel.length ? 'Buyurtma uchun tanlang' : okb.ok ? 'Buyurtma berish · ' + sel.length + ' ta mahsulot' : 'Tasdiqqa yuborish · ' + sel.length + ' ta mahsulot', order: yoz1 ? order : () => say('Buyurtma tuzishga huquqingiz yoʻq'),
-      noWay: !wayV.length, way: wayV, bq, recalc: () => xaridT({}),
+      sr, noWay: !wayV.length, way: wayV, bq, recalc: () => xaridT({}),
       exp: () => { if (!live.length) { say('Roʻyxat boʻsh'); return; } I().fayl('buyurtma-' + new Date(bug * KUN).toISOString().slice(0, 10) + '.csv', I().csv([['Taʼminotchi', 'Artikul', 'Mahsulot', 'Birlik'].concat(BR.map((b) => b.name), ['Jami'], narx ? ['Kelish narxi', 'Summa'] : [])].concat(bySup.reduce((L, o) => L.concat(o.L.map((r) => { const m = mq(r); return [supN(o.s), r.p.art, r.p.name, r.p.unit].concat(BR.map((b) => m[b.id] || 0), [jam(m)], narx ? [r.cost, Math.round(jam(m) * r.cost)] : []); })), [])), ['Birlik'])); say('Buyurtma roʻyxati faylga saqlandi'); },
+      yubGo: I().yub ? () => I().yub.taminot({ groups }, X) : null, yubBor: !!(I().yub && live.length),
       hasToast: !!st.toast, toast: st.toast || '', pc: true, npc: false
     };
     const V2 = PC.rang(E.tun, V), R = E.detOpen(self, D, E.DPAL, E.DIC);
@@ -12062,10 +14113,12 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   const YOQ = { npc: true, pcon: false, hr: { acts: [], k: [], f: [], r: [] } };
   let FAOL = null;
   if (W.addEventListener) ['qo-db', 'qo-sinx'].forEach((n) => W.addEventListener(n, () => { const x = FAOL; if (x && on() && W.__qoPage === x.sahifa) x.self.setState({ hrT: Date.now() }); else if (x && !on()) x.self.setState({}); }));
+  // ekranda turgan roʻyxatni rasm, PDF yoki matn qilib yuborish (qo-yubor-hujjat.js); huquqi — Excel faylidagi bilan bitta
+  const yubB = (nom, m, s, E) => { const Y = W.QOIsh && W.QOIsh.yub; return Y && m.r.length && Y.mumkin(E.QX) ? () => Y.sahifa(nom, s, E) : null; };
   function hr(self, nom, eski, E) {
     if (!on()) { FAOL = null; return Object.assign({}, YOQ, eski()); }
     FAOL = { self, sahifa: W.__qoPage };
-    const m = M[nom](self, E), s = S(self), n = s.n || KOP, F = (v) => P.rang(E.tun, v);
+    const m = M[nom](self, E), s = S(self), n = s.n || KOP, F = (v) => P.rang(E.tun, v), yub = yubB(nom, m, s, E); if (yub) m.acts = m.acts.concat(tug('Yuborish', yub, '', m.t + ': roʻyxatni yuborish'));
     const rg = (x) => R[x.rg || 'o'], KB = (x) => ({ t: x.t, v: x.v, s: x.s, ic: x.ic, tb: R[x.r][0], tf: R[x.r][1], bd: x.on ? R[x.r][1] : '#E3E6EB', on: x.on ? 'true' : 'false', go: x.go });
     const V = F({ t: m.t, s: m.s, icBg: m.icBg, acts: m.acts, k: m.k.map(KB), f: m.f.map((x) => ({ t: x[0], on: x[1] ? 'true' : 'false', go: x[2], bg: x[1] ? '#141A2E' : '#FFFFFF', fg: x[1] ? '#FFFFFF' : '#4A5463', bd: x[1] ? '#141A2E' : '#DDE1E6' })),
       r: m.r.map((x) => ({ ini: x.ini, icB: !!x.ic, inB: !x.ic, ic: x.ic || '', bg: x.ibg || rg(x)[0], fg: x.ifg || rg(x)[1], t: x.t, s: x.s, tg: x.tg, al: x.al || x.t, v: x.v || '', vs: x.vs || '', vr: x.vr || '#141A2E', izoh: x.izoh || '', izB: !!x.izoh, go: x.go || (() => {}), b: x.b })) });
@@ -12096,7 +14149,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     };
   }
 
-  P.hr = hr; P.hrM = M; P.kat = kat; P.katM = katM;
+  P.hr = hr; P.hrM = M; P.hrYub = yubB; P.kat = kat; P.katM = katM;
 })(typeof window !== 'undefined' ? window : globalThis);
 /*qo-pc-royxat:end*/
 
@@ -12369,7 +14422,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     }
     const db = B().load(), pay = c.pay === 'aralash' && !r.nas ? 'naqd' : c.pay, m = mijozi(c.cust), ev = db.ev.slice().reverse().find((e) => e.t === 'sale' && +e.chek === r.no), notes = [];
     if (r.nas) notes.push({ txt: (r.nas < r.sum ? 'Hozir toʻlandi: ' + pul(r.sum - r.nas) + ' soʻm. ' : '') + 'Qarzga yozildi: ' + pul(r.nas) + ' soʻm.' + (m ? ' Jami qarzi: ' + pul(m.debt) + ' soʻm, muddati ' + sana(Date.now() + 30 * 864e5) + '.' : '') });
-    const rcp = { head: 'Chek №' + r.no + ' · ' + (m ? m.name : c.nom || 'Mijozsiz'), items: k.rows.map((x) => ({ name: x.r[1], qty: son(x.l.q) + ' ' + x.r[3] + ' × ' + pul(x.price), sum: pul(x.sum) })), notes, pay: E.PAYL[pay] + ' toʻlov', total: pul(r.sum) + ' soʻm', who: ev ? E.rcpWho(db, ev) : '', at: Date.now() };
+    const rcp = { head: 'Chek №' + r.no + ' · ' + (m ? m.name : c.nom || 'Mijozsiz'), items: k.rows.map((x) => ({ name: x.r[1], qty: son(x.l.q) + ' ' + x.r[3] + ' × ' + pul(x.price), sum: pul(x.sum) })), notes, pay: E.PAYL[pay] + ' toʻlov', total: pul(r.sum) + ' soʻm', who: ev ? E.rcpWho(db, ev) : '', at: Date.now(), no: r.no, tel: m ? m.tel : '' };
     // shaxsiy sozlama: chek oʻzi chiqsin, soʻrab (odatdagi) yoki umuman koʻrsatilmasin
     const sh = W.QOShaxsiy && I().chopBor() ? W.QOShaxsiy.ol('chek') : 'sorab';
     self.setState(Object.assign(self.removeCart(c.id), { sold: {}, soldJ: {}, toast: '', modal: sh === 'yoq' ? null : { t: 'receipt', rcp } }));
@@ -12417,12 +14470,23 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     const r = W.QOGap.yoz(carts.map((c) => ({ id: c.id, nom: c.nom || '', cu: c.cust || '', L: c.lines })), i, raw);
     if (!r) return false;
     const yoq = [r.yoq.length ? '«' + r.yoq.join('», «') + '» katalogda topilmadi' : '', r.tash.length ? '«' + r.tash.join('», «') + '» tushunilmadi' : ''].filter(Boolean).join('. ');
-    if (!r.ok) { xabar(false, yoq || 'Tushunmadim. Masalan shunday yozing: 10 ta lampa, 3 qop sement'); return true; }
+    const yL = { yoq: r.yoqL };
+    if (!r.ok) { self.setState({ cmdMsg: Object.assign({ ok: false, t: yoq || 'Tushunmadim. Masalan shunday yozing: 10 ta lampa, 3 qop sement' }, yL) }); return true; }
     const N = r.R.map((y) => { const o = carts.find((c) => c.id === y.id), b = o || yangi(nx++), cust = y.cu || null; return Object.assign({}, b, { cust, nom: cust ? '' : y.nom, wait: o && o.lines === y.L ? b.wait : false, lines: y.L.map((l) => Object.assign({ mode: 'tez', via: 0, src: null }, l)) }, cust !== b.cust ? { ovr: false, ovrN: 0, okN: 0, okBy: '', nd: undefined, ndOk: undefined } : {}); });
     N.forEach((y) => { const o = carts.find((c) => c.id === y.id); if (o && JSON.stringify(o.lines.map((l) => [l.k, l.q])) === JSON.stringify(y.lines.map((l) => [l.k, l.q]))) y.wait = o.wait; });
     self._bekor = { carts: s.carts, cur: s.cur, nextId: s.nextId, keyin: N };
-    xabar(!yoq, [r.t, yoq].filter(Boolean).join('. '), { carts: N, cur: N[r.i].id, nextId: nx, cmd: '', modal: null });
+    self.setState({ cmdMsg: Object.assign({ ok: !yoq, t: [r.t, yoq].filter(Boolean).join('. ') }, yL), carts: N, cur: N[r.i].id, nextId: nx, cmd: '', modal: null });
     return true;
+  }
+  // «Mijoz soʻradi» (qo-soragan.js): savatdagi mijoz belgilangan boʻlsa, kelganda unga xabar berish uchun u ham yoziladi
+  const SR = () => (W.QOSor && W.QOSor.sor && !W.QOSor.tosiq() ? W.QOSor : null);
+  const srMijoz = (c) => { const m = c && c.cust ? A().mijozi(c.cust) : null; return m ? { cu: m.id, m: m.name, tel: m.tel || '' } : c && c.nom ? { m: c.nom } : {}; };
+  // yetmagan tovar: soʻralgani yoziladi, savatda bor qismi qoladi (umuman yoʻq boʻlsa, qatori olinadi)
+  function soragan(self, E, k, bor, yet) {
+    const s = self.S(), c0 = s.carts.find((c) => c.id === s.cur) || s.carts[0], r = SR().sor(E.QX, Object.assign({ k, q: yet, br: E.br }, srMijoz(c0))); if (!r.ok) return;
+    const carts = s.carts.map((c) => (c !== c0 ? c : Object.assign({}, c, { lines: bor > 0 ? c.lines.map((l) => (l.k === k ? Object.assign({}, l, { q: bor }) : l)) : c.lines.filter((l) => l.k !== k) })));
+    self._bekor = { carts: s.carts, cur: s.cur, nextId: s.nextId, keyin: carts };
+    self.setState({ carts, cmdMsg: { ok: true, t: bor > 0 ? r.nom + ': savatda bor qismi qoldi, ' + A().son(bor) : r.nom + ' savatdan olindi, soʻralgani yozildi' } });
   }
 
   /* USB skaner klaviatura kabi yozadi: raqamlar juda tez keladi va oxirida Enter. Qaysi maydon yoki tugma ochiq turganidan qatʼi nazar tovar savatga tushadi,
@@ -12555,7 +14619,7 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   // ---------------------------------------------------------------- sahifa qiymatlari
   function vals(self, V, E) {
     const s = self.S(), c = self.curCart(s), X = E.QX, F = (v) => P.rang(E.tun, v), rcp = (s.modal && s.modal.t === 'receipt' && s.modal.rcp) || {};
-    const asos = { npc: true, pcon: false, tz: [], bandA: '', royA: '', kamBor: I().kamera(), kam: () => kamera(self, E), phTxt: '200 ta mahsulotdan qidirish…', ncTxt: 'Naqd savdo · mijoz shart emas', tolBor: false, tolTxt: '', tolGo: null, nt: { on: false }, soat: F(SOAT0) };
+    const asos = { npc: true, pcon: false, tz: [], bandA: '', royA: '', kamBor: I().kamera(), kam: () => kamera(self, E), phTxt: '200 ta mahsulotdan qidirish…', ncTxt: 'Naqd savdo · mijoz shart emas', tolBor: false, tolTxt: '', tolGo: null, nt: { on: false }, soat: F(SOAT0), yubBor: false, yubRcp: null, yubSavBor: false, yubSav: null };
     // aniq boʻlmagan tovar (gapdan): oʻxshashlari shu qatorda turadi, bir bosishda almashadi
     (V.lines || []).forEach((l, i) => {
       const x = c && c.lines[i], y = x && x.nq ? x.nq.filter((k) => E.byK[k]) : []; if (!y.length) return;
@@ -12564,11 +14628,16 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
     });
     // oxirgi yozilgan gapni bir bosishda qaytarish (savat undan keyin oʻzgartirilmagan boʻlsa)
     const bk = self._bekor, bkBor = !!(bk && bk.keyin === s.carts && s.cmdMsg);
-    const R = Object.assign(asos, V, { printRcp: () => chop(self, rcp, E), bkBor, bkGo: () => { self._bekor = null; self.setState({ carts: bk.carts, cur: bk.cur, nextId: bk.nextId, cmdMsg: { ok: true, t: 'Oxirgi yozilgani bekor qilindi' } }); } });
+    // katalogda topilmagan tovar: bir bosishda «Mijoz soʻradi» roʻyxatiga yoziladi
+    const sm = s.cmdMsg, srL = sm && sm.yoq && SR() ? sm.yoq : [], srYoz = () => { const r = SR().sorK(E.QX, srL.map((z) => ({ n: z.n, q: z.q > 1 ? z.q : 0 })), Object.assign({ br: E.br }, srMijoz(s.carts.find((c) => c.id === s.cur)))); if (r.ok) self.setState({ cmdMsg: Object.assign({}, sm, { yz: r.id, yzN: r.n }) }); };
+    const R = Object.assign(asos, V, { srBor: srL.length > 0, srTxt: sm && sm.yz ? (sm.yzN > 1 ? sm.yzN + ' tasi yozildi' : 'Yozildi · toʻldirish') : 'Mijoz soʻradi', srGo: () => { if (!sm.yz) srYoz(); else if (sm.yzN > 1) W.QOSor.oyna.och({ X: E.QX }); else W.QOSor.oyna.yoz({ X: E.QX, id: sm.yz }); }, printRcp: () => chop(self, rcp, E), bkBor, bkGo: () => { self._bekor = null; self.setState({ carts: bk.carts, cur: bk.cur, nextId: bk.nextId, cmdMsg: { ok: true, t: 'Oxirgi yozilgani bekor qilindi' } }); } });
     if (!on()) return R;
 
     const k = self.calc(s, c), db = B().load(), so = X.can('sotuv', { br: E.br }), kk = kamK(k), cu = k.cu, h = H();
     Object.assign(R, { npc: false, pcon: true, phTxt: E.PR.length + ' ta mahsulotdan qidirish…' });
+    // messenjerga yuborish: sotilgan chek yoki hali sotilmagan savatning narxi
+    R.yubBor = !!(rcp.no && I().yubor); R.yubRcp = () => { const r = I().chekM(rcp.no, X, 1); if (r) I().chekYubor(r, rcp.tel); };
+    R.yubSavBor = !!(I().yub && c && c.lines.length); R.yubSav = () => I().yub.narx(Object.assign({ nom: c.nom, cu: c.cust, L: c.lines, pay: c.pay === 'aralash' ? 'nasiya' : c.pay }, tanlangan(c)));
     const sv = c || yangi(0), narx1 = (id) => bitta(id, sv, k.pay);
     R.tz = tez(E).map((id) => { const r = E.byK[id], ca = E.CA[r[2]] || E.CA[0]; return { name: r[1], price: r[4] > 0 || !B().HAQ ? pul(narx1(id).pr) : 'Narxsiz', bg: ca[1], fg: ca[2], ic: ca[3], a1: r[1] + ' — roʻyxatga qoʻshish', a2: r[1] + ' — savatga qoʻshish', list: () => xaridorga(self, id, 1, 0, E), add: () => { self.add(id, 1); self.toast(P.qisqaNom(r[1]) + ' savatga qoʻshildi'); } }; });
     R.tabs.forEach((t, i) => { const x = s.carts[i]; if (!x) return; t.label = (i + 1) + ' · ' + (nomi(x) || 'Xaridor'); if (!x.wait && x.lines.length) t.sub = x.lines.length + ' ta · ' + qisqaSon(chekH(x).sum); });
@@ -12604,7 +14673,8 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
       l.editPrice = () => narxOyna(self, E, x.l.k);
       if (!x.short) return;
       const p = db.p[x.l.k], b = boshqalar(x.l.k, E.br)[0], yet = r3(x.l.q - x.fo), sq = soralgan(E, x.l.k), q = b ? Math.min(b.q, yet) : 0;
-      l.shortTxt = (x.fo ? 'Bu yerda ' + son(x.fo) + ' ' + p.unit + ' bor, ' + son(yet) + ' ' + p.unit + ' yetmaydi.' : 'Bu yerda tugagan.') + (sq ? ' Boshqa filialdan ' + son(sq) + ' ' + p.unit + ' soʻralgan.' : b ? ' ' + h.nomi(b.br) + 'da ' + son(b.q) + ' ' + p.unit + ' bor.' : ' Boshqa filiallarda ham yoʻq.');
+      l.shortTxt = (x.fo ? 'Bu yerda ' + son(x.fo) + ' ' + p.unit + ' bor, ' + son(yet) + ' ' + p.unit + ' yetmaydi.' : 'Bu yerda tugagan.') + (sq ? ' Boshqa filialdan ' + son(sq) + ' ' + p.unit + ' soʻralgan.' : b ? ' ' + h.nomi(b.br) + 'da ' + son(b.q) + ' ' + p.unit + ' bor.' : db.br.length > 1 ? ' Boshqa filiallarda ham yoʻq.' : '');
+      if (SR()) { l.srBor = true; l.srA = p.name + ': mijoz soʻraganini yozib qoʻyish'; l.sr = () => soragan(self, E, x.l.k, x.fo, yet); }
       if (b && kocha && sq < yet) { l.sorBor = true; l.sorTxt = son(q) + ' ' + p.unit + ' soʻrash'; l.sorA = p.name + ': ' + h.nomi(b.br) + 'dan ' + son(q) + ' ' + p.unit + ' soʻrash'; l.sor = () => soraw(self, E, x.l.k, b, q); }
     });
     // toʻlov
@@ -12815,6 +14885,359 @@ label.p input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:no
   setTimeout(yur, 8000); setInterval(yur, 5 * 60e3);            // telefonda ilova bir-ikki daqiqagina ochiladi: birinchi nusxa tez olinadi
 })(typeof window !== 'undefined' ? window : globalThis);
 /*qo-nusxa:end*/
+
+/*qo-smenasiz:begin v1 — smenasiz ishlash (1.3.10): kimga yoqilgan, kunlik hisob va ixtiyoriy kassa sanogʻi. Oynalari: mijoz/qo-smenasiz-oyna.js.
+  Qoidaning oʻzi umumiy/huquq.js da (QH.smenasiz), asosiy qurilmadagi tekshiruvi server/lib/sinxron.js da:
+    filialga umumiy — db.br[i].smz = 1; xodimga alohida istisno — db.asg[id].smz = 1 (smenasiz) | 2 (smena bilan), yoʻq — filialdagidek.
+  Smenasiz ishda smena yozuvi ochilmaydi va hodisada «sh» boʻlmaydi. Kun Toshkent vaqti bilan yarim tunda oʻzi yopiladi: hisob hodisalardan chiqadi, hech kim hech narsani yopmaydi.
+  Kassani sanash ixtiyoriy: db.ev ga {t: 'kas', b, kun, uch: kimning kassasi ('' — butun filial), bosh: kun boshidagi pul, bor: sanalgani, need: boʻlishi kerak} yoziladi.
+  QOSmenasiz.mumkin(X, br?) — yoqib-oʻchira oladimi (br boʻsh — birorta filialda) · tosiq(X) → '' yoki nega hozir yoqib boʻlmasligi
+    royxat(X) → [{id, nom, on, oz, xodim: [{id, staff, nom, lavozim, v: 0|1|2, smz, muddat: 1 — «Smena vaqtida», oz}]}]
+    filial(X, br, 1|0) · xodim(X, tayinlov, 0|1|2) → {ok, err}
+    kun(X, {br, staff?, kun?}) → {kun, br, staff, bugun, n, sum, naqd, karta, nasiya, ret, pul, ry, ij, ijg, ijk, tushum: kassaga tushgan naqd, ilk, oxir, bosh, kerak, sanoq | null, umumiy: 1 — bitta odamning hisobi, lekin shu kuni butun filial kassasi birga sanalgan,
+      smenali: shu kuni shu joyda smena ochib qilingan savdo {n, sum} (bu hisobga kirmaydi), bor: ish boʻlganmi}
+    sana(X, {br, staff?, kun?, bor, bosh?}) → {ok, farq} · kunlar(X, dan) → [{kun, staff, br}…] smenasiz ish boʻlgan kunlar, yangisi oldinda
+    qator(k) → kun() natijasining ekrandagi qatorlari [[nomi, qiymati]…] · odamlar(X, br, kun) → shu kuni smenasiz ishlaganlar [{staff, nom, k}] · smenalar(X, dan) → «Smenalar» roʻyxatiga kunlik qatorlar
+    bugungi() → {xodim: {br, at}} bugungi oxirgi smenasiz ishi · holat(X, xodim) → shu xodim birorta joyida smenasiz ishlaydimi: {br: [joylar], bugun: {br, at} | null} | null */
+(function (W) {
+  'use strict';
+  if (W.QOSmenasiz) return;
+  const B = () => W.qoDB || (typeof QDB !== 'undefined' ? QDB : null), H = () => W.QOHuquq || (typeof QH !== 'undefined' ? QH : null), Y = () => W.qoYadro || (typeof QY !== 'undefined' ? QY : null), KUN = 864e5, KID = '#kun';
+  const rad = (err, o) => Object.assign({ ok: false, err }, o), ha = (o) => Object.assign({ ok: true, err: '' }, o);
+  const vaqt = () => { const q = W.QSync; return q && q.ulangan && q.ulangan() ? q.soat() : Date.now(); };
+  const pul = (n) => W.QOAmal.pul(n), brNom = (db, br) => { const b = db.br.find((x) => x.id === br); return b ? b.name : br || ''; };
+  const bugun = () => Y().kunK(vaqt());
+
+  // ---------------------------------------------------------------- yoqish va oʻchirish
+  const HUQ = 'smenasizok', ega = (X) => !!X && X.owner();
+  const mumkin = (X, br) => !!X && (ega(X) || (br ? X.has(HUQ, br) : B().load().br.some((b) => X.has(HUQ, b.id))));
+  // asosiy qurilma eski boʻlsa, smenasiz sotuvni qabul qilmasdi
+  const tosiq = () => (H().smzBiladi(B().load()) ? '' : 'Asosiy qurilmadagi dastur hali eski. Avval uni yangilang, keyin shu yerda yoqasiz.');
+  const YOQ = 'Buni doʻkon egasi yoki u ruxsat bergan boshqaruvchi yoqadi';
+  // shu tayinlovga istisno qoʻya oladimi: oʻziga oʻzi qoʻymaydi, hamma filialdagi xodimga — faqat hamma filialda huquqi bor odam
+  function mumkinX(X, db, a) {
+    if (!X || !a || a.role === 'egasi') return false;
+    if (ega(X)) return true;
+    const men = X.meId(db);
+    return a.staff !== men && (a.br === '*' ? H().tayinlov(db, men).some((x) => x.br === '*' && x.on) && db.br.every((b) => X.has(HUQ, b.id)) : X.has(HUQ, a.br));
+  }
+  function filial(X, br, on) {
+    const db = B().load(), b = db.br.find((x) => x.id === br), t = tosiq();
+    if (!b) return rad('Filial topilmadi');
+    if (!mumkin(X, br)) return rad(YOQ);
+    if (on && t) return rad(t);
+    if (!!+b.smz === !!on) return ha();
+    if (on) b.smz = 1; else delete b.smz;
+    X.jur(db, { t: 'huquq', by: X.meId(db), txt: on ? b.name + ': smenasiz ishlash yoqildi' : b.name + ': smenasiz ishlash oʻchirildi' });
+    B().save(db, 'xodim');
+    return ha();
+  }
+  const IST = { 0: 'filialdagidek ishlaydi', 1: 'smenasiz ishlaydi', 2: 'smena bilan ishlaydi' };
+  // bir odamning shu joydagi hamma lavozimi birga oʻzgaradi: bittasi smenasiz, bittasi smena bilan boʻlib qolmasin
+  function xodim(X, id, v) {
+    const db = B().load(), a = (db.asg || {})[id], s = a && db.staff[a.staff], n = [0, 1, 2].indexOf(+v) >= 0 ? +v : 0, t = tosiq();
+    if (!a || !s) return rad('Xodim topilmadi');
+    if (!mumkinX(X, db, a)) return rad(a.staff === X.meId(db) ? 'Oʻzingizga istisnoni oʻzingiz qoʻya olmaysiz' : YOQ);
+    if (n === 1 && t) return rad(t);
+    const L = H().tayinlov(db, a.staff).filter((x) => x.br === a.br && (+x.smz || 0) !== n);
+    if (!L.length) return ha();
+    L.forEach((x) => { if (n) x.smz = n; else delete x.smz; x.up = vaqt(); });
+    X.jur(db, { t: 'huquq', by: X.meId(db), staff: a.staff, asg: a.id, txt: s.name + ' (' + (a.br === '*' ? 'Hamma filial' : brNom(db, a.br)) + '): ' + IST[n] });
+    B().save(db, 'xodim');
+    return ha();
+  }
+  // oyna uchun: filiallar va ularda ishlaydiganlar (namuna va ishdan chiqqanlarsiz)
+  function royxat(X) {
+    const db = B().load(), Q = H(), men = X.meId(db), L = X.list(db).filter((s) => s.st !== 'off');
+    return db.br.map((b) => {
+      const M = [];
+      L.forEach((s) => {
+        const A = Q.tayinlov(db, s.id).filter((a) => a.on && a.role !== 'egasi' && (a.br === b.id || a.br === '*')), a = A.find((x) => x.br === b.id) || A[0];
+        if (a) M.push({ id: a.id, staff: s.id, nom: s.name, lavozim: A.map((x) => Q.lavozim(x.role).nom).filter((x, i, T) => T.indexOf(x) === i).join(', '), v: +a.smz || 0, smz: Q.smenasiz(db, s.id, b.id), hamma: a.br === '*' ? 1 : 0, muddat: a.term && a.term.k === 'shift' ? 1 : 0, oz: s.id === men ? 1 : 0, mumkin: mumkinX(X, db, a) });
+      });
+      return { id: b.id, nom: b.name, on: +b.smz === 1, mumkin: mumkin(X, b.id), xodim: M };
+    });
+  }
+
+  // ---------------------------------------------------------------- kunlik hisob
+  /* Smenaga yozilmagan shu kunlik ish bitta smena deb qaraladi va X.shiftSum bilan hisoblanadi: smena hisobotidagi qoida (naqd, aralash, qaytgan, bekor qilingan, qarz toʻlovi) oʻzgarmay qoladi.
+     db ning oʻzi oʻzgarmaydi: hisobga faqat shu joyning shu kundagi hodisalari va ijara pullari (db.ij, qo-ijara.js) nusxasi beriladi */
+  function kun(X, o) {
+    const db = B().load(), q = Y(), k = o.kun || bugun(), from = q.kunB(k), to = from + KUN, br = o.br, kim = o.staff || '', ev = [], ij = {}, V = [], sm = { ck: {}, n: 0, sum: 0 };
+    const ich = (sh, sid, at) => !sh && (!kim || sid === kim) && at >= from && at < to;
+    let sanoq = null, umumiy = 0;
+    (db.ev || []).forEach((e) => {
+      if (e.demo || e.b !== br) return;
+      if (e.t === 'kas') { if (e.kun === k) { if ((e.uch || '') === kim && (!sanoq || e.at >= sanoq.at)) sanoq = e; if (kim && !e.uch) umumiy = 1; } return; }
+      if (e.t !== 'sale' && e.t !== 'ret' && e.t !== 'pul') return;
+      const bk = e.t === 'ret' && e.bk, men = bk ? ich(e.sh0, e.ks, +e.at0 || e.at) : ich(e.sh, e.sid, e.at);          // bekor qilingan chek sotilgan kunidan ayriladi
+      if (men) { ev.push(Object.assign({}, e, bk ? { sh0: KID } : { sh: KID })); V.push(e.at); } else if (kim && e.rs === kim) ev.push(e);          // oʻzi tuzgan roʻyxati boshqa odamning kassasida sotilgan
+      if (e.sh && !kim && e.t === 'sale' && e.at >= from && e.at < to) { const c = e.chek || e.id; if (!sm.ck[c]) { sm.ck[c] = 1; sm.n++; } sm.sum += e.q * e.price; }
+    });
+    // ijara puli shartnoma ichida turadi: «t:<k>» = {at, sid, sh, pay, haq, jar, gar}
+    Object.keys(db.ij || {}).forEach((i) => {
+      const r = db.ij[i], z = {}; if (!r || r.br !== br) return;
+      Object.keys(r).forEach((f) => { const t = r[f]; if (f.slice(0, 2) === 't:' && t && ich(t.sh, t.sid, t.at)) { z[f] = Object.assign({}, t, { sh: KID }); V.push(t.at); } });
+      if (Object.keys(z).length) ij[i] = Object.assign(z, { br });
+    });
+    const D = Object.assign({}, db, { ev, ij });
+    const s = X.shiftSum(D, { id: KID, staff: kim, br, from, to: to - 1, cash0: 0 }), bosh = sanoq ? +sanoq.bosh || 0 : 0;
+    return Object.assign(s, { kun: k, br, staff: kim, bugun: k === bugun(), ms: 0, tushum: s.need, bosh, kerak: bosh + s.need, sanoq, umumiy, ilk: V.length ? Math.min(...V) : 0, oxir: V.length ? Math.max(...V) : 0, smenali: { n: sm.n, sum: sm.sum }, bor: V.length > 0 || !!(s.ry && s.ry.n) });
+  }
+  /* o: {br, staff?, kun?: bugun yoki kecha (kechqurun sanash esdan chiqqan boʻlsa), bor — sanalgan pul, bosh? — kun boshida kassada turgan pul}.
+     Bir kunda bir necha marta sanasa boʻladi, oxirgisi koʻrinadi; oldingilari ham oʻchmaydi */
+  const kecha = () => Y().kunK(vaqt() - KUN), sanaladi = (k) => k === bugun() || k === kecha();
+  function sana(X, o) {
+    const db = B().load(), k = o.kun || bugun(), kim = o.staff || '', men = X.meId(db), bor = Math.round(+o.bor), bosh = Math.max(0, Math.round(+o.bosh || 0));
+    if (String(o.bor === undefined || o.bor === null ? '' : o.bor).trim() === '' || !isFinite(bor) || bor < 0) return rad('Kassadagi pulni sanab yozing. Pul boʻlmasa, 0 yozing', { maydon: 'bor' });
+    if (!sanaladi(k)) return rad('Kassani faqat bugun va kecha uchun sanasa boʻladi');
+    const R = X.can('kassa', { br: o.br }); if (!R.ok) return rad(R.txt);
+    if (kim !== men && !butun(X, o.br)) return rad('Butun filial kassasini hisobotni koʻradigan odam sanaydi');
+    const s = kun(X, { br: o.br, staff: kim, kun: k }), kerak = bosh + s.tushum, farq = bor - kerak, st = X.stamp(db, 'kassa');
+    B().ev(db, Object.assign({ t: 'kas', b: o.br, kun: k, uch: kim, bosh, bor, need: kerak }, st));
+    const ism = st.by || 'Xodim', joy = brNom(db, o.br), qk = k === bugun() ? '' : ' (kechagi kun uchun)', fq = farq ? ' (farq ' + (farq > 0 ? '+' : '−') + pul(Math.abs(farq)) + ')' : ', farq yoʻq';
+    X.jur(db, { t: 'smena', by: men, staff: kim || men, txt: kim ? ism + ' ' + joy + 'da kassasini sanadi' + qk + ': ' + pul(bor) + fq : ism + ' ' + joy + 'da filial kassasini sanadi' + qk + ': ' + pul(bor) + fq });
+    B().save(db, 'xodim');
+    return ha({ farq, kerak });
+  }
+  // hodisalar soni cheklangan (yadro.js, SX.ev): toʻlib qolgan boʻlsa, eng eski kunning bir qismi oʻchgan boʻladi, chala hisob koʻrsatilmaydi
+  function toliqDan(db) {
+    const E = (db.ev || []).filter((e) => !e.demo); if (E.length < 2000) return '';
+    return Y().kunK(E.reduce((a, e) => Math.min(a, e.at), Infinity) + KUN);
+  }
+  const ORQA = 14;          // necha kun orqaga koʻrsa boʻladi
+  const korinadi = (k) => k <= bugun() && k >= Y().kunK(vaqt() - ORQA * KUN) && k >= toliqDan(B().load());
+  // butun filial hisobini shu joyning hisoboti yoki xodimlar natijasini koʻradigan odam koʻradi (boshqalarga hodisalarning oʻzi ham kelmaydi)
+  const butun = (X, br) => !!X && (ega(X) || X.has('hisobot', br) || X.has('natija', br));
+  // smenasiz ish boʻlgan kunlar. Egasiga smena hech qachon shart emas: u faqat smenasiz ishlaydigan filialda alohida qator boʻladi
+  function kunlar(X, dan) {
+    const db = B().load(), q = Y(), M = {}, yoq = {}; db.br.forEach((b) => { yoq[b.id] = +b.smz === 1; });
+    const qosh = (k, sid, br, at) => {
+      if (!sid || !(db.staff || {})[sid] || (sid === X.EGA && !yoq[br]) || q.kunB(k) + KUN <= dan) return;
+      const i = k + '|' + sid + '|' + br; if (!M[i]) M[i] = { kun: k, staff: sid, br, at: 0 }; if (at > M[i].at) M[i].at = at;
+    };
+    (db.ev || []).forEach((e) => {
+      if (e.demo || (e.t !== 'sale' && e.t !== 'pul' && e.t !== 'kas' && e.t !== 'ret') || e.at < dan) return;
+      const bk = e.t === 'ret' && e.bk; if (bk ? e.sh0 : e.sh) return;
+      qosh(e.t === 'kas' ? e.kun : q.kunK(q.vaqti(e)), e.t === 'kas' ? e.uch : bk ? e.ks : e.sid, e.b, e.at);
+    });
+    Object.keys(db.ij || {}).forEach((i) => { const r = db.ij[i]; Object.keys(r || {}).forEach((f) => { const t = r[f]; if (f.slice(0, 2) === 't:' && t && !t.sh && t.at >= dan) qosh(q.kunK(t.at), t.sid, r.br, t.at); }); });
+    return Object.keys(M).map((i) => M[i]).sort((a, b) => (a.kun < b.kun ? 1 : a.kun > b.kun ? -1 : b.at - a.at));
+  }
+  function odamlar(X, br, k) {
+    const db = B().load(), q = Y(), from = q.kunB(k), S = {};
+    const qosh = (sh, sid, at) => { if (!sh && sid && at >= from && at < from + KUN) S[sid] = 1; };
+    (db.ev || []).forEach((e) => { if (e.demo || e.b !== br || (e.t !== 'sale' && e.t !== 'pul' && e.t !== 'ret')) return; if (e.t === 'ret' && e.bk) qosh(e.sh0, e.ks, +e.at0 || e.at); else qosh(e.sh, e.sid, e.at); });
+    Object.keys(db.ij || {}).forEach((i) => { const r = db.ij[i]; if (r && r.br === br) Object.keys(r).forEach((f) => { const t = r[f]; if (f.slice(0, 2) === 't:' && t) qosh(t.sh, t.sid, t.at); }); });
+    return Object.keys(S).map((staff) => ({ staff, nom: ((db.staff || {})[staff] || {}).name || (staff === X.EGA ? 'Egasi' : '—'), k: kun(X, { br, staff, kun: k }) })).sort((a, b) => b.k.sum - a.k.sum || b.k.oxir - a.k.oxir);
+  }
+  const som = (n) => (n < 0 ? '−' : '') + pul(Math.abs(n));
+  const qator = (k) => [['Cheklar', k.n + ' ta'], ['Savdo', som(k.sum)], ['Naqd', som(k.naqd)]].concat(k.karta ? [['Karta', som(k.karta)]] : [], k.nasiya ? [['Nasiya', som(k.nasiya)]] : [], k.ret ? [['Qaytarildi (ayirilgan)', som(k.ret)]] : [], k.pul ? [['Qarz toʻlovi, naqd', som(k.pul)]] : [],
+    k.ij ? [['Ijara puli, naqd', som(k.ij)]] : [], k.ijg ? [['Ijara garovi, naqd', som(k.ijg)]] : [], k.ijk ? [['Ijara, karta', som(k.ijk)]] : [], k.ry && k.ry.n ? [['Roʻyxatingiz bilan kassada', som(k.ry.sum)]] : []);
+  /* «Smenalar» roʻyxati: smena oʻrnida kun. bor — sanalgan pul (null — sanalmagan), d — farqi, um — oʻziniki sanalmagan, butun filial kassasi birga sanalgan.
+     Filial kassasi birga sanalgan kun yana bitta qator boʻladi (staff: ''): sanoq natijasi roʻyxatda ham koʻrinsin. Ertasiga sanalgani ham oʻz kunida turadi */
+  function smenalar(X, dan, max) {
+    const db = B().load(), b = toliqDan(db), hm = B().hm, U = {}, oxiri = (k) => Y().kunB(k) + KUN - 1;
+    (db.ev || []).forEach((e) => { if (e.t === 'kas' && !e.demo && !e.uch && oxiri(e.kun) >= dan) U[e.kun + '|' + e.b] = { kun: e.kun, staff: '', br: e.b, at: e.at }; });
+    const L = kunlar(X, dan).concat(Object.keys(U).map((i) => U[i])).filter((z) => z.kun >= b).map((z) => Object.assign(z, { at: Math.min(z.at, oxiri(z.kun)) })).sort((x, y) => y.at - x.at);
+    return L.slice(0, max || 20).map((z) => {
+      const k = kun(X, z), s = k.sanoq;
+      return { at: z.at, kun: z.kun, staff: z.staff, br: z.br, um: !s && k.umumiy ? 1 : 0, nom: z.staff ? db.staff[z.staff].name : db.br.length > 1 ? 'Butun filial' : 'Butun doʻkon', joy: brNom(db, z.br), t: B().day(Y().kunB(z.kun) + KUN / 2) + (k.ilk ? ', ' + hm(k.ilk) + '–' + hm(k.oxir) : '') + ' · smenasiz', n: k.n + (k.ry ? k.ry.n : 0), sum: k.sum + (k.ry ? k.ry.sum : 0), bor: s ? s.bor : null, d: s ? s.bor - s.need : null };
+    });
+  }
+  // bugun kim, qayerda smenasiz ishladi (oxirgi ishi): xodimlar roʻyxati har chizilganda soʻraydi, shuning uchun baza oʻzgarmaguncha eslab turiladi
+  let KB = null;
+  function bugungi() {
+    const db = B().load(), k = bugun(), i = [db.rev, k, (db.ev || []).length].join('|'); if (KB && KB.db === db && KB.i === i) return KB.M;
+    const from = Y().kunB(k), M = {};
+    (db.ev || []).forEach((e) => { if (e.demo || e.sh || e.bk || !e.sid || e.at < from || (e.t !== 'sale' && e.t !== 'pul' && e.t !== 'ret')) return; if (!M[e.sid] || e.at > M[e.sid].at) M[e.sid] = { br: e.b, at: e.at }; });
+    KB = { db, i, M }; return M;
+  }
+  function holat(X, staff) {
+    const db = B().load(); if (staff === X.EGA) return null;
+    const br = db.br.filter((b) => H().smenasiz(db, staff, b.id)).map((b) => b.id);
+    return br.length ? { br, bugun: bugungi()[staff] || null } : null;
+  }
+  W.QOSmenasiz = { v: 1, mumkin, mumkinX: (X, id) => { const db = B().load(); return mumkinX(X, db, (db.asg || {})[id]); }, tosiq, butun, royxat, filial, xodim, kun, sana, kunlar, qator, odamlar, smenalar, bugungi, holat, korinadi, bugun, kecha, sanaladi, IST };
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-smenasiz:end*/
+
+/*qo-smenasiz-oyna:begin v1 — smenasiz ishlash oynalari (PC, planshet va telefonda bir xil). Qoidasi va hisobi: umumiy/qo-smenasiz.js
+  QOSmenasiz.oyna.och({X?}) — filialga va xodimga yoqish · .xodim({X?, id}) — bitta tayinlovning istisnosi · .kun({X?, br?, staff?, kun?}) — kunlik hisob, undan «Kassani sanash»
+  .kor() — yoqish oynasi shu odamga koʻrinadimi · .kunKor() (va .kerak) — kunlik hisob shu odamga kerakmi · .karta(X, cx) → {t, s, b} smena kartasi oʻrnidagi yozuv · .joyim, .joyYoz — shu qurilmada bugun tanlangan joy · .joyKerak(X, cx) — «Bugun qayerdasiz?» soʻralsinmi*/
+(function (W) {
+  'use strict';
+  const Q = W.QSync, O = Q && Q.oyna, Z = W.QOSmenasiz;
+  if (!O || !Z || Z.oyna) return;
+  const { KOR, AM, KI, e, ic, btn } = O, B = () => W.qoDB, Y = () => W.qoYadro, H = () => W.QOHuquq, QX = () => (W.__qoX ? W.__qoX() : null), KUN = 864e5;
+  const ildiz = (s) => O.ildiz().querySelector(s), nb = (t) => String(t).replace(/(\d) (?=\d{3}(?!\d))/g, '$1\u00a0').replace(/(\d) soʻm/g, '$1\u00a0soʻm');          // «3 000 000 soʻm» ikki qatorga boʻlinmaydi
+  const pul = (n) => (n < 0 ? '−' : '') + W.QOAmal.pul(Math.abs(n)), som = (n) => nb(pul(n) + ' soʻm'), raqam = (v) => String(v === undefined || v === null ? '' : v).replace(/\D/g, '').slice(0, 12);
+  O.I.smena = O.I.smena || 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z';
+  O.css(`.sz-f{flex-shrink:0;display:flex;flex-direction:column;padding:6px;border-radius:20px;background:var(--card);border:1.5px solid var(--line)}.sz-f>.tg.km-tg{min-height:64px;border:0;background:none;font-size:17px;line-height:22px;font-weight:800}.sz-f>p{padding:2px 14px 12px;font-size:13.5px;line-height:19px;color:var(--mut)}
+.sz-x{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:8px 10px 8px 14px;border-top:1px solid var(--line)}@media(hover:hover){button.sz-x:hover{background:var(--bg)}}.sz-x>svg{flex:none;color:var(--mut)}.sz-a{width:36px;height:36px;flex:none;border-radius:50%;color:#FFFFFF;font-size:15px;line-height:36px;font-weight:800;text-align:center}
+.sz-n{flex:1;min-width:0}.sz-n b{display:block;font-size:15.5px;line-height:21px;font-weight:700;overflow-wrap:anywhere}.sz-n small{display:block;font-size:13px;line-height:18px;color:var(--mut);overflow-wrap:anywhere}.sz-r{flex:none;max-width:46%;text-align:right;font-size:14px;line-height:19px;font-weight:700;color:var(--soft)}.sz-r.ok{color:var(--ok)}.sz-r small{display:block;font-size:12.5px;line-height:17px;font-weight:500;color:var(--mut)}
+.sz-k{display:flex;align-items:center;gap:6px;padding:4px;border-radius:18px;background:var(--card);border:1.5px solid var(--line);flex-shrink:0}.sz-k .i:disabled{opacity:.3}.sz-k div{flex:1;min-width:0;text-align:center}.sz-k b{display:block;font-size:16px;line-height:21px;font-weight:800}.sz-k small{display:block;font-size:13px;line-height:17px;color:var(--mut)}.sz-k .oldin svg{transform:rotate(180deg)}
+.sz-h{padding:2px 0 6px}.sz-h small{display:block;font-size:13.5px;line-height:18px;color:var(--mut)}.sz-h b{display:block;margin:2px 0;font-size:30px;line-height:38px;font-weight:800;letter-spacing:-.3px}.sz-q{display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding:9px 0;border-top:1px solid var(--line);font-size:14.5px;line-height:20px;color:var(--soft)}.sz-q b{font-size:16px;font-weight:800;color:var(--ink);white-space:nowrap}
+.sz-s{display:flex;align-items:center;gap:12px}.sz-s>svg{flex:none;color:var(--mut)}.sz-s div{flex:1;min-width:0}.sz-s b{display:block;font-size:16px;line-height:22px;font-weight:800}.sz-s small{display:block;margin-top:1px;font-size:13.5px;line-height:19px;color:var(--mut)}.sz-d{padding:10px 14px;border-radius:14px;font-size:14.5px;line-height:20px;font-weight:700}.sz-d.ok{background:var(--okT);color:var(--ok)}.sz-d.wr{background:var(--wrT);color:var(--wr)}.sz-d.bad{background:var(--badT);color:var(--bad)}.sz-d small{display:block;font-size:13px;line-height:18px;font-weight:500}
+.sz-t{width:26px;height:26px;flex:none;border-radius:50%;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--priF)}[aria-checked=true]>.sz-t{background:var(--pri);border-color:var(--pri)}[aria-checked=false]>.sz-t svg{display:none}`);
+
+  const rad = (r) => { if (!r.ok) O.xato(r.maydon || 'smenasiz', r.err + (/[.!?]$/.test(r.err) ? '' : '.')); return r; };
+  const ism = (db, id) => ((db.staff || {})[id] || {}).name || (id === 'ega' ? 'Egasi' : '—'), rang = (db, id) => ((db.staff || {})[id] || {}).col || '#667085', avatar = (db, id) => '<span class="sz-a" aria-hidden="true" style="background:' + e(rang(db, id)) + '">' + e(ism(db, id).slice(0, 1).toUpperCase()) + '</span>';
+  const brNom = (db, br) => (db.br.find((b) => b.id === br) || {}).name || '', kop = (db) => db.br.length > 1;
+
+  // ---------------------------------------------------------------- yoqish: filialga umumiy, xodimga alohida
+  const ROST = (x) => (x.smz ? 'Smenasiz' : 'Smena bilan');
+  function filialK(db, b) {
+    const ochiq = Object.keys(db.shift || {}).map((k) => db.shift[k]).filter((s) => s && !s.to && s.br === b.id && (db.staff || {})[s.staff]).map((s) => ism(db, s.staff));
+    const qat = (x) => {
+      const ich = avatar(db, x.staff) + '<span class="sz-n"><b data-til="yoq">' + e(x.nom) + '</b><small>' + e(x.lavozim) + '</small></span><span class="sz-r' + (x.smz ? ' ok' : '') + '">' + ROST(x) + (x.v ? '<small>alohida</small>' : x.muddat && !x.smz ? '<small>muddatiga koʻra</small>' : '') + '</span>';
+      return x.mumkin ? '<button type="button" class="sz-x" data-a="smzx" data-v="' + e(x.id + '|' + b.id) + '">' + ich + ic('ong') + '</button>' : '<div class="sz-x">' + ich + '</div>';
+    };
+    return '<section class="sz-f"><button type="button" class="tg km-tg" role="switch" aria-checked="' + b.on + '" data-a="smzfil" data-v="' + e(b.id) + '"><i></i><span>' + e(b.nom) + '<small>' + (b.on ? 'Smena ochish shart emas' : 'Xodimlar smena ochib ishlaydi') + '</small></span></button>'
+      + (b.on && ochiq.length ? '<p>' + e('Smenasi hali ochiq: ' + ochiq.join(', ') + '. Yopilguncha savdosi smenaga yoziladi.') + '</p>' : '') + b.xodim.map(qat).join('') + '</section>';
+  }
+  KOR.smz = () => {
+    const X = QX(), db = B().load(), t = Z.tosiq(), L = Z.royxat(X).filter((b) => b.mumkin), bor = L.some((b) => b.xodim.length);
+    return { t: 'Smenasiz ishlash', h: (t ? '<div class="st wr">' + ic('ogoh', 26) + '<span>' + e(t) + '</span></div>' : '')
+      + '<p>Yoqilgan filialda xodim smena ochmasdan sotadi. Har bir chekda kim sotgani yoziladi, kun yarim tunda oʻzi yopiladi, kassani sanash ixtiyoriy.</p>'
+      + L.map((b) => filialK(db, b)).join('')
+      + (bor ? '<p class="x">Bitta odam boshqacha ishlasa, ismini bosing va alohida belgilang.</p>' : '')
+      + (kunKor() ? btn('smzkun', 'Bugungi hisob', { c: 'q', i: 'pul' }) : '')
+      + (X.owner() && bor ? '<p class="x">Boshqaruvchi ham yoqib-oʻchirsin desangiz, uning huquqlarida «Smenasiz ishlashga ruxsat berish» ni yoqing.</p>' : '') };
+  };
+  AM.smzfil = (br) => {
+    const b = Z.royxat(QX()).find((z) => z.id === br); if (!b) return;
+    rad(Z.filial(QX(), br, b.on ? 0 : 1));
+    O.toast(b.nom + ': ' + (b.on ? 'endi xodim smena ochib sotadi' : 'endi smena ochish shart emas'));
+  };
+  AM.smzx = (v) => { const [id, br] = v.split('|'); O.och('smzx', { id, br }); return 'joyida'; };
+  AM.smzkun = () => { och2({}); return 'joyida'; };
+  KOR.smzx = (x) => {
+    const X = QX(), db = B().load(), a = (db.asg || {})[x.id], s = a && db.staff[a.staff]; if (!s) return { t: 'Xodim', h: '<p>Bu tayinlov olib tashlangan.</p>' };
+    const br = x.br || (a.br === '*' ? '' : a.br), fl = db.br.find((b) => b.id === br), v = +a.smz || 0, smenali = a.term && a.term.k === 'shift', on = !!fl && +fl.smz === 1;
+    const qat = (n, t, iz) => '<button type="button" class="o' + (v === n ? ' a' : '') + '" role="radio" aria-checked="' + (v === n) + '" data-a="smzxq" data-v="' + n + '"><span class="sz-t">' + ic('ok', 16) + '</span><span class="t"><b>' + t + '</b><small>' + iz + '</small></span></button>';
+    return { t: s.name, h: '<p><span>' + e(a.br === '*' ? 'Hamma filial' : brNom(db, a.br)) + '</span> · <span>' + e(H().lavozim(a.role).nom) + '</span></p><div role="radiogroup" aria-label="Qanday ishlaydi" style="display:flex;flex-direction:column;gap:10px">'
+      + qat(0, 'Filialdagidek', smenali ? 'Muddati «Smena vaqtida» boʻlgani uchun smena ochadi' : a.br === '*' && kop(db) ? 'Har filialda oʻsha joyning tartibi bilan ishlaydi' : on ? 'Hozir bu filial smenasiz ishlaydi' : 'Hozir bu filialda smena ochiladi')
+      + qat(1, 'Smenasiz', 'Filialda smena ochilsa ham, bu odam smenasiz sotadi') + qat(2, 'Smena bilan', 'Filial smenasiz ishlasa ham, bu odam smena ochadi') + '</div>' };
+  };
+  AM.smzxq = (v, x) => {
+    const db = B().load(), a = (db.asg || {})[x.id], n = +v; if (!a) { O.orqa(); return 'joyida'; }
+    rad(Z.xodim(QX(), x.id, n)); O.orqa();
+    O.toast(ism(db, a.staff) + ': ' + (n === 1 ? 'endi smenasiz ishlaydi' : n === 2 ? 'endi smena ochib ishlaydi' : 'endi filialdagidek ishlaydi'));
+    return 'joyida';
+  };
+
+  // ---------------------------------------------------------------- kunlik hisob
+  const kunR = (k) => Math.round(Date.parse(k + 'T00:00:00Z') / KUN), kunS = (n) => new Date(n * KUN).toISOString().slice(0, 10), HAFTA = ['yakshanba', 'dushanba', 'seshanba', 'chorshanba', 'payshanba', 'juma', 'shanba'];
+  const kunT = (k) => W.QOHis.kunNomi(kunR(k)) + ', ' + HAFTA[new Date(k + 'T00:00:00Z').getUTCDay()], qachon = (k) => (k === Z.bugun() ? 'Bugun' : k === Z.kecha() ? 'Kecha' : '');
+  // qaysi filiallarning hisobini koʻra oladi: butun hisobini yoki oʻzinikini
+  const joylari = (X) => { const db = B().load(), M = H().joylar ? X.places(db, X.meId(db)).map((p) => p.br) : []; return db.br.filter((b) => Z.butun(X, b.id) || M.indexOf(b.id) >= 0); };
+  function farqK(k, smz) {
+    const s = k.sanoq, d = s ? s.bor - s.need : 0, keyin = s ? k.kerak - s.need : 0; if (!s) return '';
+    return '<div class="sz-d ' + (d ? (d < 0 ? 'bad' : 'wr') : 'ok') + '">' + e(d ? (d < 0 ? 'Kam chiqdi: ' : 'Ortiq chiqdi: ') + som(Math.abs(d)) : 'Pul toʻgʻri keldi, farq yoʻq') + (keyin ? '<small>' + e(keyin > 0 ? 'Sanoqdan keyin kassaga yana ' + som(keyin) + ' tushdi' : 'Sanoqdan keyin kassadan ' + som(-keyin) + ' qaytarildi') + '</small>' : '') + '</div>';
+  }
+  KOR.smzk = (x) => {
+    const X = QX(), db = B().load(), men = X.meId(db), J = joylari(X); if (!J.some((b) => b.id === x.br)) x.br = (J.find((b) => b.id === X.here(db).id) || J[0] || {}).id || '';
+    const hamma = Z.butun(X, x.br); if (!hamma) x.staff = men;
+    const k = Z.kun(X, { br: x.br, staff: x.staff, kun: x.kun }), L = hamma && !x.staff ? Z.odamlar(X, x.br, x.kun) : [], oz = x.staff === men, s = k.sanoq, kas = X.can('kassa', { br: x.br }).ok && Z.sanaladi(x.kun);
+    const kunlari = '<div class="sz-k"><button type="button" class="i oldin" data-a="smzkq" data-v="-1" aria-label="Oldingi kun"' + (Z.korinadi(kunS(kunR(x.kun) - 1)) ? '' : ' disabled') + '>' + ic('ong') + '</button><div><b>' + e(kunT(x.kun)) + '</b>' + (qachon(x.kun) ? '<small>' + qachon(x.kun) + '</small>' : '') + '</div><button type="button" class="i" data-a="smzkq" data-v="1" aria-label="Keyingi kun"' + (x.kun < Z.bugun() ? '' : ' disabled') + '>' + ic('ong') + '</button></div>';
+    const fil = J.length > 1 && !x.qat ? '<div class="chs" role="group" aria-label="Filial">' + J.map((b) => '<button type="button" data-a="smzkb" data-v="' + e(b.id) + '" aria-pressed="' + (b.id === x.br) + '">' + e(b.name) + '</button>').join('') + '</div>' : '';
+    const kim = x.staff ? (oz ? 'Mening hisobim' : ism(db, x.staff)) : kop(db) ? brNom(db, x.br) : 'Butun doʻkon', vaqti = k.ilk ? B().hm(k.ilk) + ' – ' + B().hm(k.oxir) : '', R = Z.qator(k);
+    const hisob = k.bor ? '<div class="c" style="gap:0"><div class="sz-h"><small' + (x.staff && !oz ? ' data-til="yoq"' : '') + '>' + e(kim) + '</small><b>' + e(som(k.sum + (k.ij || 0) + (k.ijk || 0))) + '</b><small>' + e(k.n + ' ta chek' + (vaqti ? ', ' + vaqti : '')) + '</small></div>' + R.slice(2).map((z) => '<div class="sz-q"><span>' + e(z[0]) + '</span><b>' + e(nb(z[1])) + '</b></div>').join('') + '</div>'
+      : '<div class="c"><div class="sz-s">' + ic('pul', 26) + '<div><b>' + e(x.kun === Z.bugun() ? 'Bugun hali savdo yoʻq' : 'Bu kuni savdo boʻlmagan') + '</b><small' + (x.staff && !oz ? ' data-til="yoq"' : '') + '>' + e(kim) + '</small></div></div></div>';
+    const kassa = k.bor || s ? '<div class="c"><div class="sz-s">' + ic('pul', 26) + '<div><b>' + e('Kassaga tushgan naqd pul: ' + som(k.tushum)) + '</b>' + (k.bosh ? '<small>' + e('Kun boshida kassada: ' + som(k.bosh)) + '</small>' : '') + '<small>' + e(s ? 'Sanalgan: ' + som(s.bor) + ', ' + B().hm(s.at) + (s.by && s.uch !== s.sid ? ', ' + s.by : '') : k.umumiy ? 'Butun filial kassasi sanalgan.' : 'Kassa sanalmagan. Sanash ixtiyoriy.') + '</small></div></div>' + farqK(k)
+      + (kas ? btn('smzsan', s ? 'Qayta sanash' : 'Kassani sanash', { c: s ? 'k q' : 'q' }) : '') + '</div>' : '';
+    // oʻz hisobini har kim yubora oladi, filialniki va boshqa odamniki — roʻyxat va hisobotlarni chiqara oladigan odam
+    const yub = W.QOIsh && W.QOIsh.yub, yubor = yub && k.bor && (oz || yub.mumkin(X)) ? btn('smzyub', 'Yuborish', { c: 'k q', i: 'ulash' }) : '';
+    const smenali = !x.staff && k.smenali.n ? '<p class="x">' + e('Smena ochib sotilgani bu hisobga kirmaydi: ' + k.smenali.n + ' ta chek, ' + som(k.smenali.sum) + '.') + '</p>' : '';
+    return { t: x.kun === Z.bugun() ? 'Bugungi hisob' : 'Kunlik hisob', h: kunlari + fil + hisob + kassa + yubor + (L.length > 1 || (L.length && L[0].staff !== men) ? '<h3>Kim qancha sotdi</h3><section class="sz-f">' + L.map((o, i) => '<button type="button" class="sz-x" data-a="smzkx" data-v="' + e(o.staff) + '"' + (i ? '' : ' style="border-top:0"') + '>' + avatar(db, o.staff) + '<span class="sz-n"><b data-til="yoq">' + e(o.nom) + '</b><small>' + e(o.k.n + ' ta chek' + (o.k.sanoq ? ', kassasi sanalgan' : '')) + '</small></span><span class="sz-r">' + e(som(o.k.sum)) + '</span>' + ic('ong') + '</button>').join('') + '</section>' : '') + smenali
+      + '<p class="x">Kun yarim tunda oʻzi yopiladi, hech narsani bosish shart emas.</p>' };
+  };
+  AM.smzkq = (v, x) => { const k = kunS(kunR(x.kun) + +v); if (Z.korinadi(k)) x.kun = k; };
+  AM.smzkb = (v, x) => { x.br = v; if (Z.butun(QX(), v)) x.staff = ''; };
+  AM.smzkx = (v, x) => { O.och('smzk', { br: x.br, staff: v, kun: x.kun, qat: 1 }); return 'joyida'; };
+  AM.smzyub = (v, x) => { W.QOIsh.yub.kunlik({ br: x.br, staff: x.staff, kun: x.kun }, QX()); return 'joyida'; };
+  AM.smzsan = (v, x) => { const k = Z.kun(QX(), x); O.och('smzs', { br: x.br, staff: x.staff, kun: x.kun, bor: '', bosh: k.bosh ? pul(k.bosh) : '' }); return 'joyida'; };
+
+  // ---------------------------------------------------------------- «Kassani sanash»: ixtiyoriy. Natija yozilayotganda koʻrinadi
+  function natija(x) {
+    if (x.err) return '<div class="km-o bad" id="sz-o" role="alert"><p>' + e(x.err) + '</p></div>';
+    const k = Z.kun(QX(), x), kerak = k.tushum + +raqam(x.bosh), q = raqam(x.bor), d = q === '' ? null : +q - kerak;
+    return '<div class="km-o' + (d ? (d < 0 ? ' bad' : ' wr') : '') + '" id="sz-o" role="status"><p>' + e(d === null ? 'Kassada ' + som(kerak) + ' boʻlishi kerak' : d === 0 ? 'Toʻgʻri keldi, farq yoʻq' : d < 0 ? som(-d) + ' yetishmayapti' : som(d) + ' ortiq') + '</p></div>';
+  }
+  KOR.smzs = (x) => {
+    const X = QX(), db = B().load(), oz = x.staff === X.meId(db), kim = x.staff ? (oz ? 'Mening kassam' : ism(db, x.staff)) : 'Butun filial kassasi';
+    return { t: 'Kassani sanash', h: '<form class="m km-f" style="padding:0"><p><b' + (x.staff && !oz ? ' data-til="yoq"' : '') + '>' + e(kim) + '</b><br><span>' + e((kop(db) ? brNom(db, x.br) + ', ' : '') + kunT(x.kun)) + '</span></p>'
+      + '<h3 style="text-align:center">Hozir kassada qancha naqd pul bor</h3><div class="sn keng"><input type="text" name="bor"' + (x.err ? ' aria-invalid="true"' : '') + ' inputmode="numeric" autocomplete="off" aria-label="Hozir kassada" placeholder="0" value="' + e(x.bor) + '"><span>soʻm</span></div>'
+      + '<label class="f">Kun boshida kassada turgan pul, soʻm (boʻlsa)<input type="text" name="bosh" inputmode="numeric" autocomplete="off" placeholder="0" value="' + e(x.bosh) + '"></label>'
+      + '<div class="ft">' + natija(x) + btn('smzsok', 'Saqlash', { ok: 1 }) + '</div></form>' };
+  };
+  KI.smzs = (x, nom, i) => {
+    if (nom !== 'bor' && nom !== 'bosh') return;
+    const q = raqam(x[nom]), o = i.value.length - i.selectionStart; x[nom] = q ? W.QOAmal.pul(+q) : ''; x.err = '';
+    if (i.value !== x[nom]) { i.value = x[nom]; const n = Math.max(0, x[nom].length - o); try { i.setSelectionRange(n, n); } catch (z) { /* yoʻq */ } }
+    i.removeAttribute('aria-invalid'); const b = ildiz('#sz-o'); if (b) { b.outerHTML = natija(x); if (W.QOTil) W.QOTil.hozir(ildiz('#sz-o')); }
+  };
+  AM.smzsok = (v, x) => {
+    const r = Z.sana(QX(), { br: x.br, staff: x.staff, kun: x.kun, bor: raqam(x.bor), bosh: +raqam(x.bosh) });
+    if (!r.ok) { x.err = r.err + (/[.!?]$/.test(r.err) ? '' : '.'); O.chiz(); setTimeout(() => { const i = ildiz('input[name="bor"]'); if (i) i.focus({ preventScroll: true }); }, 0); return 'joyida'; }
+    O.orqa(); O.toast(r.farq ? 'Sanoq yozildi. ' + (r.farq < 0 ? 'Kam chiqdi: ' : 'Ortiq chiqdi: ') + som(Math.abs(r.farq)) : 'Sanoq yozildi, farq yoʻq');
+    return 'joyida';
+  };
+
+  // ---------------------------------------------------------------- ochish joylari
+  const xavfsiz = (f) => { try { return !!f(); } catch (z) { if (W.console) W.console.error('qo-smenasiz: ' + (z && z.message)); return false; } };          // sahifa buzilmaydi, lekin xato yashirilib qolmaydi: sinov uni koʻradi
+  const kor = () => xavfsiz(() => { const X = QX(); return !!X && Z.mumkin(X); });
+  // kunlik hisob: smenasiz ishlaydigan odamning oʻziga; egasi va hisobot koʻradiganga esa filialida smenasiz ishlaydigan odam boʻlsa
+  const smzli = (db, b) => +b.smz === 1 || Object.keys(db.asg || {}).some((i) => { const a = db.asg[i]; return !!a && !!a.on && +a.smz === 1 && (a.br === '*' || a.br === b.id); });          // filialga yoki undagi birorta odamga yoqilgan
+  function kunKor() {
+    return xavfsiz(() => { const X = QX(); if (!X) return false; const db = B().load(), men = X.meId(db); if (!men) return false; if (!X.owner() && H().smenasiz(db, men, '')) return true; return db.br.some((b) => Z.butun(X, b.id) && smzli(db, b)); });
+  }
+  function och(o) { const X = (o && o.X) || QX(); if (X && X.get) X.get(); if (!Z.mumkin(X)) { O.toast('Buni doʻkon egasi yoki u ruxsat bergan boshqaruvchi yoqadi'); return false; } O.och('smz', {}); return true; }
+  function och2(o) { const X = QX(), db = B().load(), br = o.br || X.here(db).id; O.och('smzk', { br, staff: o.staff !== undefined ? o.staff : Z.butun(X, br) ? '' : X.meId(db), kun: o.kun || Z.bugun() }); return true; }
+  // smena kartasi oʻrnida: «Smenasiz ishlayapsiz» va bugungi savdo. b — «Bugungi hisob» tugmasi kerakmi (sotmaydigan va kassaga tegmaydigan odamga kerak emas)
+  let KX = null;
+  function karta(X, cx) {
+    const db = B().load(), eg = cx.owner, pulli = eg || X.has('sotuv', cx.br) || X.has('kassa', cx.br), t = eg ? 'Bu filial smenasiz ishlaydi' : 'Smenasiz ishlayapsiz';
+    if (!pulli) return { t, s: 'Smena ochish shart emas, ishlayvering.', b: false };
+    const i = [db.rev, (db.ev || []).length, Z.bugun(), cx.br, eg ? '' : cx.id].join('|');          // sahifa har chizilganda soʻraydi: baza oʻzgarmaguncha qayta sanalmaydi
+    if (!KX || KX.db !== db || KX.i !== i) KX = { db, i, k: Z.kun(X, { br: cx.br, staff: eg ? '' : cx.id }) };
+    const k = KX.k; return { t, s: k.n ? 'Bugun ' + k.n + ' ta chek, savdo ' + som(k.sum) + '.' : 'Bugun hali savdo yoʻq. Smena ochish shart emas.', b: true };
+  }
+  // ---------------------------------------------------------------- «Bugun qayerdasiz?»: smena ochilmasa ham joy soʻralishi kerak, aks holda savdo boshqa filialga yozilib ketadi.
+  // Bir necha joyda ishlaydigan odam kuniga bir marta tanlaydi. Shu qurilmada eslab qolinadi: PIN dan keyin ham oʻsha joydan davom etadi (QO-Kirish va X.login, ulash/umumiy.py)
+  const JK = 'qo-joy-v1', joyKun = () => Y().kunK(Date.now() - 5 * 36e5);          // yangi kun ertalab 5 da: yarim tundan keyin ham savdo qilayotgan odam boʻlinmaydi
+  function joyOl() { try { const v = JSON.parse(W.localStorage.getItem(JK) || 'null'); return v && v.k === joyKun() && v.j ? v.j : {}; } catch (z) { return {}; } }
+  function joyYoz(id, br) { const j = joyOl(); if (!id || id === 'ega' || !br || j[id] === br) return; j[id] = br; try { W.localStorage.setItem(JK, JSON.stringify({ k: joyKun(), j })); } catch (z) { /* joy yoʻq */ } }
+  // bugun tanlangan joyi: hozir ham ochiq va smenasiz boʻlsa (smena bilan ishlanadigan joy oldingidek smena ochishda soʻraladi)
+  const joyim = (db, id, P) => { const br = joyOl()[id]; return br && H().smenasiz(db, id, br) && P.some((p) => p.br === br && p.open) ? br : ''; };
+  // joyi soʻralsinmi: bir necha ochiq joyi bor, hozirgisi smenasiz, bugun tanlamagan va qoʻlidan savdo yoki tovar oʻtadi (hisobchidan soʻralmaydi)
+  const JOYLI = ['royxat', 'sotuv', 'kassa', 'qabul', 'berish', 'sanoq', 'kochirish'];
+  const joyKerak = (X, cx) => !!cx.id && !cx.owner && !cx.shift && !!cx.smz && cx.places.filter((p) => p.open).length > 1 && !joyim(B().load(), cx.id, cx.places) && cx.places.some((p) => p.open && JOYLI.some((h) => X.has(h, p.br)));
+  KOR.smzj = () => {
+    const X = QX(), db = B().load(), cx = X.ctx();
+    return { t: 'Bugun qayerdasiz?', h: '<p>Savdo va tovar harakati shu filialga yoziladi.</p><div role="radiogroup" aria-label="Filial" style="display:flex;flex-direction:column;gap:10px">' + cx.places.filter((p) => p.open).map((p) => '<button type="button" class="o' + (p.br === cx.br ? ' a' : '') + '" role="radio" aria-checked="' + (p.br === cx.br) + '" data-a="smzj" data-v="' + e(p.br) + '"><span class="sz-t">' + ic('ok', 16) + '</span><span class="t"><b>' + e(p.name) + '</b><small><span>' + e(p.role) + '</span>' + (H().smenasiz(db, cx.id, p.br) ? '' : ' · <span>smena ochiladi</span>') + '</small></span></button>').join('') + '</div>' };
+  };
+  AM.smzj = (br) => { const X = QX(), p = X.ctx().places.find((z) => z.br === br); X.setPlace(br); O.orqa(); if (p) O.toast('Endi: ' + p.label); return 'joyida'; };
+  function joySora() {
+    xavfsiz(() => {
+      const X = QX(), p = W.__qoPage || ''; if (!X || O.holat() || !/^QO-/.test(p) || /^QO-(M-)?Kirish/.test(p)) return;
+      const cx = X.ctx(); if (!joyKerak(X, cx)) return;
+      joyYoz(cx.id, cx.br); O.och('smzj', {});          // yopib qoʻysa, hozirgi joyida qoladi va bugun qayta soʻralmaydi
+    });
+  }
+  // ish oʻrtasida chiqmasin: faqat sahifa almashganda, ilovaga qaytilganda va yangi kun boshlanganda soʻraladi
+  let jHol = '', jQayt = 0;
+  if (W.document && W.document.addEventListener) W.document.addEventListener('visibilitychange', () => { if (!W.document.hidden) jQayt++; });
+  setInterval(() => { if (W.document && W.document.hidden) return; const h = (W.__qoPage || '') + '|' + jQayt + '|' + joyKun(); if (h !== jHol) { jHol = h; joySora(); } }, 1200);
+
+  Z.oyna = { och, xodim: (o) => { O.och('smzx', { id: o.id, br: o.br || '' }); return true; }, kun: och2, kor, kunKor, karta, joyim, joyYoz, joyKerak, get kerak() { return kunKor(); }, get yoqadi() { return kor(); } };
+  // xodim telefonidagi Sozlamalar oynasida bu guruh yoʻq: u yerda «Hamma boʻlimlar» dagi qatordan ochiladi (qo-mob-joy.js)
+  (W.QOSoz = W.QOSoz || []).push({ g: 'Doʻkon', t: 'Smenasiz ishlash', s: 'Xodim smena ochmasdan sotadi: filialga yoki bitta odamga', icon: 'smena', c: 'g', f: () => och(), kor: () => kor() && (!/^QO-M-/.test(W.__qoPage || '') || QX().owner()) });
+  // boshqa qurilmada oʻzgargani ochiq oynada ham koʻrinadi (pul yozilayotgan oynaga tegilmaydi)
+  W.addEventListener('qo-db', () => { const V = O.holat(); if (V && (V.n === 'smz' || V.n === 'smzx' || V.n === 'smzk')) setTimeout(() => { const T = O.holat(); if (T && T.x === V.x) O.chiz(); }, 0); });
+})(typeof window !== 'undefined' ? window : globalThis);
+/*qo-smenasiz-oyna:end*/
 
 /*qo-uy-oyna:begin v1 — telefon yoki planshet doʻkonning asosiy qurilmasi boʻlganda chiqadigan oynalar. Kompyuterda bular kerak emas: u yerda server dasturning oʻzi bilan ishlaydi.
   'uyshart' — nima boʻlishi aytiladi va rozilik soʻraladi, keyin AM.mahalliy (qo-hisob.js) doʻkonni shu telefonda ochadi
@@ -13319,7 +15742,7 @@ input.kt{text-align:center;text-transform:uppercase;font-size:19px;padding:0 8px
     if (!x.kod) return { t: 'Tiklash kodi', qulf: x.bosh, h: '<div class="w"><span class="sp"></span>Kod tayyorlanmoqda</div>' };
     const h = B.holat(), yozgan = h.kod && h.kod.yozildi, zax = h.roz && h.roz.k && h.roz.kp;
     return { t: 'Tiklash kodi', qulf: x.bosh, h: '<p>' + bosh(SHU()) + ' yoʻqolsa yoki buzilsa, doʻkoningiz shu kod bilan qaytadi. Uni qogʻozga yozib, pul kabi ishonchli joyda saqlang.</p><div class="rk" role="text" aria-label="Tiklash kodi: ' + e(x.kod) + '">' + x.kod.split('-').map((g) => '<span>' + e(g) + '</span>').join('') + '</div>'
-      + '<div class="v">' + btn('dknus', 'Nusxa olish', { c: 'k q', i: 'nus' }) + (W.QOIsh && W.QOIsh.chopBor() ? btn('dkchop', 'Chop etish', { c: 'k q', i: 'chop' }) : W.QOSinx && W.QOSinx.ulash ? btn('dkul', 'Oʻzimga yuborish', { c: 'k q', i: 'tg' }) : '') + '</div>'
+      + '<div class="v">' + btn('dknus', 'Nusxalash', { c: 'k q', i: 'nus' }) + (W.QOIsh && W.QOIsh.chopBor() ? btn('dkchop', 'Chop etish', { c: 'k q', i: 'chop' }) : W.QOSinx && W.QOSinx.ulash ? btn('dkul', 'Oʻzimga yuborish', { c: 'k q', i: 'tg' }) : '') + '</div>'
       + '<p class="x">Kodni bilgan odam nusxangizni ocha oladi, uni hech kimga aytmang. ' + (zax ? 'Roziligingiz bilan zaxirasi ' + e(kim()) + 'da ham turadi.' : 'Kod yoʻqolsa, nusxani hech kim ocha olmaydi.') + '</p>'
       + (yozgan ? btn('yop', 'Yopish') : btn('dkyoz', 'Yozib oldim')) + (x.bosh ? btn('dkkey', 'Keyinroq yozaman', { c: 'q' }) : btn('dkyan', 'Yangi kod yaratish', { c: 'q' })) };
   };

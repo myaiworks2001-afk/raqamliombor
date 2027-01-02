@@ -125,6 +125,7 @@
   let NOM = new Set(), NOMB = new Map(), NOMA = new Map(), nomEski = 1;          // NOMA: norm() dan oʻtgan nom → bazadagi yozilishi (tutuq belgisi oʻzgarmasin)
   // ilovaning oʻzi qoʻyadigan standart nomlar bazada tursa ham tarjima qilinadi
   const STANDART = new Set(['Asosiy doʼkon', 'Doʼkonim', 'Doʼkon', 'Ombor', 'Egasi', 'Mijozsiz', 'Asosiy ombor', 'Taʼminotchi tanlanmagan'].map(norm));
+  const IJARA_ST = new Set(['Lesa', 'oʻzi', 'taxtasi bilan', 'Kichik asbob', 'Oʻrtacha asbob'].map(norm));          // ijara boʻlimidagi namuna nomlar
   function nomlar() {
     if (!nomEski) return; nomEski = 0;
     const S = new Set(), QISQA = new Set(), AS = new Map(), q = (x) => { if (x && typeof x === 'string') { const n = norm(x); if (n.length > 1 && !STANDART.has(n)) { S.add(n); if (n !== x) AS.set(n, x.trim()); } } };
@@ -133,7 +134,9 @@
       if (db) {
         Object.keys(db.p || {}).forEach((k) => { const p = db.p[k]; q(p.name); q(p.brand); q(p.pack); }); Object.keys(db.cu || {}).forEach((k) => q(db.cu[k].name)); Object.keys(db.staff || {}).forEach((k) => { const n = String(db.staff[k].name || ''), i = n.split(' ')[0]; q(n); if (i.length > 2 && i !== n && !(L && L.X.has(norm(i)))) q(i); });
         (db.br || []).forEach((b) => { q(b.addr); if (STANDART.has(norm(b.name || ''))) return; q(b.name); q(b.short); const n = String(b.name || '').split(' ')[0]; if (n.length > 3) { q(n); QISQA.add(norm(n).slice(0, 3)); } }); q(db.me); if (db.dk) { q(db.dk.nom); q(db.dk.egasi); q(db.dk.manzil); }
-        Object.keys(db.cfg || {}).forEach((k) => { const c = db.cfg[k]; if (c && /^(?:sup|kom):/.test(k)) q(c.nom); });
+        Object.keys(db.cfg || {}).forEach((k) => { const c = db.cfg[k]; if (c && /^(?:sup|kom):/.test(k)) q(c.nom); else if (c && /^sor:/.test(k)) { q(c.n); q(c.m); } });
+        const qi = (x) => { if (x && !IJARA_ST.has(norm(x))) q(x); };          // ijara: buyumlar, narx guruhlari, olganlar
+        Object.keys(db.cfg || {}).forEach((k) => { const c = db.cfg[k]; if (c && /^ij[bt]:/.test(k)) { qi(c.nom); (c.V || []).forEach((v) => qi(v[0])); } }); Object.keys(db.ij || {}).forEach((k) => { const r = db.ij[k]; if (!r) return; q(r.ism); q(r.izoh); q(r.gar && r.gar.buy); (r.L || []).forEach((l) => { qi(l.nom); qi(l.tn); }); });
       }
       if (W.QKatalog && L) W.QKatalog.hammasi().forEach((m) => q(m.nom));          // umumiy katalog nomi shundoq ham ilova tilida keladi
       QISQA.forEach((x) => S.add(x));          // «Bar», «Yun»: grafikdagi qisqa nomi
@@ -204,7 +207,8 @@
       let s = toldir(q, V, H); if (ich && !q.ps[0] && KATTA.test(q.v)) s = kk(s);
       s = s.replace(/ {2,}/g, ' ').replace(/([^.])\.\.(?!\.)/g, '$1.').trim();          // «5 шт..» → «5 шт.»
       // «{0} qoldi» ga butun roʻyxat, «bu yerda {0}» ga «0 dona · boshqa filialda 20» tushib qoldi: avval boʻlaklab koʻriladi
-      if (ok && ((!q.ps[0] && q.w1 < 3 && GAPLI.test(H[q.ps[1]])) || (q.ox && H[q.ox].indexOf(' · ') >= 0))) { zaif = zaif || { s, ok: true, zaif: 1 }; continue; }
+      // «{0} ta {1}» juda umumiy: «7 ta · Baraka» yoki «3 ta bor, 1 tasi ijarada» unga tushmasin, avval boʻlaklanadi
+      if (ok && ((q.ps[2] === ' ta ' && !q.ps[0] && !q.ps[4] && /^\s*[·|—–(]|[,;:.!?] | [·—–|›→] /.test(H[q.ps[3]] || '')) || (!q.ps[0] && q.w1 < 3 && GAPLI.test(H[q.ps[1]])) || (q.ox && H[q.ox].indexOf(' · ') >= 0))) { zaif = zaif || { s, ok: true, zaif: 1 }; continue; }
       if (ok) return { s, ok: true };
       if (q.w1 && (!eng || bad < eng.bad)) eng = { s, ok: false, bad };          // soʻzsiz, juda umumiy qolip («{0}dan {1}») yarim tarjimaga yaramaydi
     }

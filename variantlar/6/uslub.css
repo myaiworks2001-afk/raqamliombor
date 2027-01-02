@@ -479,6 +479,28 @@ kbd{display:inline-grid;place-items:center;min-width:46px;height:44px;padding:0 
 .chorla p{font-size:18px}
 @media(max-width:820px){.chorla .ich{grid-template-columns:1fr}}
 
+/* ---------- Bosh sahifa: «yangi yuk» (1.3.10 yangiliklari). Qutilar pastdagi «Yuklab olish» qutilari bilan bitta: .quti, .ichidan, .telcha, .old, .etiket ---------- */
+.yuk{background:#CFEBDD;color:var(--siyoh)}
+.yuk>.ich{position:relative;z-index:1;padding-top:clamp(48px,6vw,90px)}
+.yuk-bosh{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px clamp(20px,3vw,46px);margin-bottom:clamp(30px,4vw,56px)}
+.yuk-bosh .vaqt{margin-bottom:0}
+.yuk-bosh>div{flex:1 1 320px;max-width:38em}
+.yuk-bosh h2{margin-bottom:10px}
+.yuk-bosh p{font-size:18px;line-height:1.5}
+.yuk-q{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:34px clamp(14px,1.7vw,24px);align-items:end}
+.yuk-q .quti+.quti{margin-top:0}
+.yuk-q .telcha{width:min(204px,78%);padding:7px 7px 0;border-radius:28px 28px 0 0}
+.yuk-q .telcha img{aspect-ratio:.74;border-radius:21px 21px 0 0}
+.yuk-q .old{padding:52px clamp(11px,1.1vw,16px) 18px}
+.yuk-q .etiket{padding:14px 16px 16px}
+.yuk-q .etiket h3{font-size:clamp(18px,1.45vw,21px);line-height:1.22;margin-bottom:8px}
+.yuk-q .etiket p{font-size:15.5px;line-height:1.45;margin-bottom:12px}
+.yuk-q .etiket a{font-weight:600;color:inherit;text-underline-offset:4px}
+.yuk-pol{background:linear-gradient(#0B4A39,#083B2D);color:var(--och);margin-top:-30px;padding-block:calc(30px + clamp(24px,3vw,36px)) clamp(36px,4.4vw,56px)}
+.yuk-pol .tugmalar{margin-top:0}
+@media(max-width:1080px){.yuk-q{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.yuk-q{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:min(80%,310px);overflow-x:auto;scroll-snap-type:x mandatory;margin-inline:-16px;padding:0 16px 14px;scrollbar-width:thin}.yuk-q>li{scroll-snap-align:center}.yuk-bosh p{font-size:17px}}
+
 /* ---------- Yuklab olish: ikki quti ---------- */
 code{font:500 .92em/1.4 ui-monospace,Consolas,"DejaVu Sans Mono",monospace;background:#E0EEE7;border-radius:5px;padding:2px 6px;overflow-wrap:anywhere}
 .qutilar{background:linear-gradient(#CFEBDD calc(100% - 96px),#0B4A39 calc(100% - 96px),#083B2D)}
@@ -806,6 +828,9 @@ h1 span{display:block;color:#fff;font-size:.72em;letter-spacing:-.025em;margin-b
 .tasma>a b{display:block;color:#fff;font-weight:700;font-size:18px;white-space:nowrap}
 .tasma>a:hover b{text-decoration:underline;text-decoration-color:var(--laym);text-decoration-thickness:3px;text-underline-offset:5px}
 .tasma>p{font-size:clamp(17px,1.35vw,20px);line-height:1.42;font-weight:600;justify-self:end;max-width:25em}
+.tasma>a.yangi{grid-column:1/-1;gap:12px;margin-top:4px;padding-top:16px;border-top:1px solid #ffffff24;font-size:16px;line-height:1.4;color:#e4eef4}
+.tasma>a.yangi i{flex:none;font-style:normal;font-weight:800;font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;color:#0b1a24;background:var(--laym);padding:4px 10px;border-radius:999px}
+.tasma>a.yangi:hover span{text-decoration:underline;text-decoration-color:var(--laym);text-decoration-thickness:2px;text-underline-offset:4px}
 @media(max-width:820px){
 .plakat{min-height:0;background:linear-gradient(#012c48,#014063 46%,#02324f)}
 .osm img{position:absolute;bottom:0;height:min(62%,560px);object-position:88% 100%;-webkit-mask-image:linear-gradient(#0000,#000 22%);mask-image:linear-gradient(#0000,#000 22%)}
@@ -813,7 +838,7 @@ h1 span{display:block;color:#fff;font-size:.72em;letter-spacing:-.025em;margin-b
 .plakat>.ich{padding-top:96px}
 .belgilar{display:grid;grid-template-columns:repeat(3,1fr);gap:20px 0}.belgilar li{padding:0 4px;font-size:14.5px}.belgilar li:nth-child(4){border:0}
 .tasma{grid-template-columns:1fr 1fr;width:calc(100% - 20px);padding-inline:18px;margin-top:min(56vw,330px)}
-.tasma>p{grid-column:1/-1;justify-self:start}.tasma>a{gap:10px;font-size:14px}.tasma>a svg{width:25px;height:25px}.tasma>a b{font-size:14.5px;white-space:normal}
+.tasma>p{grid-column:1/-1;justify-self:start}.tasma>a{gap:10px;font-size:14px}.tasma>a svg{width:25px;height:25px}.tasma>a b{font-size:14.5px;white-space:normal}.tasma>a.yangi{align-items:flex-start;font-size:14.5px}
 .plakat .tugmalar .t{flex:1 1 auto;padding-inline:14px}
 }
 
@@ -1095,6 +1120,11 @@ kbd{background:#ffffff12;color:#fff;font:700 15.5px/1 var(--matn);box-shadow:ins
 .ish-y svg{color:var(--m2)}
 .ish-y button{background:#ffffff14;color:#fff}.ish-y button:hover{background:var(--laym);color:var(--um)}
 .ish-y .yoq{color:#8ea6b3;background:none;margin:0;font-size:inherit}
+
+/* ---------- Bosh sahifa: yangi yuk */
+.yuk{background:linear-gradient(#05090e,var(--dev));color:var(--och)}
+.yuk-bosh p{color:#d5e4ec}
+.yuk-pol{background:linear-gradient(#12181b,#0a0d0f)}
 
 /* ---------- Yuklab olish */
 .qutilar{background:linear-gradient(#05090e,var(--dev) calc(100% - 96px),#12181b calc(100% - 96px),#0a0d0f)}

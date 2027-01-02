@@ -1211,7 +1211,9 @@ F["d9481ada3d"] = function () {
   Tayinlov: db.asg[id]   = {id, staff, br:<filial id>|'*', role, perms, term, on:1|0, at, up, by}
             perms — faqat tavsiyadan farqi: {kalit: true|false|son}; vaqtinchalik boʻlsa {kalit: {v: qiymat, to: vaqt}}
             term  — {k:'always'} | {k:'until', from, to} | {k:'days', days:[1..7], from, to} (1 = dushanba) | {k:'shift'}
-  Smena:    db.shift[id] = {id, staff, asg, br, from, to:0, dev}*/
+  Smena:    db.shift[id] = {id, staff, asg, br, from, to:0, dev}
+  Smenasiz ishlash (1.3.10): filialga umumiy — db.br[i].smz = 1; xodimga alohida istisno — db.asg[id].smz = 1 (smenasiz) | 2 (smena bilan), yoʻq — filialdagidek.
+            0 yozilmaydi: sinxronda «0» va «yoʻq» bir xil (yadro.js, teng)*/
 const QH = (function () {
   // doʻkonga ulangan qurilmada vaqt server soati boʻyicha: telefon soati notoʻgʻri boʻlsa ham muddat va smena adashmaydi
   const hozir = () => { try { const q = typeof window !== 'undefined' && window.QSync; if (q && q.ulangan && q.ulangan()) return q.soat(); } catch (e) { /* yoʻq */ } return Date.now(); };
@@ -1237,13 +1239,14 @@ const QH = (function () {
   // tur: 'ha' — ha/yoʻq, 'son' — chegara (0 = yoʻq). joyida:1 — faqat smena ochilgan joyda (naqd pul, tovar qabul qilish va berish, sanoq).
   // qadam: huquq oynasida taklif qilinadigan chegaralar. qol: N — chegara qoʻlda ham yoziladi, koʻpi bilan N xonali butun son (dastur egasi, 28-dekabr 2026: chegirma chegarasi).
   // t: tavsiya, lavozimlar tartibida: egasi, filial, sotuvchi, kassir, omborchi, taminotchi, hisobchi, yordamchi.
-  // xavf: shu huquq tavsiyada yoʻq lavozimga berilsa chiqadigan izoh.
+  // xavf: shu huquq tavsiyada yoʻq lavozimga berilsa chiqadigan izoh. yum: shu lavozimga berish odatiy hol, izoh faqat eslatadi (jiddiy ogohlantirish emas).
   const HUQUQ = [
     { k: 'royxat', g: 'savdo', nom: 'Xaridor roʻyxatini tuzish', izoh: 'Bir yoki bir necha xaridor roʻyxatini yozadi va kassaga yuboradi', tur: 'ha', t: [1, 1, 1, 1, 1, 0, 0, 1], xavf: 'Bu lavozim odatda xaridor bilan ishlamaydi.' },
     { k: 'sotuv', g: 'savdo', nom: 'Sotish va chek', izoh: 'Toʻlovni oladi, chek beradi, qoldiq kamayadi', tur: 'ha', joyida: 1, t: [1, 1, 1, 1, 0, 0, 0, 0], xavf: 'Pul bilan ishlaydigan odam koʻpaysa, kamomadda kim javobgarligi noaniq qoladi.' },
     { k: 'kassa', g: 'savdo', nom: 'Kassani ochish va yopish', izoh: 'Smenadagi naqd pulni sanaydi va topshiradi', tur: 'ha', joyida: 1, t: [1, 1, 1, 1, 0, 0, 0, 0], xavf: 'Kassa bitta odamga biriktirilgani maʼqul.' },
     { k: 'qaytarish', g: 'savdo', nom: 'Tovarni qaytarib olish', izoh: 'Shu summagacha oʻzi qaytaradi, kattasi tasdiq bilan', tur: 'son', birlik: 'soʻm', qadam: [0, 100000, 200000, 500000, 1000000], joyida: 1, t: [MAX, 200000, 0, 0, 0, 0, 0, 0], xavf: 'Soxta qaytarish orqali kassadan pul chiqib ketishi mumkin.' },
     { k: 'bekor', g: 'savdo', nom: 'Chekni bekor qilish', izoh: 'Sotilgan chekni butunlay bekor qiladi', tur: 'ha', joyida: 1, t: [1, 1, 0, 0, 0, 0, 0, 0], xavf: 'Pul olinib, chek keyin bekor qilinsa, sotuv hisobotda koʻrinmaydi.' },
+    { k: 'ijara', g: 'savdo', nom: 'Ijaraga berish va qaytarib olish', izoh: 'Asbob va lesani beradi, qaytarib oladi, ijara puli va garovni oladi', tur: 'ha', joyida: 1, t: [1, 1, 1, 1, 0, 0, 0, 0], xavf: 'Ijara puli va garov ham kassaga tushadi: kim olgani aniq boʻlsin.' },
 
     { k: 'chegirma', g: 'narx', nom: 'Chegirma berish', izoh: 'Shu foizgacha oʻzi tushiradi, kattasi tasdiq bilan', tur: 'son', birlik: '%', qadam: [0, 3, 5, 10, 15, 20], qol: 2, t: [100, 5, 3, 0, 0, 0, 0, 0], xavf: 'Bu lavozim odatda narx kelishmaydi.' },
     { k: 'minnarx', g: 'narx', nom: 'Minimal narxdan past sotish', izoh: 'Kartochkadagi minimal narx toʻsmaydi', tur: 'ha', t: [1, 0, 0, 0, 0, 0, 0, 0], xavf: 'Tovar tannarxidan past, zarariga sotilishi mumkin.' },
@@ -1280,6 +1283,7 @@ const QH = (function () {
 
     { k: 'tasdiq', g: 'boshqaruv', nom: 'Soʻrovlarni tasdiqlash', izoh: 'Chegirma, nasiya, qaytarish soʻroviga oʻz chegarasida javob beradi', tur: 'ha', t: [1, 1, 0, 0, 0, 0, 0, 0], xavf: 'Oʻzining soʻrovini oʻzi tasdiqlashi mumkin.' },
     { k: 'xodim', g: 'boshqaruv', nom: 'Xodim qoʻshish va huquq berish', izoh: 'Faqat oʻzida bor huquqni bera oladi', tur: 'ha', t: [1, 0, 0, 0, 0, 0, 0, 0], xavf: 'Bu odam boshqalarga doʻkoningizga kirish ochib bera oladi.' },
+    { k: 'smenasizok', g: 'boshqaruv', nom: 'Smenasiz ishlashga ruxsat berish', izoh: 'Filialda yoki bitta xodimga smena ochmasdan ishlashni yoqadi va oʻchiradi', tur: 'ha', t: [1, 0, 0, 0, 0, 0, 0, 0], yum: 'filial', xavf: 'Smena ochilmasa, kun oxirida kassadagi pulni sanash va topshirish shart boʻlmaydi.' },
     { k: 'sozlama', g: 'boshqaruv', nom: 'Doʻkon sozlamalari', izoh: 'Filiallar, toʻlov turlari, chek, bildirishnoma', tur: 'ha', t: [1, 0, 0, 0, 0, 0, 0, 0], xavf: 'Sozlama hamma qurilmada oʻzgaradi.' },
     { k: 'masofadan', g: 'boshqaruv', nom: 'Istisno: joyidagi ishni masofadan qilish', izoh: 'Naqd pul, qabul, berish va sanoqni smenasiz, boshqa joydan ham bajaradi', tur: 'ha', t: [1, 0, 0, 0, 0, 0, 0, 0], xavf: 'Pul yoki tovarni koʻrmasdan tasdiqlash xato va suiisteʼmolga yoʻl ochadi.' }
   ];
@@ -1370,7 +1374,7 @@ const QH = (function () {
     if (m.from && t < m.from) return { ok: false, why: 'erta' };
     if (m.to && t > m.to) return { ok: false, why: 'tugagan' };
     if (m.k === 'days' && (m.days || []).indexOf(kun(t)) < 0) return { ok: false, why: 'kun' };
-    if (m.k === 'shift' && !(smena && !smena.to && (a.br === '*' || smena.br === a.br))) return { ok: false, why: 'smena' };
+    if (m.k === 'shift' && +a.smz !== 1 && !(smena && !smena.to && (a.br === '*' || smena.br === a.br))) return { ok: false, why: 'smena' };          // smz: 1 — shu xodimga smenasiz ishlash alohida yoqilgan
     return { ok: true, why: '' };
   }
   const KUNLAR = ['', 'dushanba', 'seshanba', 'chorshanba', 'payshanba', 'juma', 'shanba', 'yakshanba'];
@@ -1388,7 +1392,27 @@ const QH = (function () {
   const tayinlov = (db, staffId) => list(db && db.asg).filter((a) => a.staff === staffId);
   // xodimning ochiq smenasi (bitta boʻladi)
   function smena(db, staffId) { return list(db && db.shift).filter((s) => s.staff === staffId && !s.to).sort((a, b) => b.from - a.from)[0] || null; }
-  const joy = (db, br) => { const b = br && db && db.br && db.br.find ? db.br.find((x) => x.id === br) : null; return b ? b.name : 'bu filial'; };
+  const filial = (db, br) => (br && db && db.br && db.br.find ? db.br.find((x) => x.id === br) : null) || null;
+  const joy = (db, br) => { const b = filial(db, br); return b ? b.name : 'bu filial'; };
+
+  // ---------------------------------------------------------------- smenasiz ishlash
+  const SMZ = 139;            // shu raqamli serverdan boshlab asosiy qurilma smenasiz ishni qabul qiladi (sinxron.js, SRV)
+  // asosiy qurilmadagi dastur eski boʻlsa, smenasiz sotuvni u rad etardi: ilova ham eskicha, smena bilan ishlaydi. Serverning oʻz koʻrinishida (view) mahsulotlar yoʻq: u har doim biladi
+  const smzBiladi = (db) => { try { const q = typeof window !== 'undefined' && window.QSync; return !(db && db.p && q && q.ulangan && q.ulangan()) || +(db.cfg || {}).srv >= SMZ; } catch (e) { return true; } };
+  const smzFilial = (db, br) => { const b = filial(db, br); return !!b && +b.smz === 1 && smzBiladi(db); };          // filialga umumiy
+  /* Xodim shu joyda smena ochmasdan ishlaydimi. Tartib: 1) shu filialdagi tayinlovining istisnosi, 2) hamma filialdagi tayinlovining istisnosi, 3) filialning umumiy rejimi.
+     Muddati «Smena vaqtida» boʻlgan tayinlov — shaxsiy shart: unga filialning umumiy rejimi taʼsir qilmaydi. br boʻsh — tayinlovi bor joylarning birortasida */
+  function smenasiz(db, staffId, br, now) {
+    const t = now || hozir(), A = tayinlov(db, staffId).filter((a) => a.on && (!br || a.br === '*' || a.br === br));
+    if (!A.length) return false;
+    if (!br) return ((db && db.br) || []).some((b) => smenasiz(db, staffId, b.id, t));
+    const ish = A.filter((a) => { const w = amalda(a, t, null); return w.ok || w.why === 'smena'; });
+    for (const L of [ish.filter((a) => a.br !== '*'), ish.filter((a) => a.br === '*')]) {
+      if (L.some((a) => +a.smz === 1)) return smzBiladi(db);
+      if (L.some((a) => +a.smz === 2 || (a.term && a.term.k === 'shift'))) return false;
+    }
+    return ish.length > 0 && smzFilial(db, br);
+  }
   const WHY = {
     xodim: () => 'Xodim topilmadi yoki ishdan boʻshatilgan.',
     joy: (d, h, br) => joy(d, br) + ' uchun tayinlov yoʻq.',
@@ -1423,7 +1447,7 @@ const QH = (function () {
       if (!bor(v)) return;
       if (h.joyida && !egami(a) && !P.masofadan) {
         const at = br || (a.br === '*' ? '' : a.br);
-        if (!sm || sm.to || (at && sm.br !== at)) { far = true; return; }
+        if ((!sm || sm.to || (at && sm.br !== at)) && !smenasiz(db, staffId, at, now)) { far = true; return; }
       }
       const n = h.tur === 'son' ? v : 1;
       if (!best || n > best.n) best = { n, a };
@@ -1447,7 +1471,8 @@ const QH = (function () {
     HUQUQ.forEach((h) => {
       const v = F[h.k], t = T[h.k];
       if (!bor(v)) return;
-      if (!bor(t)) { if (h.xavf) out.push({ tur: 'mos', k: h.k, sev: ['sanoqok', 'hisobdan', 'xodim', 'eksport', 'masofadan', 'minnarx', 'tannarx', 'narx', 'limit', 'bekor'].indexOf(h.k) >= 0 ? 2 : 1, txt: '«' + h.nom + '» odatda ' + L.nom.toLowerCase() + 'ga berilmaydi. ' + h.xavf, fix: 'Oʻchirish' }); }
+      if (h.yum === L.k) { out.push({ tur: 'mos', k: h.k, sev: 1, txt: h.xavf, fix: 'Oʻchirish' }); return; }
+      if (!bor(t)) { if (h.xavf) out.push({ tur: 'mos', k: h.k, sev: ['sanoqok', 'hisobdan', 'xodim', 'smenasizok', 'eksport', 'masofadan', 'minnarx', 'tannarx', 'narx', 'limit', 'bekor'].indexOf(h.k) >= 0 ? 2 : 1, txt: '«' + h.nom + '» odatda ' + L.nom.toLowerCase() + 'ga berilmaydi. ' + h.xavf, fix: 'Oʻchirish' }); }
       else if (h.tur === 'son' && v > t * 2) out.push({ tur: 'katta', k: h.k, sev: v > t * 4 ? 2 : 1, txt: '«' + h.nom + '»: ' + daraja(h, v) + '. Tavsiya ' + daraja(h, t) + '.', fix: daraja(h, t) + ' qilish' });
     });
     const oz = OZAK[L.k];
@@ -1486,7 +1511,7 @@ const QH = (function () {
     return HUQUQ.filter((h) => bor(F[h.k]) && (!bor(G[h.k]) || (h.tur === 'son' && F[h.k] > G[h.k]))).map((h) => h.k);
   }
 
-  return { v: 1, MAX, LAVOZIM, GURUH, HUQUQ, JUFT, KERAK, KUNLAR, lavozim, huquq, tavsiya, yigma, farq, amalda, muddat, smena, tayinlov, joylar, can, ogoh, oshiq, qiymat: (k, v) => (HI[k] ? daraja(HI[k], v) : ''), bor, kun };
+  return { v: 1, MAX, LAVOZIM, GURUH, HUQUQ, JUFT, KERAK, KUNLAR, SMZ, lavozim, huquq, tavsiya, yigma, farq, amalda, muddat, smena, smenasiz, smzFilial, smzBiladi, tayinlov, joylar, can, ogoh, oshiq, qiymat: (k, v) => (HI[k] ? daraja(HI[k], v) : ''), bor, kun };
 })();
 /*qo-huquq:end*/
 return { QH };
@@ -1619,12 +1644,12 @@ const QX = (() => {
     const p = P.find((x) => x.br === s.br && x.open) || P.find((x) => x.open) || P[0];
     return (p && db.br.find((b) => b.id === p.br)) || db.br[0] || { id: '', name: '—' };
   }
-  const setPlace = (br, all) => setSess({ br, all: all ? 1 : 0 });
+  const setPlace = (br, all) => { setSess({ br, all: all ? 1 : 0 }); if (W.QOSmenasiz && W.QOSmenasiz.oyna) W.QOSmenasiz.oyna.joyYoz(meId(get()), br); };
   function ctx(db) {
     db = db || get();
     const id = meId(db), st = me(db), h = here(db), P = id ? places(db, id) : [], p = P.find((x) => x.br === h.id), sh = id ? QH.smena(db, id) : null, own = owner(db);
-    const far = !own && sh && sh.br !== h.id;
-    return { id, name: st.name, col: st.col, ini: (st.name || '?')[0], owner: own, places: P, br: h.id, brName: h.name, short: bs(db, h.id), role: own ? 'Egasi' : p ? p.role : 'Tayinlov yoʻq', label: own ? 'Egasi' : p ? p.label : 'Tayinlov yoʻq', shift: sh, shName: sh ? bn(db, sh.br) : '', far, onsite: !!sh && sh.br === h.id, all: !!sess().all && own,
+    const smz = !!id && QH.smenasiz(db, id, h.id), far = !own && !smz && sh && sh.br !== h.id;
+    return { id, name: st.name, col: st.col, ini: (st.name || '?')[0], owner: own, places: P, br: h.id, brName: h.name, short: bs(db, h.id), role: own ? 'Egasi' : p ? p.role : 'Tayinlov yoʻq', label: own ? 'Egasi' : p ? p.label : 'Tayinlov yoʻq', shift: sh, smz, shName: sh ? bn(db, sh.br) : '', far, onsite: !!sh && sh.br === h.id, all: !!sess().all && own,
       farTxt: far ? 'Siz ' + bs(db, sh.br) + 'dasiz, ' + bs(db, h.id) + ' uchun ishlayapsiz' : '' };
   }
   const can = (key, o) => { const db = get(); return QH.can(db, meId(db), key, Object.assign({ br: here(db).id }, o)); };
@@ -1816,7 +1841,7 @@ const QX = (() => {
     const db = get(), s = db.staff[id];
     if (!s || s.st === 'off') return false;
     ls.set(SESS, { staff: id === EGA ? '' : id, br: '' });
-    const sh = QH.smena(db, id), P = places(db, id), p = (sh && P.find((x) => x.br === sh.br)) || P.find((x) => x.open) || P[0];
+    const sh = QH.smena(db, id), P = places(db, id), jy = W.QOSmenasiz && W.QOSmenasiz.oyna ? W.QOSmenasiz.oyna.joyim(db, id, P) : '', p = (sh && P.find((x) => x.br === sh.br)) || (jy && P.find((x) => x.br === jy)) || P.find((x) => x.open) || P[0];
     ls.set(SESS, { staff: id === EGA ? '' : id, br: id === EGA ? '' : p ? p.br : '' });
     if (s.st === 'new') act((d) => { d.staff[id].st = 'on'; log(d, 'taklif', id, '', s.name + ' shu qurilmada birinchi marta kirdi'); });
     lock(false);
@@ -1855,7 +1880,7 @@ const QX = (() => {
   const asl = (e) => Object.assign({}, e, { at: e.at0 || e.at, sh: e.sh0 || '', sid: e.ks || '' });
   /* sotuv yigʻindisi, qaytarilgan tovar puli ayirilgan. o: {from?, br?, sid?, sh?} — smenada qaytargan odamning kassasidan, xodim natijasida sotgan odamning savdosidan ayriladi */
   function sold(db, o) {
-    const r = { n: 0, sum: 0, naqd: 0, karta: 0, nasiya: 0, ret: 0, pul: 0 }, ck = {}, kim = {};
+    const r = { n: 0, sum: 0, naqd: 0, karta: 0, nasiya: 0, ret: 0, pul: 0, ij: 0, ijg: 0, ijk: 0 }, ck = {}, kim = {};
     const yoq = {};
     if (o.sid) db.ev.forEach((e) => { if (e.t === 'sale' && e.chek) kim[e.chek] = (!o.kas && e.rs) || e.sid; });
     db.ev.forEach((e) => {
@@ -1867,6 +1892,7 @@ const QX = (() => {
       r.sum += v; if (e.bk) yoq[e.chek] = 1; else if (s > 0) ck[e.chek || e.id] = 1; else r.ret -= v;
       if (e.pay === 'aralash') { const z = e.nas === undefined ? v / 2 : s * e.nas; r.nasiya += z; r.naqd += v - z; } else r[e.pay === 'karta' || e.pay === 'nasiya' ? e.pay : 'naqd'] += v;
     });
+    for (const k in db.ij || {}) { const j = db.ij[k]; if (!j || (o.br && j.br !== o.br)) continue; for (const f in j) { const t = f.slice(0, 2) === 't:' && j[f]; if (!t || (o.from && t.at < o.from) || (o.sh && t.sh !== o.sh) || (o.sid && t.sid !== o.sid)) continue; const h = (+t.haq || 0) + (+t.jar || 0), g = +t.gar || 0; if (t.pay === 'karta') r.ijk += h + g; else { r.ij += h; r.ijg += g; } } }
     r.n = Object.keys(ck).filter((k) => !yoq[k]).length;
     return r;
   }
@@ -1875,7 +1901,7 @@ const QX = (() => {
     o.ry = { n: 0, sum: 0 };         // shu smenada tuzgan roʻyxatlari boshqa odamning kassasida sotildi
     db.ev.forEach((e) => { if (e.t !== 'sale' || e.demo || e.rs !== sh.staff || e.at < sh.from || (sh.to && e.at > sh.to)) return; z[e.chek || e.id] = 1; o.ry.sum += e.q * e.price; });
     o.ry.n = Object.keys(z).length;
-    o.need = (+sh.cash0 || 0) + o.naqd + o.pul; o.ms = (sh.to || now()) - sh.from;
+    o.need = (+sh.cash0 || 0) + o.naqd + o.pul + o.ij + o.ijg; o.ms = (sh.to || now()) - sh.from;
     if (o.ry) db.ev.forEach((e) => { if (!e.bk || e.demo || !z[e.chek]) return; if (z[e.chek] === 1) { z[e.chek] = 2; o.ry.n--; } o.ry.sum -= e.q * e.price; });          // bekor qilingani roʻyxat natijasidan ham chiqadi
     return o;
   }
@@ -1896,8 +1922,7 @@ const QX = (() => {
   function stamp(db, key) {
     const id = meId(db), h = here(db), sh = QH.smena(db, id), c = QH.can(db, id, key || 'sotuv', { br: h.id, shift: { br: h.id, from: 1, to: 0 } }), a = c.asg && db.asg[c.asg];
     const o = { by: (db.staff[id] || {}).name || db.me, sid: id, role: a ? a.role : '' };
-    if (sh) o.sh = sh.id;
-    if (sh && sh.br !== h.id) o.fr = sh.br;
+    if (sh && (sh.br === h.id || !QH.smenasiz(db, id, h.id))) { o.sh = sh.id; if (sh.br !== h.id) o.fr = sh.br; }
     return o;
   }
   const who = (db, e) => { const s = e.sid && db.staff[e.sid], n = s ? s.name : e.by || '—'; return n + (e.fr ? ', ' + bs(db, e.fr) + 'dan turib, ' + bs(db, e.b) + ' uchun' : ''); };
@@ -2773,12 +2798,12 @@ const QX = (() => {
     const p = P.find((x) => x.br === s.br && x.open) || P.find((x) => x.open) || P[0];
     return (p && db.br.find((b) => b.id === p.br)) || db.br[0] || { id: '', name: '—' };
   }
-  const setPlace = (br, all) => setSess({ br, all: all ? 1 : 0 });
+  const setPlace = (br, all) => { setSess({ br, all: all ? 1 : 0 }); if (W.QOSmenasiz && W.QOSmenasiz.oyna) W.QOSmenasiz.oyna.joyYoz(meId(get()), br); };
   function ctx(db) {
     db = db || get();
     const id = meId(db), st = me(db), h = here(db), P = id ? places(db, id) : [], p = P.find((x) => x.br === h.id), sh = id ? QH.smena(db, id) : null, own = owner(db);
-    const far = !own && sh && sh.br !== h.id;
-    return { id, name: st.name, col: st.col, ini: (st.name || '?')[0], owner: own, places: P, br: h.id, brName: h.name, short: bs(db, h.id), role: own ? 'Egasi' : p ? p.role : 'Tayinlov yoʻq', label: own ? 'Egasi' : p ? p.label : 'Tayinlov yoʻq', shift: sh, shName: sh ? bn(db, sh.br) : '', far, onsite: !!sh && sh.br === h.id, all: !!sess().all && own,
+    const smz = !!id && QH.smenasiz(db, id, h.id), far = !own && !smz && sh && sh.br !== h.id;
+    return { id, name: st.name, col: st.col, ini: (st.name || '?')[0], owner: own, places: P, br: h.id, brName: h.name, short: bs(db, h.id), role: own ? 'Egasi' : p ? p.role : 'Tayinlov yoʻq', label: own ? 'Egasi' : p ? p.label : 'Tayinlov yoʻq', shift: sh, smz, shName: sh ? bn(db, sh.br) : '', far, onsite: !!sh && sh.br === h.id, all: !!sess().all && own,
       farTxt: far ? 'Siz ' + bs(db, sh.br) + 'dasiz, ' + bs(db, h.id) + ' uchun ishlayapsiz' : '' };
   }
   const can = (key, o) => { const db = get(); return QH.can(db, meId(db), key, Object.assign({ br: here(db).id }, o)); };
@@ -2970,7 +2995,7 @@ const QX = (() => {
     const db = get(), s = db.staff[id];
     if (!s || s.st === 'off') return false;
     ls.set(SESS, { staff: id === EGA ? '' : id, br: '' });
-    const sh = QH.smena(db, id), P = places(db, id), p = (sh && P.find((x) => x.br === sh.br)) || P.find((x) => x.open) || P[0];
+    const sh = QH.smena(db, id), P = places(db, id), jy = W.QOSmenasiz && W.QOSmenasiz.oyna ? W.QOSmenasiz.oyna.joyim(db, id, P) : '', p = (sh && P.find((x) => x.br === sh.br)) || (jy && P.find((x) => x.br === jy)) || P.find((x) => x.open) || P[0];
     ls.set(SESS, { staff: id === EGA ? '' : id, br: id === EGA ? '' : p ? p.br : '' });
     if (s.st === 'new') act((d) => { d.staff[id].st = 'on'; log(d, 'taklif', id, '', s.name + ' shu qurilmada birinchi marta kirdi'); });
     lock(false);
@@ -3009,7 +3034,7 @@ const QX = (() => {
   const asl = (e) => Object.assign({}, e, { at: e.at0 || e.at, sh: e.sh0 || '', sid: e.ks || '' });
   /* sotuv yigʻindisi, qaytarilgan tovar puli ayirilgan. o: {from?, br?, sid?, sh?} — smenada qaytargan odamning kassasidan, xodim natijasida sotgan odamning savdosidan ayriladi */
   function sold(db, o) {
-    const r = { n: 0, sum: 0, naqd: 0, karta: 0, nasiya: 0, ret: 0, pul: 0 }, ck = {}, kim = {};
+    const r = { n: 0, sum: 0, naqd: 0, karta: 0, nasiya: 0, ret: 0, pul: 0, ij: 0, ijg: 0, ijk: 0 }, ck = {}, kim = {};
     const yoq = {};
     if (o.sid) db.ev.forEach((e) => { if (e.t === 'sale' && e.chek) kim[e.chek] = (!o.kas && e.rs) || e.sid; });
     db.ev.forEach((e) => {
@@ -3021,6 +3046,7 @@ const QX = (() => {
       r.sum += v; if (e.bk) yoq[e.chek] = 1; else if (s > 0) ck[e.chek || e.id] = 1; else r.ret -= v;
       if (e.pay === 'aralash') { const z = e.nas === undefined ? v / 2 : s * e.nas; r.nasiya += z; r.naqd += v - z; } else r[e.pay === 'karta' || e.pay === 'nasiya' ? e.pay : 'naqd'] += v;
     });
+    for (const k in db.ij || {}) { const j = db.ij[k]; if (!j || (o.br && j.br !== o.br)) continue; for (const f in j) { const t = f.slice(0, 2) === 't:' && j[f]; if (!t || (o.from && t.at < o.from) || (o.sh && t.sh !== o.sh) || (o.sid && t.sid !== o.sid)) continue; const h = (+t.haq || 0) + (+t.jar || 0), g = +t.gar || 0; if (t.pay === 'karta') r.ijk += h + g; else { r.ij += h; r.ijg += g; } } }
     r.n = Object.keys(ck).filter((k) => !yoq[k]).length;
     return r;
   }
@@ -3029,7 +3055,7 @@ const QX = (() => {
     o.ry = { n: 0, sum: 0 };         // shu smenada tuzgan roʻyxatlari boshqa odamning kassasida sotildi
     db.ev.forEach((e) => { if (e.t !== 'sale' || e.demo || e.rs !== sh.staff || e.at < sh.from || (sh.to && e.at > sh.to)) return; z[e.chek || e.id] = 1; o.ry.sum += e.q * e.price; });
     o.ry.n = Object.keys(z).length;
-    o.need = (+sh.cash0 || 0) + o.naqd + o.pul; o.ms = (sh.to || now()) - sh.from;
+    o.need = (+sh.cash0 || 0) + o.naqd + o.pul + o.ij + o.ijg; o.ms = (sh.to || now()) - sh.from;
     if (o.ry) db.ev.forEach((e) => { if (!e.bk || e.demo || !z[e.chek]) return; if (z[e.chek] === 1) { z[e.chek] = 2; o.ry.n--; } o.ry.sum -= e.q * e.price; });          // bekor qilingani roʻyxat natijasidan ham chiqadi
     return o;
   }
@@ -3050,8 +3076,7 @@ const QX = (() => {
   function stamp(db, key) {
     const id = meId(db), h = here(db), sh = QH.smena(db, id), c = QH.can(db, id, key || 'sotuv', { br: h.id, shift: { br: h.id, from: 1, to: 0 } }), a = c.asg && db.asg[c.asg];
     const o = { by: (db.staff[id] || {}).name || db.me, sid: id, role: a ? a.role : '' };
-    if (sh) o.sh = sh.id;
-    if (sh && sh.br !== h.id) o.fr = sh.br;
+    if (sh && (sh.br === h.id || !QH.smenasiz(db, id, h.id))) { o.sh = sh.id; if (sh.br !== h.id) o.fr = sh.br; }
     return o;
   }
   const who = (db, e) => { const s = e.sid && db.staff[e.sid], n = s ? s.name : e.by || '—'; return n + (e.fr ? ', ' + bs(db, e.fr) + 'dan turib, ' + bs(db, e.b) + ' uchun' : ''); };
